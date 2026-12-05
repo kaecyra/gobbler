@@ -8,11 +8,11 @@ This file holds the volatile state the graph does not. The durable record is `do
 
 The owner asked for external recipe sharing. Nothing is in flight. Branch `docs/link-sharing-adr` holds ADR-00060 (accepted), its amendment notes on ADR-00018, ADR-00029 and ADR-00032, the approved mockup `docs/ui/share-mockup.html` with `docs/ui/share-shots/`, a new lesson in `.claude/rules/lessons.md`, and five wave-14 nodes.
 
-**Nodes, in dependency order:** s-share-origin (#648) then s-share-link-store (#649), both drawing schema migrations; s-share-links-ui (#650); s-share-public-page (#651); s-share-signup (#652). They run one after another: each depends on the one before (the public page on the first three).
+**Nodes, re-planned for parallel work:** round 1 runs s-share-origin (#648, migration 00044), s-share-link-store (#649, migration 00045) and s-share-signup-setting (#654) together; whichever of the first two merges second rebases and reruns `make generate`. Then s-share-links-ui (#650), then s-share-public-page (#651), then s-share-signup-dialog (#652).
 
 **Owner decisions (don't re-ask):** the link shows the live recipe; several links per recipe, each revocable; links expire 30 days after they are made and the dialog shows the date; the "shared by" box is on the shared page only; a sharer with no display name shows the household name; origin goes into columns for both kinds of share, existing notes moved; creating a household from a shared page only while an operator setting is on (off by default). The mockup was approved 2026-12-05 as the visual target.
 
-**Numbers:** ADRs last used 00060. Schema migrations last used 00043, unchanged.
+**Numbers:** ADRs last used 00060. Schema migrations last used 00045 (00044 and 00045 handed out to the round-1 nodes).
 
 **Still open from round 4:** whether MCP agent imports get the LLM fallback provider.
 
