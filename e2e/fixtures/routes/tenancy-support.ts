@@ -460,6 +460,9 @@ export const UNPOPULATED: Record<string, string> = {
   recipe_special_times:
     'no web form creates special times: the editor only preserves them and an LLM draft is the only source, which e2e never runs. ' +
     'Deleting a recipe empties the table (internal/store/recipe_test.go), and household deletion reaches it through the same cascade from recipes.',
+  share_links:
+    'no page makes a share link yet: the store and service exist (ADR-00060) and the recipe page that makes them comes in a later node, which removes this entry. ' +
+    'Household deletion reaches it through the household_id cascade (TestDeletingAHouseholdDeletesItsShareLinks in internal/store/sharelink_test.go).',
 };
 
 /**

@@ -84,7 +84,12 @@ func New(d Deps) (*Service, error) {
 // enter checks the Caller and returns a context that runs in its household
 // (caller.Enter). It is the first line of every method.
 func (s *Service) enter(ctx context.Context, c Caller) (context.Context, error) {
-	return caller.Enter(ctx, s.members, c)
+	return enter(ctx, s.members, c)
+}
+
+// enter is caller.Enter, shared by Service and LinkService.
+func enter(ctx context.Context, m Members, c Caller) (context.Context, error) {
+	return caller.Enter(ctx, m, c)
 }
 
 // Send sends a copy of recipe id of the Caller's household to the household of

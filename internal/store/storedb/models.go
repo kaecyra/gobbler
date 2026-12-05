@@ -462,6 +462,17 @@ type Session struct {
 	ClientIp   string
 }
 
+type ShareLink struct {
+	ID          int64
+	HouseholdID int64
+	RecipeID    int64
+	Token       string
+	CreatedBy   string
+	CreatedAt   string
+	ExpiresAt   string
+	RevokedAt   sql.NullString
+}
+
 type ShoppingCheck struct {
 	HouseholdID int64
 	ListID      int64
