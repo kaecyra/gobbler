@@ -2,6 +2,7 @@ package sharing_test
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"net/http"
 	"net/http/httptest"
@@ -24,6 +25,7 @@ const (
 
 type fixture struct {
 	svc         *apisharing.Service
+	db          *sql.DB
 	rec         *store.Store
 	ann, jo     apisharing.Caller
 	stranger    apisharing.Caller
@@ -73,7 +75,7 @@ func newFixture(t *testing.T) fixture {
 		t.Fatal(err)
 	}
 	f := fixture{
-		svc: svc, rec: rec,
+		svc: svc, rec: rec, db: d,
 		ann:      apisharing.Caller{Person: annEmail, Household: smiths},
 		jo:       apisharing.Caller{Person: joEmail, Household: joneses},
 		stranger: apisharing.Caller{Person: "nobody@example.com", Household: smiths},

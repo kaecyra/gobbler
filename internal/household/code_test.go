@@ -9,48 +9,15 @@ import (
 	"testing"
 )
 
-// Generated codes are eight characters from the base62 alphabet (ADR-00028).
-func TestNewCodeIsEightBase62Characters(t *testing.T) {
-	seen := map[byte]bool{}
-	for range 2000 {
-		code, err := newCode(rand.Reader)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if len(code) != CodeLength || !ValidCode(code) {
-			t.Fatalf("code %q is not %d base62 characters", code, CodeLength)
-		}
-		for i := 0; i < len(code); i++ {
-			if !strings.ContainsRune(codeAlphabet, rune(code[i])) {
-				t.Fatalf("code %q has %q, outside the alphabet", code, code[i])
-			}
-			seen[code[i]] = true
-		}
-	}
-	// 16000 uniform draws miss a given character with odds near e^-258.
-	if len(seen) != len(codeAlphabet) {
-		t.Errorf("2000 codes used %d of the %d characters", len(seen), len(codeAlphabet))
-	}
-}
-
-// A byte at or above 248 would make the first eight characters likelier than
-// the rest, so it is thrown away and another byte drawn.
-func TestNewCodeDiscardsBytesThatWouldBiasIt(t *testing.T) {
-	// The source is read eight bytes at a time; nothing after 35 is used.
-	src := []byte{248, 255, 0, 61, 62, 247, 9, 10, 36, 250, 35, 100, 1, 2, 3, 4}
-	got, err := newCode(bytes.NewReader(src))
+// An invitation code is CodeLength base62 characters (ADR-00028); the drawing
+// itself is tested in internal/randcode.
+func TestNewCodeIsAnInvitationCode(t *testing.T) {
+	code, err := newCode(rand.Reader)
 	if err != nil {
 		t.Fatal(err)
 	}
-	// 0→'0', 61→'z', 62→'0', 247→'z' (247%62=61), 9→'9', 10→'A', 36→'a', 35→'Z'.
-	if want := "0z0z9AaZ"; got != want {
-		t.Errorf("newCode = %q, want %q", got, want)
-	}
-}
-
-func TestNewCodeFailsWhenTheSourceDoes(t *testing.T) {
-	if _, err := newCode(bytes.NewReader([]byte{1, 2, 3})); err == nil {
-		t.Error("newCode from a source that ran dry succeeded")
+	if len(code) != CodeLength || !ValidCode(code) {
+		t.Fatalf("code %q is not %d base62 characters", code, CodeLength)
 	}
 }
 
