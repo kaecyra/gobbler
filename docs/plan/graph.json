@@ -5361,6 +5361,11 @@
       "path": "internal/llmusage/llmusagedb/**",
       "mode": "open",
       "note": "GENERATED sqlc output: never hand-edited, regenerated with make generate from the repository root. Every migration regenerates its models.go. Writers may share a round; they merge in sequence, and the later one rebases onto main and runs make generate before it merges."
+    },
+    {
+      "path": "internal/web/layout/httperr_test.go",
+      "mode": "open",
+      "note": "APPEND-ONLY by convention, the test of httperr.go: a node that adds a statusTable row adds that sentinel's case to TestStatusTableReExportsAreTheDomainSentinels and never edits another node's case."
     }
   ],
   "done": [
