@@ -9,11 +9,14 @@ import (
 	"testing"
 	"time"
 
+	"github.com/go-chi/chi/v5"
+
 	"github.com/kaecyra/gobbler/internal/recipe/display"
 
 	apirecipes "github.com/kaecyra/gobbler/internal/api/recipes"
 	"github.com/kaecyra/gobbler/internal/recipe"
 	"github.com/kaecyra/gobbler/internal/store"
+	websharing "github.com/kaecyra/gobbler/internal/web/sharing"
 )
 
 // journaled is a recipe store whose recipe has a journal.
@@ -299,4 +302,52 @@ func TestSharedRecipeStatesWhoSentItAndAClonedOrOwnRecipeDoesNot(t *testing.T) {
 	body = page(t, cloned{fakeRecipes{7: testRecipe(t)}}, "/recipes/7")
 	mustContain(t, body, `data-testid="origin"`)
 	mustNotContain(t, body, `data-testid="shared-origin"`)
+}
+
+type fakeShareLinks struct {
+	dialog websharing.Dialog
+	err    error
+}
+
+func (f fakeShareLinks) Dialog(_ *http.Request, id int64) (websharing.Dialog, error) {
+	f.dialog.RecipeID = id
+	return f.dialog, f.err
+}
+
+func serveWithLinks(t *testing.T, links ShareLinks) *httptest.ResponseRecorder {
+	t.Helper()
+	r := chi.NewRouter()
+	r.Mount(Pattern, Routes(Deps{Recipes: fakeRecipes{7: testRecipe(t)}, Catalog: testCatalog(), ShareLinks: links}))
+	rec := httptest.NewRecorder()
+	r.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/recipes/7-"+slugOf(t), nil))
+	return rec
+}
+
+func slugOf(t *testing.T) string {
+	t.Helper()
+	rec := httptest.NewRecorder()
+	r := chi.NewRouter()
+	r.Mount(Pattern, Routes(Deps{Recipes: fakeRecipes{7: testRecipe(t)}, Catalog: testCatalog()}))
+	r.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/recipes/7", nil))
+	return strings.TrimPrefix(rec.Header().Get("Location"), "/recipes/7-")
+}
+
+func TestShareButtonAndDialogAppearWhenShareLinksAreWired(t *testing.T) {
+	rec := serveWithLinks(t, fakeShareLinks{dialog: websharing.Dialog{Rows: []websharing.Row{{ID: 3, Name: "Tim", Made: "5 Dec", Until: "4 Jan"}}}})
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d\n%s", rec.Code, rec.Body.String())
+	}
+	mustContain(t, rec.Body.String(), `data-testid="share-open"`, `id="share-links-dialog"`, `action="/shares/links/new/7"`, "Made 5 Dec · works until 4 Jan")
+}
+
+func TestNoShareButtonWithoutShareLinks(t *testing.T) {
+	rec := serveWithLinks(t, nil)
+	mustNotContain(t, rec.Body.String(), `data-testid="share-open"`, "share-links-dialog")
+}
+
+func TestShareLinksThatCannotBeListedFailThePage(t *testing.T) {
+	rec := serveWithLinks(t, fakeShareLinks{err: errors.New("store is down")})
+	if rec.Code != http.StatusInternalServerError {
+		t.Errorf("status = %d, want 500", rec.Code)
+	}
 }

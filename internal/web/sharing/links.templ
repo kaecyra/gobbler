@@ -1,0 +1,72 @@
+package sharing
+
+import (
+	"strconv"
+
+	"github.com/kaecyra/gobbler/internal/web/layout"
+)
+
+// linkIcon is the chain of the Share button and New link. The icon set
+// (layout.Icon) has no link drawing yet, and layout is not this node's to
+// change; this is the mockup's drawing until it moves there.
+templ linkIcon() {
+	<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">
+		<path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1"></path>
+		<path d="M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"></path>
+	</svg>
+}
+
+// ShareButton opens the links dialog; script-driven (links.js), so it does
+// nothing without scripts. It sits in the recipe page's controls row.
+templ ShareButton() {
+	<button type="button" class="btn sl-open" data-share-open data-testid="share-open">
+		@linkIcon()
+		Share
+	</button>
+}
+
+// LinksDialog is the modal of a recipe's live links (ADR-00060), with its
+// stylesheet and script, which follow the dialog because the script looks it
+// up as it runs. A modal <dialog> closes on Escape natively. It sits
+// outside #recipe on the page, so scaling the recipe leaves it alone.
+templ LinksDialog(d Dialog) {
+	<dialog class="sl-dialog" id="share-links-dialog" aria-labelledby="share-links-h" data-testid="share-links-dialog">
+		<button type="button" class="sl-x" data-share-close aria-label="Close" data-testid="share-links-close">
+			@layout.Icon(layout.IconClose)
+		</button>
+		<h2 id="share-links-h">Share links</h2>
+		@LinksBody(d)
+		<p class="sl-problem" role="alert" hidden data-share-error data-testid="share-links-error"></p>
+	</dialog>
+	@linksAssets()
+}
+
+// LinksBody is the list and the New link button: the part htmx swaps after a
+// link is made or revoked.
+templ LinksBody(d Dialog) {
+	<div id="share-links-body" data-testid="share-links-body">
+		<ul class="sl-list" data-testid="share-links">
+			for _, row := range d.Rows {
+				<li data-testid="share-link-row">
+					if row.AvatarSrc != "" {
+						<span class="sl-av"><img class="avatar" src={ row.AvatarSrc } alt="" width="30" height="30" style="object-fit: cover"/></span>
+					} else {
+						<span class="sl-av">@layout.Avatar(row.Email)</span>
+					}
+					<span class="sl-who"><b>{ row.Name }</b>Made { row.Made } · works until { row.Until }</span>
+					<button type="button" class="btn sl-cp" data-share-copy data-url={ row.URL } aria-label={ "Copy the link " + row.Name + " made on " + row.Made } data-testid="share-link-copy">Copy</button>
+					<form method="post" action={ templ.SafeURL(row.RevokePath()) } hx-post={ row.RevokePath() } hx-target="#share-links-body" hx-swap="outerHTML" data-fail="Could not revoke the link.">
+						<input type="hidden" name="recipe" value={ strconv.FormatInt(d.RecipeID, 10) }/>
+						<button type="submit" class="sl-rm" aria-label={ "Revoke the link " + row.Name + " made on " + row.Made } data-testid="share-link-revoke">Revoke</button>
+					</form>
+				</li>
+			}
+		</ul>
+		<form class="sl-acts" method="post" action={ templ.SafeURL(d.MakePath()) } hx-post={ d.MakePath() } hx-target="#share-links-body" hx-swap="outerHTML" data-fail="Could not make the link.">
+			<button type="submit" class="btn accent" data-testid="share-link-new">
+				@linkIcon()
+				New link
+			</button>
+		</form>
+	</div>
+}

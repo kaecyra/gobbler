@@ -4,7 +4,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { DEV, OTHER, STRANGER, OPERATOR } from '../fixtures/identity';
+import { DEV, OTHER, STRANGER, OPERATOR, asIdentity } from '../fixtures/identity';
 import { portFromEnv } from '../fixtures/ports.mjs';
 import { as, startHousehold, uniqueEmail } from '../household/support';
 import { expectTapTargets } from '../fixtures/tap';
@@ -245,5 +245,49 @@ test('the sharing pages keep every control at least 44px tall', async ({ browser
   await expect(inbox.getByTestId('share').first()).toBeVisible();
   expect(await expectTapTargets(inbox)).toBeGreaterThan(1);
   await dev.close();
+  await other.close();
+});
+
+test('the Share dialog makes two links, lists both, revokes one, and Copy puts a /shared/ address on the clipboard', async ({ browser, baseURL }) => {
+  const dev = await browser.newContext({ baseURL, ...asIdentity(DEV), permissions: ['clipboard-read', 'clipboard-write'] });
+  const page = await dev.newPage();
+  await page.goto(`/recipes/${recipeId}`);
+  await page.getByTestId('share-open').click();
+  const dialog = page.getByTestId('share-links-dialog');
+  await expect(dialog).toBeVisible();
+  await expect(dialog.getByRole('heading', { name: 'Share links' })).toBeVisible();
+  const rows = dialog.getByTestId('share-link-row');
+  await expect(rows).toHaveCount(0);
+
+  await dialog.getByTestId('share-link-new').click();
+  await expect(rows).toHaveCount(1);
+  await dialog.getByTestId('share-link-new').click();
+  await expect(rows).toHaveCount(2);
+  await expect(rows.first()).toContainText(/Made \d{1,2} \w{3} · works until \d{1,2} \w{3}/);
+
+  // Copy writes the link's full address, on this server's origin.
+  await rows.first().getByTestId('share-link-copy').click();
+  await expect(rows.first().getByTestId('share-link-copy')).toHaveText('Copied');
+  const copied = await page.evaluate(() => navigator.clipboard.readText());
+  expect(copied).toMatch(new RegExp(`^${origin.replace(/[.]/g, '\\.')}/shared/[0-9A-Za-z]{22}$`));
+
+  // Revoking one leaves the other, and the dialog shows the same after a reload.
+  await rows.first().getByTestId('share-link-revoke').click();
+  await expect(rows).toHaveCount(1);
+  await expect(rows.first().getByTestId('share-link-copy')).not.toHaveText('Copied');
+  await page.reload();
+  await page.getByTestId('share-open').click();
+  await expect(page.getByTestId('share-link-row')).toHaveCount(1);
+
+  // Close closes it.
+  await page.getByTestId('share-links-close').click();
+  await expect(page.getByTestId('share-links-dialog')).toBeHidden();
+  await dev.close();
+});
+
+test('another household sees no links on the recipe it cannot read, and a member cannot reach the routes of a stranger', async ({ browser, baseURL }) => {
+  const other = await as(browser, baseURL, OTHER);
+  expect((await other.request.post(`/shares/links/new/${recipeId}`)).status()).toBe(404);
+  expect((await other.request.post('/shares/links/1/revoke', { form: { recipe: String(recipeId) } })).status()).toBe(404);
   await other.close();
 });

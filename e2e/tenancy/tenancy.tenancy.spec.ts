@@ -247,6 +247,10 @@ const PROBES: Probe[] = [
   hidden('POST', (i) => `/shares/new/${i.recipe}`, () => ({ email: 'nobody@e2e.example' })),
   hidden('POST', (i) => `/shares/${i.share}/accept`),
   hidden('POST', (i) => `/shares/${i.share}/decline`),
+  // Share links: only the recipe's household can make or revoke one. The revoke form names the recipe so the
+  // 404 is the link's, not a missing field's.
+  hidden('POST', (i) => `/shares/links/new/${i.recipe}`),
+  hidden('POST', (i) => `/shares/links/${i.link}/revoke`, (i) => ({ recipe: String(i.recipe) })),
 
   // Household: every action is on the caller's own household.
   { ...hidden('POST', () => '/household/delete', () => ({ confirm: DEV_HOUSEHOLD })), other: 400 },

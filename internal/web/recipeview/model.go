@@ -11,6 +11,7 @@ import (
 	"github.com/kaecyra/gobbler/internal/recipe/display"
 	"github.com/kaecyra/gobbler/internal/web/layout"
 	"github.com/kaecyra/gobbler/internal/web/ribbon"
+	websharing "github.com/kaecyra/gobbler/internal/web/sharing"
 )
 
 // hintTime is shown on cook and special times of a scaled view (ADR-00005):
@@ -86,6 +87,10 @@ type view struct {
 	// Shared says who sent the recipe to this household; nil when it did not
 	// arrive by a share (ADR-00060).
 	Shared *sharedView
+
+	// Share is the recipe's share links dialog, with the Share button that
+	// opens it; nil when share links are not wired (ADR-00060).
+	Share *websharing.Dialog
 
 	// Proposal is the recipe's pending proposed edit, marked on the page; nil
 	// when it has none (ADR-00035).

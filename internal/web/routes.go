@@ -58,7 +58,13 @@ func admitOnce(next http.Handler) http.Handler {
 // The router has already applied authentication by the time r is passed here.
 func mountFeatures(r chi.Router, d Deps) {
 	r.Mount("/ingest", webingest.Routes(webingest.Deps{DB: d.DB, Recipes: d.Recipes, Catalog: d.Catalog, Ingestion: d.Config.Ingestion, Provider: d.LLM, Descriptions: d.Descriptions, Logger: d.Logger}))
-	r.Mount(recipeview.Pattern, recipeview.Routes(recipeview.Deps{Recipes: d.Recipes, Catalog: d.Catalog, Pictures: recipePictures(d)}))
+	links := shareLinks(d)
+	var viewLinks recipeview.ShareLinks
+	if links != nil {
+		viewLinks = links
+		r.Mount(websharing.LinksPattern, websharing.LinksRoutes(links))
+	}
+	r.Mount(recipeview.Pattern, recipeview.Routes(recipeview.Deps{Recipes: d.Recipes, Catalog: d.Catalog, Pictures: recipePictures(d), ShareLinks: viewLinks}))
 	r.Mount(recipeview.DeletePattern, recipeview.DeleteRoutes(recipeview.DeleteDeps{Recipes: d.Recipes}))
 	mountJournal(r, d)
 	r.Mount(cook.Pattern, cook.Routes(cook.Deps{Recipes: d.Recipes, Catalog: d.Catalog}))

@@ -9,6 +9,7 @@ import (
 	"github.com/kaecyra/gobbler/internal/video"
 	"github.com/kaecyra/gobbler/internal/web/layout"
 	"github.com/kaecyra/gobbler/internal/web/ribbon"
+	websharing "github.com/kaecyra/gobbler/internal/web/sharing"
 )
 
 // scalePresets are the one-tap multipliers; Param is the text sent as scale.
@@ -114,6 +115,9 @@ templ recipePage(v view) {
 			@reimportBanner(v)
 		}
 		@recipeBody(v)
+		if v.Share != nil {
+			@websharing.LinksDialog(*v.Share)
+		}
 		@aside(v)
 		<script src={ ribbon.ScriptPath } defer></script>
 	}
@@ -481,6 +485,9 @@ templ controls(v view) {
 		</div>
 		<span class="grow"></span>
 		<div class="recipe-actions">
+			if v.Share != nil {
+				@websharing.ShareButton()
+			}
 			<form method="post" action={ templ.SafeURL(shoppingAddPath) } data-testid="shopping-add-form">
 				<input type="hidden" name="recipe" value={ strconv.FormatInt(v.ID, 10) }/>
 				<input type="hidden" name="multiplier" value={ v.Multiplier }/>
