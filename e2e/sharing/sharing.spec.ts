@@ -229,10 +229,21 @@ test.describe('the sharing routes, as a non-member and as a member of another ho
   });
 });
 
-test('the sharing inbox keeps every control at least 44px tall', async ({ browser, baseURL }) => {
+test('the Share dialog and the sharing inbox keep every control at least 44px tall', async ({ browser, baseURL }) => {
   const dev = await as(browser, baseURL, DEV);
   const other = await as(browser, baseURL, OTHER);
   await sendTo(dev, OTHER);
+  const recipe = await dev.newPage();
+  await recipe.goto(`/recipes/${recipeId}`);
+  await recipe.getByTestId('share-open').click();
+  const dialog = recipe.getByTestId('share-links-dialog');
+  await dialog.getByTestId('share-link-new').click();
+  await expect(dialog.getByTestId('share-link-row')).not.toHaveCount(0);
+  // The send field, Send, a row's Copy and Revoke, New link and Close are all measured.
+  expect(await expectTapTargets(recipe, '#share-links-dialog')).toBeGreaterThanOrEqual(6);
+  // Leave no link behind for the specs that count them.
+  await dialog.getByTestId('share-link-revoke').click();
+  await expect(dialog.getByTestId('share-link-row')).toHaveCount(0);
   const inbox = await other.newPage();
   await inbox.goto('/shares');
   await expect(inbox.getByTestId('share').first()).toBeVisible();

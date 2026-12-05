@@ -32,7 +32,7 @@
 .sl-av { display: block; width: 30px; height: 30px; border-radius: var(--r); overflow: hidden; flex: none; }
 .sl-who { flex: 1; min-width: 0; font-size: 15px; color: var(--ink-2); line-height: 1.35; }
 .sl-who b { display: block; color: var(--ink); font-weight: 650; }
-.sl-cp { min-height: 36px; padding: 4px 12px; font-size: 14.5px; }
+.sl-cp { min-height: var(--tap); padding: 4px 12px; font-size: 14.5px; }
 .sl-rm {
   border: 0; background: none; color: var(--wattle-ink); font: inherit; font-size: 15px; font-weight: 600;
   cursor: pointer; min-height: var(--tap); padding: 0 6px;

@@ -1,6 +1,12 @@
 package web
 
 import (
+	"fmt"
+	"log/slog"
+	"net/http"
+
+	"github.com/go-chi/chi/v5"
+
 	apihouseholds "github.com/kaecyra/gobbler/internal/api/households"
 	apiprofile "github.com/kaecyra/gobbler/internal/api/profile"
 	apirecipes "github.com/kaecyra/gobbler/internal/api/recipes"
@@ -9,18 +15,35 @@ import (
 )
 
 // shareLinks builds what the recipe page's Share dialog and the routes that
-// send a copy, make and revoke links are served from (ADR-00060). NewLinks fails
-// only when a dependency is nil, and both are built here, so a failure is a
-// programming error and stops start-up with its cause, as the embedded static
-// directory check in web.go does, instead of leaving the page without a Share
-// button.
-func shareLinks(d Deps) *websharing.Links {
+// send a copy, make and revoke links are served from (ADR-00060).
+func shareLinks(d Deps) (*websharing.Links, error) {
 	svc, err := apisharing.NewLinks(apisharing.LinkDeps{Store: apirecipes.NewStore(d.DB), Members: apihouseholds.NewStore(d.DB)})
 	if err != nil {
-		panic("share links: " + err.Error())
+		return nil, fmt.Errorf("build share link service: %w", err)
 	}
 	return &websharing.Links{
 		Service: svc, Profiles: apiprofile.NewStore(d.DB),
 		PublicBaseURL: d.Config.OIDC.PublicBaseURL, DevBypass: d.Config.Server.DevAuthBypass,
+	}, nil
+}
+
+// mountShareLinks mounts the routes that make and revoke links and returns the
+// links for the recipe page. If they cannot be built, which only a nil
+// dependency causes, every route still exists and answers 500 with the cause, as
+// the other pages do, and the recipe page shows no Share button.
+func mountShareLinks(r chi.Router, d Deps) *websharing.Links {
+	links, err := shareLinks(d)
+	if err != nil {
+		log := d.Logger
+		if log == nil {
+			log = slog.Default()
+		}
+		log.Error("share links unavailable", "error", err.Error())
+		r.Mount(websharing.LinksPattern, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			http.Error(w, "share links are not available: "+err.Error(), http.StatusInternalServerError)
+		}))
+		return nil
 	}
+	r.Mount(websharing.LinksPattern, websharing.LinksRoutes(links))
+	return links
 }
