@@ -5107,7 +5107,10 @@
         "internal/web/recipeview/view.templ",
         "internal/web/recipeview/view_templ.go",
         "internal/web/recipeview/assets/**",
-        "e2e/sharing/**"
+        "e2e/sharing/**",
+        "internal/web/recipeview/handler.go",
+        "internal/web/recipeview/model.go",
+        "internal/web/recipeview/page_test.go"
       ],
       "needs_migration": null,
       "adrs": [],
