@@ -5039,6 +5039,125 @@
       "needs_migration": null,
       "adrs": [],
       "note": "Owner-approved mockup 2026-11-11: each secret is a field in its panel's one form (mail password after User, LLM keys after Timeout, YouTube key alone), blank keeps what is stored, a typed secret counts as set for Validate, state tag beside the label, Clear its own POST. The per-secret save route goes. e2e/ingest/helpers.ts and youtube.spec.ts post to that route to configure the LLM and YouTube keys, so they move with it. internal/mail/settings.go's host refusal told the operator to save the password first, a step that no longer exists, so its message moves too. docs/operations.md is shared; its Mail steps describe saving the password first and are corrected here."
+    },
+    {
+      "id": "s-share-origin",
+      "title": "A shared recipe's origin is recorded in columns",
+      "wave": 14,
+      "track": null,
+      "issue": 648,
+      "status": "todo",
+      "depends_on": [],
+      "owns": [
+        "internal/store/share*.go",
+        "internal/store/queries/share.sql",
+        "internal/store/queries/recipes.sql",
+        "internal/store/recipe_read.go",
+        "internal/store/storedb/**",
+        "internal/recipe/**",
+        "internal/web/recipeview/view.templ",
+        "internal/web/recipeview/view_templ.go",
+        "internal/web/recipeview/model.go",
+        "internal/web/recipeview/handler.go",
+        "internal/web/recipeview/page_test.go",
+        "e2e/sharing/**"
+      ],
+      "needs_migration": "schema",
+      "adrs": [],
+      "note": "ADR-00060 'Where a recipe came from'. Origin columns on recipes (sender display name falling back to household name, household name, time), written by AcceptShare in place of the 'Shared by … on …' note; migration moves existing notes of that form. Recipe page shows it beside the clone origin line."
+    },
+    {
+      "id": "s-share-link-store",
+      "title": "Share links in the store, with 30-day expiry",
+      "wave": 14,
+      "track": null,
+      "issue": 649,
+      "status": "todo",
+      "depends_on": [
+        "s-share-origin"
+      ],
+      "owns": [
+        "internal/store/sharelink*.go",
+        "internal/store/queries/share_link.sql",
+        "internal/store/storedb/**",
+        "internal/sharing/**",
+        "internal/api/sharing/**"
+      ],
+      "needs_migration": "schema",
+      "adrs": [],
+      "note": "ADR-00060 'Share links'. Table, 22-char base62 token, make/list/revoke/resolve; unknown, revoked and expired resolve alike. After s-share-origin: both regenerate storedb and draw schema migrations."
+    },
+    {
+      "id": "s-share-links-ui",
+      "title": "Share links dialog on the recipe page",
+      "wave": 14,
+      "track": null,
+      "issue": 650,
+      "status": "todo",
+      "depends_on": [
+        "s-share-link-store"
+      ],
+      "owns": [
+        "internal/web/sharing/**",
+        "internal/web/recipeview/view.templ",
+        "internal/web/recipeview/view_templ.go",
+        "internal/web/recipeview/assets/**",
+        "e2e/sharing/**"
+      ],
+      "needs_migration": null,
+      "adrs": [],
+      "note": "Mockup docs/ui/share-mockup.html state 'Sender's links', approved 2026-12-05. Screenshot side by side with the mockup in the PR."
+    },
+    {
+      "id": "s-share-public-page",
+      "title": "Public shared-recipe page",
+      "wave": 14,
+      "track": null,
+      "issue": 651,
+      "status": "todo",
+      "depends_on": [
+        "s-share-origin",
+        "s-share-link-store",
+        "s-share-links-ui"
+      ],
+      "owns": [
+        "internal/web/shared/**",
+        "internal/web/layout/layout_operator.go",
+        "internal/web/layout/layout_test.go",
+        "internal/web/middleware_household.go",
+        "internal/web/recipeview/**",
+        "internal/profile/visibility.go",
+        "internal/profile/visibility_test.go",
+        "internal/api/profile/**",
+        "e2e/shared/**",
+        "docs/design.md",
+        "docs/ui/design.md"
+      ],
+      "needs_migration": null,
+      "adrs": [],
+      "note": "ADR-00060 'The shared page' and 'Who sees what'; mockup states 1-3. /shared/ prefix on the public list; anonymous relation in profile visibility; picture under the share's path; add-to-library writes origin columns. routes.go is append-only shared."
+    },
+    {
+      "id": "s-share-signup",
+      "title": "Create a household from a shared recipe",
+      "wave": 14,
+      "track": null,
+      "issue": 652,
+      "status": "todo",
+      "depends_on": [
+        "s-share-public-page"
+      ],
+      "owns": [
+        "internal/web/settings/**",
+        "internal/settings/**",
+        "internal/household/**",
+        "internal/web/shared/**",
+        "e2e/shared/**",
+        "e2e/operator/**"
+      ],
+      "needs_migration": null,
+      "adrs": [],
+      "note": "ADR-00060 'Creating a household from a shared page'; mockup states 4-5. Operator setting off by default on the Deployment page. Declare a migration with needs-migration if the setting needs one."
     }
   ],
   "shared_files": [
@@ -6623,7 +6742,7 @@
     }
   ],
   "adr_sequence": {
-    "last_used": "00059",
+    "last_used": "00060",
     "note": "00017 (cloudflared on the guest, #127) was written without drawing from the sequence; corrected 2026-10-12. 00037 and 00038 were numbered by hand in their PRs (#390, #388) and recorded here 2026-11-05."
   }
 }

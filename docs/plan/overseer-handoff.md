@@ -4,6 +4,18 @@ This file holds the volatile state the graph does not. The durable record is `do
 
 **Keep this file current.** Update it at every task start and stop, and commit it straight to `main` as bookkeeping. Every session ends on a handoff.
 
+## Wave 14 planned (2026-12-05): recipe share links
+
+The owner asked for external recipe sharing. Nothing is in flight. Branch `docs/link-sharing-adr` holds ADR-00060 (accepted), its amendment notes on ADR-00018, ADR-00029 and ADR-00032, the approved mockup `docs/ui/share-mockup.html` with `docs/ui/share-shots/`, a new lesson in `.claude/rules/lessons.md`, and five wave-14 nodes.
+
+**Nodes, in dependency order:** s-share-origin (#648) then s-share-link-store (#649), both drawing schema migrations; s-share-links-ui (#650); s-share-public-page (#651); s-share-signup (#652). They run one after another: each depends on the one before (the public page on the first three).
+
+**Owner decisions (don't re-ask):** the link shows the live recipe; several links per recipe, each revocable; links expire 30 days after they are made and the dialog shows the date; the "shared by" box is on the shared page only; a sharer with no display name shows the household name; origin goes into columns for both kinds of share, existing notes moved; creating a household from a shared page only while an operator setting is on (off by default). The mockup was approved 2026-12-05 as the visual target.
+
+**Numbers:** ADRs last used 00060. Schema migrations last used 00043, unchanged.
+
+**Still open from round 4:** whether MCP agent imports get the LLM fallback provider.
+
 ## Wave 13 round 4 (2026-11-11): #642 and #645 landed
 
 Nothing is in flight, no worktrees are on disk, and no PRs are open. `VERSION` on main was 0.151.0 at this writing. GitHub CI is green again: the apt DNS outage from round 3 is over, and all four PRs this round passed `check` and `image`.
