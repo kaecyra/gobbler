@@ -93,3 +93,18 @@ of them were removed in #589.
 decision it changes for the person. If the page's controls or marks already
 say it, or it explains the system instead of the recipe, leave it out. Never
 print an agent's own explanation on a person's screen.
+
+## Decisions are asked through the question tool
+
+**Mistake.** On link sharing, the agent ended two replies in a row with
+numbered open questions written in prose and asked the owner to answer them
+in a message.
+
+**Cost.** The owner had to point out that there is a tool for this: "If you
+need decisions from me, you know how to get them." The decisions stalled for
+a round while the questions sat in the chat.
+
+**Rule.** When work needs the owner to decide something, ask through the
+question tool (`AskUserQuestion`, or `ask_user` under odette), one question per
+decision, each with its options and a recommendation. Prose is for explaining
+the situation, not for collecting the answer.
