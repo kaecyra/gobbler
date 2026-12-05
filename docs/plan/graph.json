@@ -5110,7 +5110,10 @@
         "e2e/sharing/**",
         "internal/web/recipeview/handler.go",
         "internal/web/recipeview/model.go",
-        "internal/web/recipeview/page_test.go"
+        "internal/web/recipeview/page_test.go",
+        "internal/web/sharelinks.go",
+        "internal/web/layout/icon.go",
+        "internal/web/layout/icon_test.go"
       ],
       "needs_migration": null,
       "adrs": [],
