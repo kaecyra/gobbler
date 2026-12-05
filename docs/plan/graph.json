@@ -5046,7 +5046,7 @@
       "wave": 14,
       "track": null,
       "issue": 648,
-      "status": "todo",
+      "status": "merged",
       "depends_on": [],
       "owns": [
         "internal/store/queries/share.sql",
@@ -6776,6 +6776,12 @@
       "title": "Operator setting and household creation for share sign-up",
       "merged": "cb2e23a0",
       "note": "ADR-00060 'Creating a household from a shared page'. Setting in integration_settings, no migration. Household store/API create with caller as first member, no invitation, only while the setting is on and the caller is in no household. Runs alongside s-share-origin and s-share-link-store."
+    },
+    {
+      "id": "s-share-origin",
+      "title": "A shared recipe's origin is recorded in columns",
+      "merged": "09335c3d",
+      "note": "ADR-00060 'Where a recipe came from'. Migration 00044. Origin columns on recipes (sender display name falling back to household name, household name, time), written by AcceptShare in place of the 'Shared by … on …' note; migration moves existing notes of that form. Recipe page shows it beside the clone origin line. Runs alongside s-share-link-store: whichever merges second rebases and reruns make generate (storedb/models.go)."
     }
   ],
   "adr_sequence": {
