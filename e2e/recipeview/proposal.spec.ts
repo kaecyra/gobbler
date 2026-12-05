@@ -159,9 +159,9 @@ test('Reject turns the proposal down and leaves the recipe unchanged', async ({ 
   await expect(page.getByText('This proposal was rejected.')).toBeVisible();
 });
 
-test('cook mode and the share form show no proposal', async ({ page }) => {
+test('cook mode shows no proposal', async ({ page }) => {
   const { recipe: id } = seeded.marks;
-  for (const path of [`/recipes/${id}/cook`, `/shares/new/${id}`]) {
+  for (const path of [`/recipes/${id}/cook`]) {
     const res = await page.goto(path);
     expect(res?.status()).toBe(200);
     await expect(page.getByTestId('proposal-banner')).toHaveCount(0);

@@ -66,12 +66,12 @@ test.afterAll(async () => {
   if (dataDir) rmSync(dataDir, { recursive: true, force: true });
 });
 
-const SENT = 'If that address belongs to a member of a household';
+const SENT = 'If they use gobbler, the recipe is waiting for them to accept.';
 
-/** Sends the seeded recipe to email as DEV and returns the page text it lands on. */
-async function sendTo(ctx: BrowserContext, email: string): Promise<{ status: number; url: string; text: string }> {
-  const res = await ctx.request.post(`/shares/new/${recipeId}`, { form: { email } });
-  return { status: res.status(), url: new URL(res.url()).pathname, text: await res.text() };
+/** Sends the seeded recipe to email as DEV, the way the Share dialog does, and returns the body it swaps in with the address masked. */
+async function sendTo(ctx: BrowserContext, email: string): Promise<{ status: number; text: string }> {
+  const res = await ctx.request.post(`/shares/new/${recipeId}`, { form: { email }, headers: { 'HX-Request': 'true' } });
+  return { status: res.status(), text: (await res.text()).split(email).join('ADDRESS') };
 }
 
 /** The accept path of every share in the inbox of ctx. */
@@ -83,15 +83,17 @@ async function inboxActions(ctx: BrowserContext): Promise<string[]> {
   return actions;
 }
 
-test('the sender sees one confirmation for a member, a stranger and an unknown address', async ({ browser, baseURL }) => {
+test('the sender sees one line for a member, a stranger and an unknown address', async ({ browser, baseURL }) => {
   const dev = await as(browser, baseURL, DEV);
   const page = await dev.newPage();
-  await page.goto(`/shares/new/${recipeId}`);
-  await expect(page.getByTestId('recipe-name')).toHaveText('E2E Shared Pie');
-  await page.getByLabel('Email address').fill(OTHER);
-  await page.getByRole('button', { name: 'Send a copy' }).click();
-  await expect(page).toHaveURL(/\/shares\/sent$/);
-  await expect(page.getByTestId('sent')).toContainText(SENT);
+  await page.goto(`/recipes/${recipeId}`);
+  await page.getByTestId('share-open').click();
+  const dialog = page.getByTestId('share-links-dialog');
+  await expect(dialog.getByTestId('share-sent')).toHaveCount(0);
+  await dialog.getByRole('textbox', { name: 'Their email address' }).fill(OTHER);
+  await dialog.getByRole('button', { name: 'Send', exact: true }).click();
+  await expect(dialog.getByTestId('share-sent')).toHaveText(SENT);
+  await expect(dialog.getByRole('textbox', { name: 'Their email address' })).toHaveValue(OTHER);
 
   const member = await sendTo(dev, OTHER);
   const nobody = await sendTo(dev, `nobody-${Date.now()}@e2e.example`);
@@ -99,7 +101,7 @@ test('the sender sees one confirmation for a member, a stranger and an unknown a
   const known = await sendTo(dev, OPERATOR);
   for (const r of [member, nobody, own, known]) {
     expect(r.status).toBe(200);
-    expect(r.url).toBe('/shares/sent');
+    expect(r.text).toContain(SENT);
     expect(r.text).toBe(member.text);
   }
 
@@ -177,8 +179,6 @@ test.describe('the sharing routes, as a non-member and as a member of another ho
   test('a non-member reaches nothing', async ({ browser, baseURL }) => {
     const ctx = await as(browser, baseURL, STRANGER);
     expect((await ctx.request.get('/shares')).status()).toBe(403);
-    expect((await ctx.request.get('/shares/sent')).status()).toBe(403);
-    expect((await ctx.request.get(`/shares/new/${recipeId}`)).status()).toBe(403);
     for (const path of [`/shares/new/${recipeId}`, '/shares/1/accept', '/shares/1/decline']) {
       const res = await ctx.request.post(path, { form: { email: OTHER } });
       expect(res.status(), path).toBe(403);
@@ -201,7 +201,6 @@ test.describe('the sharing routes, as a non-member and as a member of another ho
     await expect(page.getByTestId('no-shares')).toBeVisible();
     await expect(page.locator('body')).not.toContainText('E2E Shared Pie');
 
-    expect((await third.ctx.request.get(`/shares/new/${recipeId}`)).status()).toBe(404);
     expect((await third.ctx.request.post(`/shares/new/${recipeId}`, { form: { email: OTHER } })).status()).toBe(404);
     expect((await third.ctx.request.post(`/shares/${id}/accept`)).status()).toBe(404);
     expect((await third.ctx.request.post(`/shares/${id}/decline`)).status()).toBe(404);
@@ -230,16 +229,10 @@ test.describe('the sharing routes, as a non-member and as a member of another ho
   });
 });
 
-test('the sharing pages keep every control at least 44px tall', async ({ browser, baseURL }) => {
+test('the sharing inbox keeps every control at least 44px tall', async ({ browser, baseURL }) => {
   const dev = await as(browser, baseURL, DEV);
   const other = await as(browser, baseURL, OTHER);
-  const send = await dev.newPage();
-  await send.goto(`/shares/new/${recipeId}`);
-  expect(await expectTapTargets(send)).toBeGreaterThan(1);
-  await send.getByLabel('Email address').fill(OTHER);
-  await send.getByRole('button', { name: 'Send a copy' }).click();
-  await expect(send).toHaveURL(/\/shares\/sent$/);
-  expect(await expectTapTargets(send)).toBeGreaterThan(0);
+  await sendTo(dev, OTHER);
   const inbox = await other.newPage();
   await inbox.goto('/shares');
   await expect(inbox.getByTestId('share').first()).toBeVisible();
@@ -255,7 +248,7 @@ test('the Share dialog makes two links, lists both, revokes one, and Copy puts a
   await page.getByTestId('share-open').click();
   const dialog = page.getByTestId('share-links-dialog');
   await expect(dialog).toBeVisible();
-  await expect(dialog.getByRole('heading', { name: 'Share links' })).toBeVisible();
+  await expect(dialog.getByRole('heading', { name: 'Share', exact: true })).toBeVisible();
   const rows = dialog.getByTestId('share-link-row');
   await expect(rows).toHaveCount(0);
 
@@ -290,4 +283,13 @@ test('another household sees no links on the recipe it cannot read, and a member
   expect((await other.request.post(`/shares/links/new/${recipeId}`)).status()).toBe(404);
   expect((await other.request.post('/shares/links/1/revoke', { form: { recipe: String(recipeId) } })).status()).toBe(404);
   await other.close();
+});
+
+test('the standalone send page is gone and the Share dialog is the only way to send', async ({ browser, baseURL }) => {
+  const dev = await as(browser, baseURL, DEV);
+  for (const path of [`/shares/new/${recipeId}`, '/shares/sent']) {
+    const res = await dev.request.get(path);
+    expect([404, 405], path).toContain(res.status());
+  }
+  await dev.close();
 });

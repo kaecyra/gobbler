@@ -137,7 +137,6 @@ const PROBES: Probe[] = [
   own('GET', '/shopping/shopping.css'),
   own('GET', '/shopping/shopping.js'),
   own('GET', '/shares'),
-  own('GET', '/shares/sent'),
   own('GET', '/household'),
   own('GET', '/ingest'),
   own('GET', '/ingest/photo'),
@@ -243,7 +242,6 @@ const PROBES: Probe[] = [
   hidden('POST', (i) => `/ingest/reimport/${i.recipe}`),
 
   // Sharing: only the sender can send its recipe, and only the recipient can act on a share.
-  hidden('GET', (i) => `/shares/new/${i.recipe}`),
   hidden('POST', (i) => `/shares/new/${i.recipe}`, () => ({ email: 'nobody@e2e.example' })),
   hidden('POST', (i) => `/shares/${i.share}/accept`),
   hidden('POST', (i) => `/shares/${i.share}/decline`),

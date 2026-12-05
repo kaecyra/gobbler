@@ -64,6 +64,16 @@ type Links struct {
 type Dialog struct {
 	RecipeID int64
 	Rows     []Row
+	// Email is the address a copy was just sent to, kept in the field, and Sent
+	// says one was sent, which shows the line under the field. The line reads
+	// the same whether or not the address belongs to anyone (ADR-00018).
+	Email string
+	Sent  bool
+}
+
+// SendPath is where the dialog's Send form posts: the send-a-copy handler.
+func (d Dialog) SendPath() string {
+	return Pattern + "/new/" + strconv.FormatInt(d.RecipeID, 10)
 }
 
 // Row is one live link.

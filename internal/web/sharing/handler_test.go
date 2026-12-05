@@ -114,15 +114,42 @@ func do(h http.Handler, method, path string, form url.Values) *httptest.Response
 	return rec
 }
 
-func TestSendRedirectsToOneConfirmationWhateverTheAddress(t *testing.T) {
+func TestSendWithoutScriptsRedirectsBackToTheRecipeWhateverTheAddress(t *testing.T) {
 	f := &fakeShares{}
 	h := Routes(Deps{Shares: f, Recipes: fakeRecipes{}})
 	rec := do(h, http.MethodPost, "/new/5", url.Values{"email": {"anyone@example.test"}})
-	if rec.Code != http.StatusSeeOther || rec.Header().Get("Location") != "/shares/sent" {
-		t.Errorf("send = %d to %q, want 303 to /shares/sent", rec.Code, rec.Header().Get("Location"))
+	if rec.Code != http.StatusSeeOther || rec.Header().Get("Location") != "/recipes/5" {
+		t.Errorf("send = %d to %q, want 303 to /recipes/5", rec.Code, rec.Header().Get("Location"))
 	}
 	if len(f.sent) != 1 || f.sent[0] != "anyone@example.test" {
 		t.Errorf("service saw %v", f.sent)
+	}
+}
+
+// The dialog's answer to a send is the same text for every address, and keeps
+// the address in the field, so it cannot tell a member from a stranger.
+func TestSendFromTheDialogAnswersTheSameLineAndKeepsTheAddress(t *testing.T) {
+	h := Routes(Deps{Shares: &fakeShares{}, Recipes: fakeRecipes{}, Links: newLinks(&fakeLinks{links: twoLinks()})})
+	var bodies []string
+	for _, addr := range []string{"member@example.test", "stranger@example.test"} {
+		req := httptest.NewRequest(http.MethodPost, "/new/5", strings.NewReader(url.Values{"email": {addr}}.Encode()))
+		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		req.Header.Set("HX-Request", "true")
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("send = %d, want 200\n%s", rec.Code, rec.Body.String())
+		}
+		body := rec.Body.String()
+		for _, want := range []string{"If they use gobbler, the recipe is waiting for them to accept.", `value="` + addr + `"`, "Made 5 Dec"} {
+			if !strings.Contains(body, want) {
+				t.Errorf("body for %s lacks %q", addr, want)
+			}
+		}
+		bodies = append(bodies, strings.ReplaceAll(body, addr, "ADDR"))
+	}
+	if bodies[0] != bodies[1] {
+		t.Error("the answer differs between a member's address and a stranger's")
 	}
 }
 
@@ -134,18 +161,16 @@ func TestSendShowsWhyAMalformedAddressWasRefused(t *testing.T) {
 	}
 }
 
-func TestSendFormEscapesTheRecipeNameAndMissingRecipeIs404(t *testing.T) {
-	rec := do(Routes(Deps{Shares: &fakeShares{}, Recipes: fakeRecipes{}}), http.MethodGet, "/new/5", nil)
-	if rec.Code != http.StatusOK || strings.Contains(rec.Body.String(), "<b>Pie</b>") || !strings.Contains(rec.Body.String(), "&lt;b&gt;Pie") {
-		t.Errorf("form = %d, body must show the escaped name", rec.Code)
-	}
-	missing := Routes(Deps{Shares: &fakeShares{}, Recipes: fakeRecipes{err: store.ErrNotFound}})
-	if rec := do(missing, http.MethodGet, "/new/5", nil); rec.Code != http.StatusNotFound {
-		t.Errorf("recipe of another household = %d, want 404", rec.Code)
+func TestTheStandaloneSendPageIsGone(t *testing.T) {
+	h := Routes(Deps{Shares: &fakeShares{}, Recipes: fakeRecipes{}})
+	for _, p := range []string{"/new/5", "/sent"} {
+		if rec := do(h, http.MethodGet, p, nil); rec.Code != http.StatusMethodNotAllowed && rec.Code != http.StatusNotFound {
+			t.Errorf("GET %s = %d, want it gone", p, rec.Code)
+		}
 	}
 	for _, p := range []string{"/new/x", "/new/0", "/new/-3"} {
-		if rec := do(missing, http.MethodGet, p, nil); rec.Code != http.StatusNotFound {
-			t.Errorf("GET %s = %d, want 404", p, rec.Code)
+		if rec := do(h, http.MethodPost, p, url.Values{"email": {"a@example.test"}}); rec.Code != http.StatusNotFound {
+			t.Errorf("POST %s = %d, want 404", p, rec.Code)
 		}
 	}
 }

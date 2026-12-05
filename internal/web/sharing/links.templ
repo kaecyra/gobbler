@@ -6,21 +6,11 @@ import (
 	"github.com/kaecyra/gobbler/internal/web/layout"
 )
 
-// linkIcon is the chain of the Share button and New link. The icon set
-// (layout.Icon) has no link drawing yet, and layout is not this node's to
-// change; this is the mockup's drawing until it moves there.
-templ linkIcon() {
-	<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">
-		<path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1"></path>
-		<path d="M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"></path>
-	</svg>
-}
-
 // ShareButton opens the links dialog; script-driven (links.js), so it does
 // nothing without scripts. It sits in the recipe page's controls row.
 templ ShareButton() {
 	<button type="button" class="btn sl-open" data-share-open data-testid="share-open">
-		@linkIcon()
+		@layout.Icon(layout.IconLink)
 		Share
 	</button>
 }
@@ -34,17 +24,27 @@ templ LinksDialog(d Dialog) {
 		<button type="button" class="sl-x" data-share-close aria-label="Close" data-testid="share-links-close">
 			@layout.Icon(layout.IconClose)
 		</button>
-		<h2 id="share-links-h">Share links</h2>
+		<h2 id="share-links-h">Share</h2>
 		@LinksBody(d)
 		<p class="sl-problem" role="alert" hidden data-share-error data-testid="share-links-error"></p>
 	</dialog>
 	@linksAssets()
 }
 
-// LinksBody is the list and the New link button: the part htmx swaps after a
-// link is made or revoked.
+// LinksBody is everything under the heading: the send field, the list and the
+// New link button. It is the part htmx swaps after a copy is sent or a link is
+// made or revoked.
 templ LinksBody(d Dialog) {
 	<div id="share-links-body" data-testid="share-links-body">
+		<span class="eyebrow sl-sec">Send to a friend</span>
+		<form class="sl-send" method="post" action={ templ.SafeURL(d.SendPath()) } hx-post={ d.SendPath() } hx-target="#share-links-body" hx-swap="outerHTML" data-fail="Could not send the copy.">
+			<input type="email" name="email" required value={ d.Email } placeholder="Their email address" aria-label="Their email address" autocomplete="off" data-testid="share-send-email"/>
+			<button type="submit" class="btn" data-testid="share-send">Send</button>
+		</form>
+		if d.Sent {
+			<p class="sl-sent" role="status" data-testid="share-sent">If they use gobbler, the recipe is waiting for them to accept.</p>
+		}
+		<span class="eyebrow sl-sec">Links</span>
 		<ul class="sl-list" data-testid="share-links">
 			for _, row := range d.Rows {
 				<li data-testid="share-link-row">
@@ -64,7 +64,7 @@ templ LinksBody(d Dialog) {
 		</ul>
 		<form class="sl-acts" method="post" action={ templ.SafeURL(d.MakePath()) } hx-post={ d.MakePath() } hx-target="#share-links-body" hx-swap="outerHTML" data-fail="Could not make the link.">
 			<button type="submit" class="btn accent" data-testid="share-link-new">
-				@linkIcon()
+				@layout.Icon(layout.IconLink)
 				New link
 			</button>
 		</form>

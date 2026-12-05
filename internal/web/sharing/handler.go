@@ -1,6 +1,7 @@
-// Package sharing is the web side of sending a recipe copy to another household
-// (ADR-00018, Sharing): the form that sends a recipe, the confirmation, and the
-// household's inbox where any member accepts or declines what was sent to it.
+// Package sharing is the web side of sharing a recipe (ADR-00018, Sharing;
+// ADR-00060): the Share dialog on the recipe page, which sends a copy to another
+// household and makes and revokes share links, and the household's inbox where
+// any member accepts or declines what was sent to it.
 package sharing
 
 import (
@@ -32,7 +33,7 @@ type Service interface {
 	Decline(ctx context.Context, c apisharing.Caller, id int64) error
 }
 
-// Recipes reads the recipe a send form is about and keeps the thumbnail of an
+// Recipes reads an accepted copy and keeps the thumbnail of its
 // accepted copy's video (ADR-00021); *apirecipes.Service satisfies it.
 type Recipes interface {
 	Get(ctx context.Context, c apirecipes.Caller, id int64) (recipe.Recipe, error)
@@ -43,6 +44,9 @@ type Recipes interface {
 type Deps struct {
 	Shares  Service
 	Recipes Recipes
+	// Links draws the Share dialog's body again after a send. Nil answers a
+	// send with a redirect to the recipe.
+	Links *Links
 }
 
 type handler struct{ Deps }
@@ -54,9 +58,7 @@ func Routes(d Deps) chi.Router {
 	h := &handler{d}
 	r := chi.NewRouter()
 	r.Get("/", h.inbox)
-	r.Get("/new/{recipeID}", h.form)
 	r.Post("/new/{recipeID}", h.send)
-	r.Get("/sent", h.sent)
 	r.Post("/{id}/accept", h.accept)
 	r.Post("/{id}/decline", h.decline)
 	return r
@@ -79,38 +81,31 @@ func (h *handler) inbox(w http.ResponseWriter, r *http.Request) {
 	layout.Render(w, r, http.StatusOK, inboxPage(newInboxView(offers)))
 }
 
-func (h *handler) form(w http.ResponseWriter, r *http.Request) {
-	id, err := idParam(r, "recipeID")
-	if err != nil {
-		layout.Fail(w, r, err)
-		return
-	}
-	rec, err := h.Recipes.Get(r.Context(), caller.FromContext(r.Context()), id)
-	if err != nil {
-		layout.Fail(w, r, err)
-		return
-	}
-	layout.Render(w, r, http.StatusOK, sendPage(sendView{RecipeID: id, RecipeName: rec.Name}))
-}
-
-// send answers every address alike: a member of another household, a stranger
-// and a member of the sender's own household all land on the same page, so the
-// form cannot be used to find out who is a member.
+// send answers every well-formed address alike: a member of another household,
+// a stranger and a member of the sender's own household all get the same
+// answer, so the form cannot be used to find out who is a member.
 func (h *handler) send(w http.ResponseWriter, r *http.Request) {
 	id, err := idParam(r, "recipeID")
 	if err != nil {
 		layout.Fail(w, r, err)
 		return
 	}
-	if err := h.Shares.Send(r.Context(), caller.FromContext(r.Context()), id, r.PostFormValue("email")); err != nil {
+	email := r.PostFormValue("email")
+	if err := h.Shares.Send(r.Context(), caller.FromContext(r.Context()), id, email); err != nil {
 		layout.Fail(w, r, err)
 		return
 	}
-	http.Redirect(w, r, Pattern+"/sent", http.StatusSeeOther)
-}
-
-func (h *handler) sent(w http.ResponseWriter, r *http.Request) {
-	layout.Render(w, r, http.StatusOK, sentPage())
+	if h.Links == nil || r.Header.Get("HX-Request") != "true" {
+		http.Redirect(w, r, recipepath.View(id, ""), http.StatusSeeOther)
+		return
+	}
+	d, err := h.Links.Dialog(r, id)
+	if err != nil {
+		layout.Fail(w, r, err)
+		return
+	}
+	d.Sent, d.Email = true, email
+	layout.Render(w, r, http.StatusOK, LinksBody(d))
 }
 
 func (h *handler) accept(w http.ResponseWriter, r *http.Request) {
@@ -174,10 +169,3 @@ func newInboxView(offers []apisharing.ShareOffer) inboxView {
 	}
 	return v
 }
-
-type sendView struct {
-	RecipeID   int64
-	RecipeName string
-}
-
-func (v sendView) Action() string { return Pattern + "/new/" + strconv.FormatInt(v.RecipeID, 10) }

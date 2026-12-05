@@ -42,6 +42,7 @@ const (
 	IconHome     IconName = "home"
 	IconInfo     IconName = "info"
 	IconLibrary  IconName = "library"
+	IconLink     IconName = "link"
 	IconMail     IconName = "mail"
 	IconMenu     IconName = "menu"
 	IconMoon     IconName = "moon"
@@ -95,6 +96,7 @@ var glyphs = map[IconName]glyph{
 	IconHome:     {body: `<path d="M3 11l9-7 9 7M5.5 9.5V20h13V9.5M10 20v-6h4v6"></path>`},
 	IconInfo:     {body: `<circle cx="12" cy="12" r="8.5"></circle><path d="M12 11v5.5M12 7.8v.01"></path>`},
 	IconLibrary:  {body: `<path d="M4 5h4v15H4zM10 5h4v15h-4zM15.6 6.2l3.4-.9 3 14.2-3.4.9z"></path>`},
+	IconLink:     {body: `<path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1"></path><path d="M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"></path>`, stroke: "1.9"},
 	IconMail:     {body: `<rect x="3" y="5" width="18" height="14" rx="2"></rect><path d="M3.5 7l8.5 6 8.5-6"></path>`},
 	IconMenu:     {body: `<path d="M4 7h16M4 12h16M4 17h16"></path>`},
 	IconMore:     {body: `<circle cx="5" cy="12" r="1"></circle><circle cx="12" cy="12" r="1"></circle><circle cx="19" cy="12" r="1"></circle>`, stroke: "2.5"},
