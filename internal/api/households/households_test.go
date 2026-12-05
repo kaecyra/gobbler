@@ -369,3 +369,32 @@ func TestSignupRefusesAMemberAndAnonymousCaller(t *testing.T) {
 		t.Errorf("blank name: Signup = %v, want ErrInvalid", err)
 	}
 }
+
+// ADR-00060: turning the setting off stops new households and leaves the ones
+// already made, with their members, as they were.
+func TestTurningSignupOffLeavesTheHouseholdsAlreadyMade(t *testing.T) {
+	f := newFixture(t)
+	ctx := context.Background()
+	setting := &switchValues{v: households.SignupOn}
+	svc := signupService(t, f, setting)
+	h, err := svc.Signup(ctx, households.Caller{Person: newEmail}, "Newcomers")
+	if err != nil {
+		t.Fatal(err)
+	}
+	setting.v = ""
+	got, err := f.store.ForEmail(ctx, newEmail)
+	if err != nil || got.ID != h.ID || got.Name != "Newcomers" {
+		t.Fatalf("ForEmail after turning it off = %+v, %v, want the Newcomers household", got, err)
+	}
+	if ms, err := f.store.Members(ctx, h.ID); err != nil || len(ms) != 1 || ms[0] != newEmail {
+		t.Fatalf("Members after turning it off = %v, %v, want the first member", ms, err)
+	}
+	if _, err := svc.Signup(ctx, households.Caller{Person: "second@example.com"}, "Another"); !errors.Is(err, households.ErrSignupClosed) {
+		t.Fatalf("Signup after turning it off = %v, want ErrSignupClosed", err)
+	}
+}
+
+// switchValues is a setting the test can change between calls.
+type switchValues struct{ v string }
+
+func (s *switchValues) Value(context.Context, settings.Field) (string, error) { return s.v, nil }

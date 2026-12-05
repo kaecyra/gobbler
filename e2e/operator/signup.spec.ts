@@ -8,6 +8,16 @@ test.describe('sign-up from shared recipes setting', () => {
   test.use(asIdentity(OPERATOR));
   test.describe.configure({ mode: 'serial' });
 
+  // The server is shared with every other spec: whatever the test left, the
+  // setting goes back to Off even when an assertion failed.
+  test.afterEach(async ({ page }) => {
+    await page.goto('/operator/settings');
+    const section = page.getByTestId('integration-households');
+    await section.getByLabel('Sign-up from shared recipes').selectOption('');
+    await section.getByRole('button', { name: 'Save' }).click();
+    await expect(page.getByTestId('integration-households').getByLabel('Sign-up from shared recipes')).toHaveValue('');
+  });
+
   test('is off by default, can be turned on and off, and the choice persists', async ({ page }) => {
     await page.goto('/operator/settings');
     const section = page.getByTestId('integration-households');
@@ -18,14 +28,13 @@ test.describe('sign-up from shared recipes setting', () => {
 
     await select.selectOption('on');
     await section.getByRole('button', { name: 'Save' }).click();
-    await expect(page.getByTestId('integration-households').getByLabel('Sign-up from shared recipes')).toHaveValue('on');
+    await expect(select).toHaveValue('on');
     await page.reload();
-    await expect(page.getByTestId('integration-households').getByLabel('Sign-up from shared recipes')).toHaveValue('on');
+    await expect(select).toHaveValue('on');
 
-    // Leave the shared server as it was found.
-    await page.getByTestId('integration-households').getByLabel('Sign-up from shared recipes').selectOption('');
-    await page.getByTestId('integration-households').getByRole('button', { name: 'Save' }).click();
+    await select.selectOption('');
+    await section.getByRole('button', { name: 'Save' }).click();
     await page.reload();
-    await expect(page.getByTestId('integration-households').getByLabel('Sign-up from shared recipes')).toHaveValue('');
+    await expect(select).toHaveValue('');
   });
 });
