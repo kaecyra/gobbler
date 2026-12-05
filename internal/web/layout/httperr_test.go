@@ -70,6 +70,7 @@ func TestStatusTableReExportsAreTheDomainSentinels(t *testing.T) {
 		{"households expired", apihouseholds.ErrExpired, household.ErrExpired, http.StatusGone},
 		{"households used", apihouseholds.ErrUsed, household.ErrUsed, http.StatusGone},
 		{"households revoked", apihouseholds.ErrRevoked, household.ErrRevoked, http.StatusGone},
+		{"households signup closed", apihouseholds.ErrSignupClosed, household.ErrSignupClosed, http.StatusForbidden},
 		{"profile not found", apiprofile.ErrNotFound, profile.ErrNotFound, http.StatusNotFound},
 		{"profile invalid", apiprofile.ErrInvalid, profile.ErrInvalid, http.StatusBadRequest},
 		{"profile key not found", apiprofile.ErrKeyNotFound, apikey.ErrNotFound, http.StatusNotFound},

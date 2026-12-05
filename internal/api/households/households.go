@@ -103,10 +103,21 @@ var (
 	// ErrConfirmation is a deletion confirmed with the wrong name
 	// (household.ErrConfirmation).
 	ErrConfirmation = domain.ErrConfirmation
+	// ErrSignupClosed is a household started from a shared page while the
+	// operator's setting is off (household.ErrSignupClosed).
+	ErrSignupClosed = domain.ErrSignupClosed
 	// ErrNotMember is returned for a Caller that is not a verified member of a
 	// household, and for an operation of the operator by someone who is not one
 	// (caller.ErrNotMember).
 	ErrNotMember = caller.ErrNotMember
+)
+
+// The operator setting that allows sign-up from a shared recipe page, as the
+// Deployment page names it (household.SignupIntegration and its siblings).
+const (
+	SignupIntegration = domain.SignupIntegration
+	SignupField       = domain.SignupField
+	SignupOn          = domain.SignupOn
 )
 
 // MaxHouseStyleBytes is the longest house style (household.MaxHouseStyleBytes).
@@ -153,6 +164,7 @@ type Households interface {
 	PendingHouseholdForSend(ctx context.Context, issuer, code string) (Invitation, error)
 	RecordEmail(ctx context.Context, code string, sendErr error) error
 	Accept(ctx context.Context, code, email, householdName string) (Household, error)
+	Create(ctx context.Context, name, first string) (Household, error)
 	HouseStyle(ctx context.Context, householdID int64) (string, error)
 	SetHouseStyle(ctx context.Context, householdID int64, style string) error
 }
@@ -161,6 +173,10 @@ type Households interface {
 type Operators interface {
 	IsOperator(email string) bool
 }
+
+// SettingValues reads the operator's plain settings. *settings.Store satisfies
+// it.
+type SettingValues = domain.SettingValues
 
 // Mailer emails an invitation (ADR-00055). *mail.Mailer satisfies it. It
 // returns mail.ErrNotConfigured, wrapped, when mail is off.
@@ -178,6 +194,9 @@ type Deps struct {
 	// Mailer emails invitations when they are issued and resent. Optional:
 	// without it, or while it reports mail off, invitations are only created.
 	Mailer Mailer
+	// Settings holds the operator's sign-up setting (ADR-00060). Optional:
+	// without it the setting is off and Signup refuses.
+	Settings SettingValues
 	// Logger records failed sends. Optional; slog.Default when nil.
 	Logger *slog.Logger
 }
@@ -187,6 +206,7 @@ type Service struct {
 	store  Households
 	ops    Operators
 	mailer Mailer
+	values SettingValues
 	log    *slog.Logger
 }
 
@@ -200,7 +220,7 @@ func New(d Deps) (*Service, error) {
 	if log == nil {
 		log = slog.Default()
 	}
-	return &Service{store: d.Households, ops: d.Operators, mailer: d.Mailer, log: log}, nil
+	return &Service{store: d.Households, ops: d.Operators, mailer: d.Mailer, values: d.Settings, log: log}, nil
 }
 
 // member checks that c is a person who is a member of the household it names
@@ -427,6 +447,25 @@ func (s *Service) Accept(ctx context.Context, c Caller, code, name string) (Hous
 		return Household{}, err
 	}
 	return s.store.Accept(ctx, code, c.Person, name)
+}
+
+// Signup starts a household named name for the Caller's person, who becomes
+// its first member with no invitation (ADR-00060). It refuses with
+// ErrSignupClosed unless the operator has turned the setting on, and with
+// ErrAlreadyMember when the person is in a household. It creates the household
+// as accepting a household invitation does.
+func (s *Service) Signup(ctx context.Context, c Caller, name string) (Household, error) {
+	if err := person(c); err != nil {
+		return Household{}, err
+	}
+	on, err := domain.SignupEnabled(ctx, s.values)
+	if err != nil {
+		return Household{}, err
+	}
+	if !on {
+		return Household{}, fmt.Errorf("start a household: %w", ErrSignupClosed)
+	}
+	return s.store.Create(ctx, name, c.Person)
 }
 
 // operator admits an operator. The check is on the Caller's person, not on

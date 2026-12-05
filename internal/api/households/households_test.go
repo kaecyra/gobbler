@@ -8,6 +8,7 @@ import (
 	"github.com/kaecyra/gobbler/internal/api/households"
 	"github.com/kaecyra/gobbler/internal/config"
 	"github.com/kaecyra/gobbler/internal/db"
+	"github.com/kaecyra/gobbler/internal/settings"
 )
 
 const (
@@ -286,3 +287,114 @@ func TestAnOperatorHasNoMemberRightsFromBeingOne(t *testing.T) {
 		t.Fatalf("Members as an operator who is no member = %v, want ErrNotMember", err)
 	}
 }
+
+type fakeValues struct {
+	v   string
+	err error
+}
+
+func (f fakeValues) Value(context.Context, settings.Field) (string, error) { return f.v, f.err }
+
+func signupService(t *testing.T, f fixture, v households.SettingValues) *households.Service {
+	t.Helper()
+	svc, err := households.New(households.Deps{Households: f.store, Settings: v})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return svc
+}
+
+// ADR-00060: a person in no household starts one while the operator allows it.
+func TestSignupCreatesAHouseholdWhileTheSettingIsOn(t *testing.T) {
+	f := newFixture(t)
+	ctx := context.Background()
+	svc := signupService(t, f, fakeValues{v: households.SignupOn})
+	h, err := svc.Signup(ctx, households.Caller{Person: newEmail}, "  Newcomers ")
+	if err != nil || h.Name != "Newcomers" {
+		t.Fatalf("Signup = %+v, %v, want the Newcomers household", h, err)
+	}
+	got, err := f.store.ForEmail(ctx, newEmail)
+	if err != nil || got.ID != h.ID {
+		t.Fatalf("ForEmail = %+v, %v, want the new household", got, err)
+	}
+	if ms, err := f.store.Members(ctx, h.ID); err != nil || len(ms) != 1 || ms[0] != newEmail {
+		t.Fatalf("Members = %v, %v, want only the caller", ms, err)
+	}
+}
+
+func TestSignupIsRefusedWhileTheSettingIsOff(t *testing.T) {
+	f := newFixture(t)
+	ctx := context.Background()
+	for name, v := range map[string]households.SettingValues{
+		"no settings": nil,
+		"never saved": fakeValues{err: settings.ErrUnset},
+		"saved other": fakeValues{v: "off"},
+	} {
+		_, err := signupService(t, f, v).Signup(ctx, households.Caller{Person: newEmail}, "Newcomers")
+		if !errors.Is(err, households.ErrSignupClosed) {
+			t.Errorf("%s: Signup = %v, want ErrSignupClosed", name, err)
+		}
+	}
+	if _, err := f.store.ForEmail(ctx, newEmail); !errors.Is(err, households.ErrNotFound) {
+		t.Errorf("a refused signup left a household behind: %v", err)
+	}
+}
+
+func TestSignupFailsLoudWhenTheSettingCannotBeRead(t *testing.T) {
+	f := newFixture(t)
+	boom := errors.New("disk gone")
+	_, err := signupService(t, f, fakeValues{err: boom}).Signup(context.Background(), households.Caller{Person: newEmail}, "X")
+	if !errors.Is(err, boom) || errors.Is(err, households.ErrSignupClosed) {
+		t.Fatalf("Signup = %v, want the read error, not a closed setting", err)
+	}
+}
+
+func TestSignupRefusesAMemberAndAnonymousCaller(t *testing.T) {
+	f := newFixture(t)
+	ctx := context.Background()
+	svc := signupService(t, f, fakeValues{v: households.SignupOn})
+	if _, err := svc.Signup(ctx, households.Caller{Person: annEmail}, "Second"); !errors.Is(err, households.ErrAlreadyMember) {
+		t.Errorf("a member: Signup = %v, want ErrAlreadyMember", err)
+	}
+	if h, err := f.store.ForEmail(ctx, annEmail); err != nil || h.ID != f.smiths.ID {
+		t.Errorf("the member's household changed: %+v, %v", h, err)
+	}
+	if _, err := svc.Signup(ctx, households.Caller{}, "X"); !errors.Is(err, households.ErrNotMember) {
+		t.Errorf("no person: Signup = %v, want ErrNotMember", err)
+	}
+	if _, err := svc.Signup(ctx, households.Caller{Person: newEmail, HouseholdKey: true}, "X"); !errors.Is(err, households.ErrNotMember) {
+		t.Errorf("household key: Signup = %v, want ErrNotMember", err)
+	}
+	if _, err := svc.Signup(ctx, households.Caller{Person: newEmail}, "  "); !errors.Is(err, households.ErrInvalid) {
+		t.Errorf("blank name: Signup = %v, want ErrInvalid", err)
+	}
+}
+
+// ADR-00060: turning the setting off stops new households and leaves the ones
+// already made, with their members, as they were.
+func TestTurningSignupOffLeavesTheHouseholdsAlreadyMade(t *testing.T) {
+	f := newFixture(t)
+	ctx := context.Background()
+	setting := &switchValues{v: households.SignupOn}
+	svc := signupService(t, f, setting)
+	h, err := svc.Signup(ctx, households.Caller{Person: newEmail}, "Newcomers")
+	if err != nil {
+		t.Fatal(err)
+	}
+	setting.v = ""
+	got, err := f.store.ForEmail(ctx, newEmail)
+	if err != nil || got.ID != h.ID || got.Name != "Newcomers" {
+		t.Fatalf("ForEmail after turning it off = %+v, %v, want the Newcomers household", got, err)
+	}
+	if ms, err := f.store.Members(ctx, h.ID); err != nil || len(ms) != 1 || ms[0] != newEmail {
+		t.Fatalf("Members after turning it off = %v, %v, want the first member", ms, err)
+	}
+	if _, err := svc.Signup(ctx, households.Caller{Person: "second@example.com"}, "Another"); !errors.Is(err, households.ErrSignupClosed) {
+		t.Fatalf("Signup after turning it off = %v, want ErrSignupClosed", err)
+	}
+}
+
+// switchValues is a setting the test can change between calls.
+type switchValues struct{ v string }
+
+func (s *switchValues) Value(context.Context, settings.Field) (string, error) { return s.v, nil }

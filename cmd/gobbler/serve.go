@@ -109,6 +109,7 @@ func serve(ctx context.Context, cfg config.Config, migrations fs.FS, listen list
 		settings.LLMSection(settings.LLMDeps{Values: integrationSettings, Models: llmRouter}),
 		settings.MailSection(),
 		settings.YouTubeSection(),
+		settings.SignupSection(),
 	}}
 	deps.Mail = mail.NewMailer(integrationSettings, ratelimit.New(cfg.Mail.Rate, cfg.Mail.Burst, time.Now), cfg.OIDC.PublicBaseURL, slog.Default())
 	var authOpts []auth.Option

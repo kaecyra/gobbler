@@ -60,6 +60,7 @@ var statusTable = []struct {
 	{apihouseholds.ErrInvalid, http.StatusBadRequest},
 	{apihouseholds.ErrConfirmation, http.StatusBadRequest},
 	{apihouseholds.ErrAlreadyMember, http.StatusConflict},
+	{apihouseholds.ErrSignupClosed, http.StatusForbidden},
 	{apihouseholds.ErrLastMember, http.StatusConflict},
 	{apihouseholds.ErrNotLastMember, http.StatusConflict},
 	{apihouseholds.ErrExpired, http.StatusGone},
