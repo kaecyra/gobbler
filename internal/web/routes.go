@@ -183,6 +183,7 @@ func mountHouseholds(r chi.Router, d Deps) {
 		Households: pictures.Households{Store: hs, Reaper: apirecipes.NewReaper(d.Media, d.Logger)},
 		Operators:  d.Config.Operator,
 		Mailer:     d.Mail,
+		Settings:   d.Integrations.Store,
 		Logger:     d.Logger,
 	})
 	if err != nil {

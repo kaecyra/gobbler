@@ -185,8 +185,10 @@ func (s *Store) Members(ctx context.Context, householdID int64) ([]string, error
 
 // Create starts a household with first as its only member. A person who
 // already belongs to a household gets ErrAlreadyMember and nothing is created.
-// Reaching a household through an invitation is Accept; Create is for
-// seeding and for tests.
+// Reaching a household through an invitation is Accept; a person who starts
+// one from a shared recipe page (ADR-00060) is created here too, by the
+// service that checks the operator's sign-up setting first. Accept's
+// household invitation runs the same create.
 func (s *Store) Create(ctx context.Context, name, first string) (Household, error) {
 	var h Household
 	err := db.WithTx(ctx, s.db, s.q, func(q *householddb.Queries, _ *sql.Tx) (err error) {
