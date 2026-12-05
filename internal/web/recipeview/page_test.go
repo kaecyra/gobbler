@@ -294,4 +294,9 @@ func TestSharedRecipeStatesWhoSentItAndAClonedOrOwnRecipeDoesNot(t *testing.T) {
 
 	body = page(t, fakeRecipes{7: testRecipe(t)}, "/recipes/7")
 	mustNotContain(t, body, `data-testid="shared-origin"`)
+
+	// A clone has its own origin line and no share line.
+	body = page(t, cloned{fakeRecipes{7: testRecipe(t)}}, "/recipes/7")
+	mustContain(t, body, `data-testid="origin"`)
+	mustNotContain(t, body, `data-testid="shared-origin"`)
 }
