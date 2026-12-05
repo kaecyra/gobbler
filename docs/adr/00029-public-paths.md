@@ -1,6 +1,6 @@
 # ADR-00029: A fixed set of public paths is served without an identity
 
-**Status:** Amended by [ADR-00030](00030-google-sign-in.md), [ADR-00034](00034-mcp-server.md)
+**Status:** Amended by [ADR-00030](00030-google-sign-in.md), [ADR-00034](00034-mcp-server.md), [ADR-00060](00060-recipe-share-links.md)
 
 **Date:** 2026-11-02
 
@@ -36,6 +36,10 @@ Three options were considered:
   what the app already allows, never widen it.
 
 ## Decision
+
+> Amended by [ADR-00060](00060-recipe-share-links.md): `/shared/` is a second prefix on the public list, and
+> the shared recipe page reads household data, limited to the one recipe its
+> token names.
 
 The **public paths** are the health check, `/canada`, and the embedded assets
 under `/static/`. They are one list in package `layout`, beside the admission

@@ -1,6 +1,6 @@
 # ADR-00032: Everyone has a profile, and one visibility rule decides what a viewer sees
 
-**Status:** Accepted
+**Status:** Amended by [ADR-00060](00060-recipe-share-links.md)
 
 **Date:** 2026-11-03
 
@@ -49,6 +49,10 @@ party a hash of every member's email (AGENTS.md, Boundaries).
   falls back to the email's local part.
 
 ### Visibility
+
+> Amended by [ADR-00060](00060-recipe-share-links.md): the rule gains an anonymous relation for a viewer with
+> no identity, who sees a display name and avatar, with the household's name
+> in place of a missing display name.
 
 - Every page or fragment that shows a person's profile fields to someone else
   asks one rule. The rule takes the viewer, the person and the field. It
