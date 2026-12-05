@@ -27,10 +27,12 @@ func shareLinks(d Deps) (*websharing.Links, error) {
 	}, nil
 }
 
-// mountShareLinks mounts the routes that make and revoke links and returns the
-// links for the recipe page. If they cannot be built, which only a nil
-// dependency causes, every route still exists and answers 500 with the cause, as
-// the other pages do, and the recipe page shows no Share button.
+// mountShareLinks mounts the Share dialog's routes and returns the links, which
+// mountFeatures hands to mountSharing so a send can redraw the dialog; the recipe
+// page gets only a flag saying whether to show the Share button. If the links
+// cannot be built, which only a nil dependency causes, every route still exists
+// and answers 500 with the cause, as the other pages do, it returns nil, and the
+// recipe page shows no Share button.
 func mountShareLinks(r chi.Router, d Deps) *websharing.Links {
 	links, err := shareLinks(d)
 	if err != nil {

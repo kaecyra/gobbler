@@ -140,8 +140,8 @@ func (l *Links) Dialog(r *http.Request, id int64) (Dialog, error) {
 	return d, nil
 }
 
-// LinksRoutes returns the routes that make and revoke links, relative to
-// LinksPattern. The household acted for is the one the membership middleware
+// LinksRoutes returns the routes of the Share dialog: the GET that opens it with
+// its body, and the POSTs that make and revoke links, relative to LinksPattern. The household acted for is the one the membership middleware
 // stored on the request, never one the request names.
 func LinksRoutes(l *Links) chi.Router {
 	r := chi.NewRouter()
