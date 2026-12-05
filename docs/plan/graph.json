@@ -5073,7 +5073,7 @@
       "wave": 14,
       "track": null,
       "issue": 649,
-      "status": "todo",
+      "status": "merged",
       "depends_on": [
         "s-share-signup-setting"
       ],
@@ -6782,6 +6782,12 @@
       "title": "A shared recipe's origin is recorded in columns",
       "merged": "09335c3d",
       "note": "ADR-00060 'Where a recipe came from'. Migration 00044. Origin columns on recipes (sender display name falling back to household name, household name, time), written by AcceptShare in place of the 'Shared by … on …' note; migration moves existing notes of that form. Recipe page shows it beside the clone origin line. Runs alongside s-share-link-store: whichever merges second rebases and reruns make generate (storedb/models.go)."
+    },
+    {
+      "id": "s-share-link-store",
+      "title": "Share links in the store, with 30-day expiry",
+      "merged": "ff5976f8",
+      "note": "ADR-00060 'Share links'. Migration 00045. Table, 22-char base62 token, make/list/revoke/resolve; unknown, revoked and expired resolve alike. Runs alongside s-share-origin: whichever merges second rebases and reruns make generate (storedb/models.go)."
     }
   ],
   "adr_sequence": {
