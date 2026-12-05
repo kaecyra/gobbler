@@ -5116,7 +5116,9 @@
         "internal/web/layout/icon_test.go",
         "e2e/ingest/reimport.spec.ts",
         "e2e/recipeview/proposal.spec.ts",
-        "e2e/recipeview/recipeview.spec.ts"
+        "e2e/recipeview/recipeview.spec.ts",
+        "internal/web/static/share-links.js",
+        "internal/web/static/share-links.css"
       ],
       "needs_migration": null,
       "adrs": [],
