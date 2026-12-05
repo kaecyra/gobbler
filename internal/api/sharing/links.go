@@ -21,7 +21,8 @@ type LinkStore = domain.LinkStore
 // TokenSource draws a new share token (sharing.TokenSource).
 type TokenSource = domain.TokenSource
 
-// LinkDeps is what LinkService is built from.
+// LinkDeps is what LinkService is built from. A nil Token draws from the
+// operating system's secure source (sharing.NewToken); a test sets its own.
 type LinkDeps struct {
 	Store   LinkStore
 	Token   TokenSource
@@ -39,12 +40,16 @@ type LinkService struct {
 	members Members
 }
 
-// NewLinks returns a LinkService. All three dependencies are required.
+// NewLinks returns a LinkService. The store and members are required.
 func NewLinks(d LinkDeps) (*LinkService, error) {
-	if d.Store == nil || d.Token == nil || d.Members == nil {
-		return nil, errors.New("share link service: store, token source and members are required")
+	if d.Store == nil || d.Members == nil {
+		return nil, errors.New("share link service: store and members are required")
 	}
-	return &LinkService{links: domain.NewLinks(d.Store, d.Token), members: d.Members}, nil
+	tok := d.Token
+	if tok == nil {
+		tok = domain.NewToken
+	}
+	return &LinkService{links: domain.NewLinks(d.Store, tok), members: d.Members}, nil
 }
 
 // Make makes a link to recipe id of the Caller's household, expiring 30 days

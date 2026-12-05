@@ -2,9 +2,11 @@ package sharing
 
 import (
 	"context"
+	"crypto/rand"
 	"errors"
 	"fmt"
 
+	"github.com/kaecyra/gobbler/internal/randcode"
 	"github.com/kaecyra/gobbler/internal/store"
 )
 
@@ -24,6 +26,16 @@ type LinkStore interface {
 // TokenSource draws a new share token: 22 characters of base62 from a
 // cryptographically secure source (ADR-00060).
 type TokenSource func() (string, error)
+
+// NewToken draws a share token from the operating system's secure source:
+// store.ShareTokenLength base62 characters, about 131 bits (ADR-00060).
+func NewToken() (string, error) {
+	tok, err := randcode.New(rand.Reader, store.ShareTokenLength)
+	if err != nil {
+		return "", fmt.Errorf("draw a share token: %w", err)
+	}
+	return tok, nil
+}
 
 // Links makes, lists, revokes and resolves share links (ADR-00060). Making,
 // listing and revoking act for the household on the request context;

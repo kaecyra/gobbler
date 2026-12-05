@@ -93,3 +93,18 @@ func TestNewLinksRefusesAMissingCollaborator(t *testing.T) {
 		t.Fatal("NewLinks with no collaborators succeeded")
 	}
 }
+
+func TestLinkServiceDefaultsToSecureTokens(t *testing.T) {
+	f := newFixture(t)
+	svc, err := apisharing.NewLinks(apisharing.LinkDeps{Store: f.rec, Members: household.New(f.db)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	link, err := svc.Make(identity(t), f.ann, f.annRecipeID)
+	if err != nil {
+		t.Fatalf("Make: %v", err)
+	}
+	if len(link.Token) != 22 {
+		t.Fatalf("token %q is not 22 characters", link.Token)
+	}
+}

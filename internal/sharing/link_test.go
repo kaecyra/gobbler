@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/kaecyra/gobbler/internal/randcode"
 	"github.com/kaecyra/gobbler/internal/store"
 )
 
@@ -66,5 +67,23 @@ func TestMakeReportsAFailedSource(t *testing.T) {
 	_, err := NewLinks(&fakeLinks{}, sequence()).Make(context.Background(), 7)
 	if err == nil || !strings.Contains(err.Error(), "source exhausted") {
 		t.Fatalf("err = %v", err)
+	}
+}
+
+// A share token is 22 base62 characters and no two draws agree (ADR-00060).
+func TestNewTokenIs22Base62Characters(t *testing.T) {
+	seen := map[string]bool{}
+	for range 500 {
+		tok, err := NewToken()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !randcode.Valid(tok, 22) {
+			t.Fatalf("token %q is not 22 base62 characters", tok)
+		}
+		if seen[tok] {
+			t.Fatalf("token %q drawn twice", tok)
+		}
+		seen[tok] = true
 	}
 }
