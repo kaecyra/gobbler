@@ -32,7 +32,7 @@ index below in the same commit.
 | [00015](00015-immutability-at-the-store-api.md) | History immutability is enforced by the store API, not the database | Accepted |
 | [00016](00016-cross-origin-protection.md) | Cross-origin requests are refused by Fetch metadata, with a SameSite=Lax session cookie | Accepted |
 | [00017](00017-cloudflared-on-the-guest.md) | cloudflared runs on the VM guest; Compose publishes gobbler on loopback only | Amended by [00027](00027-publish-on-all-interfaces.md) |
-| [00018](00018-households-as-tenants.md) | Households are tenants; a household has several members | Amended by [00031](00031-api-keys.md), [00032](00032-profiles.md) |
+| [00018](00018-households-as-tenants.md) | Households are tenants; a household has several members | Amended by [00031](00031-api-keys.md), [00032](00032-profiles.md), [00060](00060-recipe-share-links.md) |
 | [00019](00019-sized-equipment-flag.md) | Equipment carries a hand-set `sized` flag that drives the scaled view's larger-pan hint | Accepted |
 | [00020](00020-ingest-step-graph-gap-fill-review.md) | Ingest infers the step graph by rules then LLM, the LLM fills only gaps, and review reuses the editor | Accepted |
 | [00021](00021-youtube-video-on-a-recipe.md) | A recipe may carry a YouTube video, played only on click, with its thumbnail stored in SQLite | Amended by [00023](00023-video-from-a-page-embed.md) |
@@ -43,10 +43,10 @@ index below in the same commit.
 | [00026](00026-publish-images-to-ghcr.md) | CI publishes the production image to a public GHCR package; the VM pulls it | Accepted |
 | [00027](00027-publish-on-all-interfaces.md) | Compose publishes gobbler on all interfaces of the VM | Accepted |
 | [00028](00028-invitation-codes.md) | An invitation is addressed by a random eight-character base62 code | Accepted |
-| [00029](00029-public-paths.md) | A fixed set of public paths is served without an identity | Amended by [00030](00030-google-sign-in.md), [00034](00034-mcp-server.md) |
+| [00029](00029-public-paths.md) | A fixed set of public paths is served without an identity | Amended by [00030](00030-google-sign-in.md), [00034](00034-mcp-server.md), [00060](00060-recipe-share-links.md) |
 | [00030](00030-google-sign-in.md) | The app signs people in over OpenID Connect, with Google; Cloudflare Access is removed | Amended by [00031](00031-api-keys.md), [00032](00032-profiles.md) |
 | [00031](00031-api-keys.md) | Personal and household API keys authenticate the machine-facing surface | Amended by [00034](00034-mcp-server.md) |
-| [00032](00032-profiles.md) | Everyone has a profile, and one visibility rule decides what a viewer sees | Accepted |
+| [00032](00032-profiles.md) | Everyone has a profile, and one visibility rule decides what a viewer sees | Amended by [00060](00060-recipe-share-links.md) |
 | [00033](00033-media-object-storage.md) | Uploaded media is processed to WebP and kept in S3-compatible object storage | Accepted |
 | [00034](00034-mcp-server.md) | gobbler serves MCP, authenticated by API keys or OAuth, with recipe writes held for review | Amended by [00036](00036-rate-limits-on-public-oauth-endpoints.md) |
 | [00035](00035-reviewing-agent-recipe-edits.md) | Recipes awaiting review are stored as proposals, and an edit is reviewed in the recipe editor | Amended by [00042](00042-reimport.md) |

@@ -1,6 +1,6 @@
 # ADR-00018: Households are tenants; a household has several members
 
-**Status:** Amended by [ADR-00031](00031-api-keys.md), [ADR-00032](00032-profiles.md)
+**Status:** Amended by [ADR-00031](00031-api-keys.md), [ADR-00032](00032-profiles.md), [ADR-00060](00060-recipe-share-links.md)
 
 **Date:** 2026-10-12
 
@@ -152,6 +152,10 @@ Its shape is left to its own ADR.
 
 ### Sharing
 
+> Amended by [ADR-00060](00060-recipe-share-links.md): a recipe can also be shared by a link that anyone can
+> open for 30 days, and a recipe copied from any share records its origin in
+> columns of its own rather than a note.
+
 Only **recipes** are shared, never shopping lists or pantry. A share is a
 **copy sent to another household**:
 
@@ -225,6 +229,9 @@ of the household's name, and it removes all of the household's data.
 
 ### Admission
 
+> Amended by [ADR-00060](00060-recipe-share-links.md): a signed-in person in no household may also reach the
+> shared recipe pages.
+
 Sign-in ([ADR-00030](00030-google-sign-in.md)) accepts any email the issuer has
 verified, which today means any Google account. It does not limit who may
 enter, and the app verifies the sign-in session on every request. Membership is
@@ -244,6 +251,10 @@ test asserts that the response contains no data from the household it does not
 belong to.
 
 ### Invitations
+
+> Amended by [ADR-00060](00060-recipe-share-links.md): while the operator allows sign-up from shared recipes,
+> a person in no household may create one from a shared recipe page without
+> an invitation.
 
 Nobody joins or creates a household without an invitation addressed to their
 email. There are two kinds:
