@@ -18,11 +18,11 @@ templ ShareButton(recipeID int64) {
 }
 
 // LinksDialog is the modal of a recipe's Share dialog (ADR-00060), with its
-// stylesheet and script, which follow the dialog because the script looks it
-// up as it runs. Its body is empty until the Share button fills it. A modal
+// stylesheet and script. Its body is empty until the Share button fills it. A modal
 // <dialog> closes on Escape natively. It sits outside #recipe on the page, so
 // scaling the recipe leaves it alone.
 templ LinksDialog() {
+	<link rel="stylesheet" href={ StylesheetPath }/>
 	<dialog class="sl-dialog" id="share-links-dialog" aria-labelledby="share-links-h" data-testid="share-links-dialog">
 		<button type="button" class="sl-x" data-share-close aria-label="Close" data-testid="share-links-close">
 			@layout.Icon(layout.IconClose)
@@ -31,7 +31,7 @@ templ LinksDialog() {
 		<div id="share-links-body" data-testid="share-links-body"></div>
 		<p class="sl-problem" role="alert" hidden data-share-error data-testid="share-links-error"></p>
 	</dialog>
-	@linksAssets()
+	<script src={ ScriptPath } defer></script>
 }
 
 // LinksBody is everything under the heading: the send field, the list and the

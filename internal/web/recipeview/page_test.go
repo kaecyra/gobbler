@@ -328,6 +328,9 @@ func TestShareButtonFetchesAnEmptyDialogsBodyWhenPressed(t *testing.T) {
 	body := sharePage(t, true)
 	mustContain(t, body, `data-testid="share-open"`, `hx-get="/shares/links/7"`, `id="share-links-dialog"`)
 	mustNotContain(t, body, `data-testid="share-link-row"`, `data-testid="share-send"`)
+	// Served from /static like the video's, not written into the page.
+	mustContain(t, body, `href="/static/share-links.css"`, `src="/static/share-links.js"`)
+	mustNotContain(t, body, ".sl-dialog {", "htmx:responseError")
 }
 
 func TestNoShareButtonWhenShareLinksAreNotWired(t *testing.T) {

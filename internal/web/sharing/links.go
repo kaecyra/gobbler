@@ -2,7 +2,6 @@ package sharing
 
 import (
 	"context"
-	_ "embed"
 	"errors"
 	"fmt"
 	"net/http"
@@ -10,7 +9,6 @@ import (
 	"strconv"
 	"time"
 
-	"github.com/a-h/templ"
 	"github.com/go-chi/chi/v5"
 
 	"github.com/kaecyra/gobbler/internal/api/caller"
@@ -237,14 +235,9 @@ func (l *Links) answer(w http.ResponseWriter, r *http.Request, recipeID int64, d
 	layout.Render(w, r, http.StatusOK, LinksBody(d))
 }
 
-//go:embed assets/links.css
-var linksCSS string
-
-//go:embed assets/links.js
-var linksJS string
-
-// linksAssets is the dialog's stylesheet and script, written into the page with
-// the dialog: nothing is fetched, and no route serves them.
-func linksAssets() templ.Component {
-	return templ.Raw("<style>" + linksCSS + "</style><script>" + linksJS + "</script>")
-}
+// The dialog's stylesheet and script are served from /static like every other
+// page's (internal/web/static); the dialog loads them.
+const (
+	StylesheetPath = "/static/share-links.css"
+	ScriptPath     = "/static/share-links.js"
+)

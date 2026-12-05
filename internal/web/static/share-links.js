@@ -1,4 +1,5 @@
-// The share links dialog of the recipe page (internal/web/sharing/links.templ).
+// The share links dialog of the recipe page (internal/web/sharing/links.templ),
+// loaded by the dialog.
 // The Share button opens the native modal <dialog> and, through htmx, fetches its
 // body; Escape closes it by itself. Send, New link and Revoke are htmx forms that
 // swap the dialog's body. Copy writes
