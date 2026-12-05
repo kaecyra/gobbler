@@ -199,3 +199,15 @@ func TestDeletingAHouseholdDeletesItsShareLinks(t *testing.T) {
 		t.Fatalf("%d share links outlived their household", n)
 	}
 }
+
+func TestRevokingAnExpiredLinkIsNotFound(t *testing.T) {
+	f := newLinkFixture(t)
+	l, err := f.s.MakeShareLink(f.a, f.recipe, tokA)
+	if err != nil {
+		t.Fatal(err)
+	}
+	*f.clock = l.ExpiresAt.Add(time.Hour)
+	if err := f.s.RevokeShareLink(f.a, l.ID); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("revoking an expired link: %v, want ErrNotFound", err)
+	}
+}

@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 
+	"github.com/kaecyra/gobbler/internal/api/caller"
+
 	domain "github.com/kaecyra/gobbler/internal/sharing"
 	"github.com/kaecyra/gobbler/internal/store"
 )
@@ -55,7 +57,7 @@ func NewLinks(d LinkDeps) (*LinkService, error) {
 // Make makes a link to recipe id of the Caller's household, expiring 30 days
 // from now (sharing.Links.Make).
 func (s *LinkService) Make(ctx context.Context, c Caller, id int64) (ShareLink, error) {
-	ctx, err := enter(ctx, s.members, c)
+	ctx, err := caller.Enter(ctx, s.members, c)
 	if err != nil {
 		return ShareLink{}, err
 	}
@@ -64,7 +66,7 @@ func (s *LinkService) Make(ctx context.Context, c Caller, id int64) (ShareLink, 
 
 // List lists the live links of recipe id of the Caller's household.
 func (s *LinkService) List(ctx context.Context, c Caller, id int64) ([]ShareLink, error) {
-	ctx, err := enter(ctx, s.members, c)
+	ctx, err := caller.Enter(ctx, s.members, c)
 	if err != nil {
 		return nil, err
 	}
@@ -73,7 +75,7 @@ func (s *LinkService) List(ctx context.Context, c Caller, id int64) ([]ShareLink
 
 // Revoke revokes link id of the Caller's household, whoever made it.
 func (s *LinkService) Revoke(ctx context.Context, c Caller, id int64) error {
-	ctx, err := enter(ctx, s.members, c)
+	ctx, err := caller.Enter(ctx, s.members, c)
 	if err != nil {
 		return err
 	}

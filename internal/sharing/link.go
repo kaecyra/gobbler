@@ -30,11 +30,7 @@ type TokenSource func() (string, error)
 // NewToken draws a share token from the operating system's secure source:
 // store.ShareTokenLength base62 characters, about 131 bits (ADR-00060).
 func NewToken() (string, error) {
-	tok, err := randcode.New(rand.Reader, store.ShareTokenLength)
-	if err != nil {
-		return "", fmt.Errorf("draw a share token: %w", err)
-	}
-	return tok, nil
+	return randcode.New(rand.Reader, store.ShareTokenLength)
 }
 
 // Links makes, lists, revokes and resolves share links (ADR-00060). Making,
