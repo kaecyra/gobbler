@@ -145,9 +145,11 @@ test('accepting makes an independent copy without the sender private data or ove
   await expect(page.getByText('3 e2e sender fruit')).toBeVisible();
   expect(copyId).not.toBe(String(recipeId));
 
-  // The copy says where it came from, and carries none of the sender's journal.
+  // The copy says where it came from on the recipe page, and carries none of
+  // the sender's journal; the origin is not a note.
+  await expect(page.getByTestId('shared-origin')).toContainText(/^Shared by Dev household, \d{4}-\d{2}-\d{2}\.$/);
   await page.goto(`/recipes/${copyId}/journal`);
-  await expect(page.locator('body')).toContainText('Shared by Dev household on');
+  await expect(page.locator('body')).not.toContainText('Shared by');
   await expect(page.locator('body')).not.toContainText('e2e sender private note');
   await expect(page.locator('body')).not.toContainText('e2e sender private comment');
 

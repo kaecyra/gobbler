@@ -279,3 +279,19 @@ func TestAFailedWriteIsReportedWhereverItLands(t *testing.T) {
 		}
 	}
 }
+
+func TestSharedRecipeStatesWhoSentItAndAClonedOrOwnRecipeDoesNot(t *testing.T) {
+	shared := testRecipe(t)
+	shared.SharedFrom = &recipe.SharedFrom{Name: "Sam Sender", Household: "The Smiths", At: time.Date(2026, 3, 1, 23, 30, 0, 0, time.UTC)}
+	body := page(t, fakeRecipes{7: shared}, "/recipes/7")
+	mustContain(t, body, `data-testid="shared-origin"`, "Shared by Sam Sender, The Smiths, 2026-03-01.")
+
+	// No display name: the household stands in, and is said once.
+	shared.SharedFrom.Name = "The Smiths"
+	body = page(t, fakeRecipes{7: shared}, "/recipes/7")
+	mustContain(t, body, "Shared by The Smiths, 2026-03-01.")
+	mustNotContain(t, body, "The Smiths, The Smiths")
+
+	body = page(t, fakeRecipes{7: testRecipe(t)}, "/recipes/7")
+	mustNotContain(t, body, `data-testid="shared-origin"`)
+}

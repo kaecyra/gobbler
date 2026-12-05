@@ -83,6 +83,10 @@ type view struct {
 	// is not a clone or the original is gone.
 	Origin *originView
 
+	// Shared says who sent the recipe to this household; nil when it did not
+	// arrive by a share (ADR-00060).
+	Shared *sharedView
+
 	// Proposal is the recipe's pending proposed edit, marked on the page; nil
 	// when it has none (ADR-00035).
 	Proposal *proposalView
@@ -97,6 +101,24 @@ type view struct {
 type originView struct {
 	RecipeID int64
 	Version  int64
+}
+
+// sharedView is the line on the page for a shared recipe: who sent it, from
+// which household, and the date.
+type sharedView struct {
+	Name      string
+	Household string
+	Date      string
+}
+
+// text is "Shared by {name}, {household}, {date}". The sender's name falls back
+// to the household's name when they set none (ADR-00060), and then the
+// household is not said twice.
+func (s sharedView) text() string {
+	if s.Name == s.Household {
+		return "Shared by " + s.Name + ", " + s.Date
+	}
+	return "Shared by " + s.Name + ", " + s.Household + ", " + s.Date
 }
 
 type timeRow struct {
@@ -148,6 +170,9 @@ func buildView(ctx context.Context, cat Catalog, id int64, r recipe.Recipe, o di
 		ID: id, Name: r.Name, Description: r.Description, Meta: layout.NewRecipeMeta(r),
 		VideoID: r.VideoID, Tags: r.Tags,
 		Scaled: o.Scaled(), Multiplier: o.Mult.String(), Opts: o,
+	}
+	if f := r.SharedFrom; f != nil {
+		v.Shared = &sharedView{Name: f.Name, Household: f.Household, Date: f.At.UTC().Format("2006-01-02")}
 	}
 	var steps []recipe.Step
 	for _, ref := range r.LinearOrder() {

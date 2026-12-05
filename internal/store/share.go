@@ -253,8 +253,8 @@ type ResolveIngredient func(ctx context.Context, tx *sql.Tx, name string) (int64
 // AcceptShare turns share id into a recipe of the request's household and
 // returns its id. The recipe is independent of the sender's: the document and
 // the source snapshots as sent, a new version 1, no notes, revisions, made-it
-// log or rating, and one note recording the sending household's name and the
-// date. Each name in ShareOffer.Ingredients is resolved through resolve to an
+// log or rating, and its origin (recipe.SharedFrom) recording who sent it, the
+// sending household's name and the time. Each name in ShareOffer.Ingredients is resolved through resolve to an
 // ingredient of this household's catalog (central or its own overlay); an id
 // the household cannot see, or a resolve error, fails the call. Everything
 // happens in one transaction that starts by claiming the share, so a share that
@@ -324,12 +324,18 @@ func (s *Store) AcceptShare(ctx context.Context, id int64, resolve ResolveIngred
 		if err := s.insertSharedSnapshots(ctx, q, hid, recipeID, row.SourceSnapshot, who); err != nil {
 			return err
 		}
-		at, err := parseTime(now)
-		if err != nil {
-			return err
+		// The sender's display name is the one they chose; with none, their
+		// household's name stands in, never the email (ADR-00060).
+		name := row.SenderDisplay
+		if name == "" {
+			name = row.SenderName
 		}
-		note := fmt.Sprintf("Shared by %s on %s.", row.SenderName, at.UTC().Format("2006-01-02"))
-		if _, err := q.InsertNote(ctx, storedb.InsertNoteParams{HouseholdID: hid, RecipeID: recipeID, Body: note, CreatedAt: now, CreatedBy: who}); err != nil {
+		if err := q.SetRecipeOrigin(ctx, storedb.SetRecipeOriginParams{
+			SharedByName:      sql.NullString{String: name, Valid: true},
+			SharedByHousehold: sql.NullString{String: row.SenderName, Valid: true},
+			SharedAt:          sql.NullString{String: now, Valid: true},
+			ID:                recipeID, HouseholdID: hid,
+		}); err != nil {
 			return wrapWrite("record where the shared recipe came from", err)
 		}
 		return nil

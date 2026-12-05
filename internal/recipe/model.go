@@ -180,6 +180,20 @@ type Recipe struct {
 	// AuthorNotes are the recipe author's own notes, in the order shown after
 	// the last step (ADR-00041).
 	AuthorNotes []AuthorNote
+	// SharedFrom says who sent the recipe to this household, when it arrived
+	// by a share (ADR-00060). The store fills it on read; it is not part of
+	// the document, so a write ignores it and a revision never holds it.
+	SharedFrom *SharedFrom
+}
+
+// SharedFrom is where a shared recipe came from: the sender's display name,
+// falling back to their household's name, the household's name, and the time
+// of the share. All three are text as they were then, so they outlive the
+// sender renaming or leaving.
+type SharedFrom struct {
+	Name      string
+	Household string
+	At        time.Time
 }
 
 // Validate checks the structural rules of the model: at least one component,

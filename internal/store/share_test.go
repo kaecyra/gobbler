@@ -5,10 +5,13 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"slices"
 	"strings"
 	"testing"
 
 	"github.com/kaecyra/gobbler/internal/catalog"
+	"github.com/kaecyra/gobbler/internal/db"
+	"github.com/kaecyra/gobbler/internal/db/dbtest"
 	"github.com/kaecyra/gobbler/internal/household"
 	"github.com/kaecyra/gobbler/internal/quantity"
 	"github.com/kaecyra/gobbler/internal/recipe"
@@ -19,6 +22,7 @@ import (
 // entry, a rating and a source snapshot, plus household B to send it to.
 type shareFixture struct {
 	s       *Store
+	d       *sql.DB
 	cat     *catalog.Store
 	a, b    context.Context
 	recipe  int64
@@ -31,7 +35,7 @@ const ownName = "zz sender only fruit"
 func newShareFixture(t *testing.T) shareFixture {
 	t.Helper()
 	s, d := newTestStore(t)
-	f := shareFixture{s: s, cat: catalog.New(d), a: authedCtx(t), b: otherCtx(t)}
+	f := shareFixture{s: s, d: d, cat: catalog.New(d), a: authedCtx(t), b: otherCtx(t)}
 	central, err := f.cat.CreateIngredient(context.Background(), catalog.Ingredient{Name: "zz central salt", Aisle: "test", Reviewed: true})
 	if err != nil {
 		t.Fatal(err)
@@ -150,16 +154,18 @@ func TestAcceptedShareIsAnIndependentCopyWithoutTheSendersPrivateData(t *testing
 	}
 
 	// The snapshots arrive byte for byte; the sender's notes, revisions and
-	// made-it log do not. One note says where the copy came from.
+	// made-it log do not. Where the copy came from is in the origin columns.
 	for kind, want := range map[SnapshotKind]string{SnapshotHTML: "<html>original \x00\xff bytes</html>", SnapshotText: "pasted text"} {
 		snap, err := f.s.GetSnapshot(f.b, copyID, kind)
 		if err != nil || string(snap.Content) != want {
 			t.Errorf("%s snapshot = %q (%v), want %q", kind, snap.Content, err, want)
 		}
 	}
-	notes, err := f.s.ListNotes(f.b, copyID)
-	if err != nil || len(notes) != 1 || !strings.HasPrefix(notes[0].Body, "Shared by Household 1 on 2026-03-01") {
-		t.Errorf("copy's notes = %+v (%v), want only the provenance note", notes, err)
+	if notes, err := f.s.ListNotes(f.b, copyID); err != nil || len(notes) != 0 {
+		t.Errorf("copy's notes = %+v (%v), want none: the origin is not a note", notes, err)
+	}
+	if from := got.SharedFrom; from == nil || from.Name != "Household 1" || from.Household != "Household 1" || from.At.UTC().Format("2006-01-02") != "2026-03-01" {
+		t.Errorf("copy's origin = %+v, want Household 1 (no display name set), Household 1, 2026-03-01", from)
 	}
 	if m, err := f.s.ListMadeIt(f.b, copyID); err != nil || len(m) != 0 {
 		t.Errorf("copy's made-it log = %v (%v), want empty", m, err)
@@ -422,5 +428,86 @@ func TestFailedAcceptLeavesNoCatalogEntryAndTheShareStaysPending(t *testing.T) {
 	}
 	if _, err := f.s.PendingShare(f.b, id); err != nil {
 		t.Errorf("a failed accept consumed the share: %v", err)
+	}
+}
+
+func TestSharedRecipeOriginNamesTheSenderAndKeepsTheHouseholdAsSent(t *testing.T) {
+	f := newShareFixture(t)
+	id := f.send(t)
+	var email string
+	if err := f.d.QueryRow(`SELECT sent_by FROM recipe_shares WHERE id = ?`, id).Scan(&email); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.d.Exec(`INSERT INTO profiles (email, address, display_name, created_at, updated_at) VALUES (?, 'aaaaaaaaaaaaaaaaaaaaaa', 'Sam Sender', 't', 't')`, email); err != nil {
+		t.Fatal(err)
+	}
+	copyID, err := f.s.AcceptShare(f.b, id, fixed(map[string]int64{ownName: f.bFruit(t)}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The sender renames their household and the origin does not follow.
+	if _, err := f.d.Exec(`UPDATE households SET name = 'Renamed' WHERE id = ?`, testHouseholdID); err != nil {
+		t.Fatal(err)
+	}
+	got, err := f.s.Get(f.b, copyID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if from := got.SharedFrom; from == nil || from.Name != "Sam Sender" || from.Household != "Household 1" {
+		t.Errorf("origin = %+v, want Sam Sender from Household 1", from)
+	}
+	if mine, err := f.s.Get(f.a, f.recipe); err != nil || mine.SharedFrom != nil {
+		t.Errorf("the sender's own recipe has origin %+v (%v), want none", mine.SharedFrom, err)
+	}
+}
+
+// Migration 00044 moves the note household shares used to write into the
+// origin columns, and leaves every other note alone.
+func TestShareOriginMigrationMovesOnlyTheShareNote(t *testing.T) {
+	ctx := context.Background()
+	d := openRaw(t)
+	if err := db.Migrate(ctx, d, dbtest.MigrationsBelow("00044")); err != nil {
+		t.Fatal(err)
+	}
+	for _, q := range []string{
+		`INSERT INTO households (id, name, created_at) VALUES (1, 'Home', 't')`,
+		`INSERT INTO recipes (id, household_id, name, created_at, created_by, updated_at, updated_by) VALUES (7, 1, 'Shared', 't', 'a', 't', 'a')`,
+		`INSERT INTO recipes (id, household_id, name, created_at, created_by, updated_at, updated_by) VALUES (8, 1, 'Mine', 't', 'a', 't', 'a')`,
+		`INSERT INTO notes (id, household_id, recipe_id, body, created_at, created_by) VALUES (1, 1, 7, 'Shared by The Smiths on 2026-03-01.', '2026-03-01T12:00:00Z', 'a')`,
+		`INSERT INTO notes (id, household_id, recipe_id, body, created_at, created_by) VALUES (2, 1, 7, 'Great with rice', 't', 'a')`,
+		`INSERT INTO notes (id, household_id, recipe_id, body, created_at, created_by) VALUES (3, 1, 8, 'Shared by Mum on Sunday, she says add salt.', 't', 'a')`,
+	} {
+		if _, err := d.Exec(q); err != nil {
+			t.Fatalf("%s: %v", q, err)
+		}
+	}
+	if err := db.Migrate(ctx, d, db.Migrations()); err != nil {
+		t.Fatalf("migrate: %v", err)
+	}
+	var name, household, at sql.NullString
+	if err := d.QueryRow(`SELECT shared_by_name, shared_by_household, shared_at FROM recipes WHERE id = 7`).Scan(&name, &household, &at); err != nil {
+		t.Fatal(err)
+	}
+	if name.String != "The Smiths" || household.String != "The Smiths" || at.String != "2026-03-01T12:00:00Z" {
+		t.Errorf("moved origin = %q, %q, %q; want The Smiths, The Smiths, 2026-03-01T12:00:00Z", name.String, household.String, at.String)
+	}
+	if err := d.QueryRow(`SELECT shared_by_name, shared_by_household, shared_at FROM recipes WHERE id = 8`).Scan(&name, &household, &at); err != nil || name.Valid || household.Valid || at.Valid {
+		t.Errorf("recipe with an unrelated note has origin %v %v %v (%v), want none", name, household, at, err)
+	}
+	var left []string
+	rows, err := d.Query(`SELECT body FROM notes ORDER BY id`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = rows.Close() }()
+	for rows.Next() {
+		var b string
+		if err := rows.Scan(&b); err != nil {
+			t.Fatal(err)
+		}
+		left = append(left, b)
+	}
+	if want := []string{"Great with rice", "Shared by Mum on Sunday, she says add salt."}; !slices.Equal(left, want) {
+		t.Errorf("notes after migration = %q, want %q", left, want)
 	}
 }

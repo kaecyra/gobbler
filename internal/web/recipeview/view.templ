@@ -188,6 +188,9 @@ templ recipeBody(v view) {
 						<a href={ templ.SafeURL(originHref(v.Origin)) }>version { strconv.FormatInt(v.Origin.Version, 10) }</a>.
 					</p>
 				}
+				if v.Shared != nil {
+					<p class="muted origin" data-testid="shared-origin">{ v.Shared.text() }.</p>
+				}
 				if v.Proposal.marked() && len(v.Proposal.Fields) > 0 {
 					@fieldMarks(v.Proposal.Fields)
 				}

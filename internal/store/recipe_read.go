@@ -57,7 +57,26 @@ func loadDocument(ctx context.Context, q *storedb.Queries, hid, id int64, units 
 	if r.Equipment, err = loadEquipment(ctx, q, hid, id); err != nil {
 		return recipe.Recipe{}, err
 	}
+	if r.SharedFrom, err = sharedFrom(id, row.SharedByName, row.SharedByHousehold, row.SharedAt); err != nil {
+		return recipe.Recipe{}, err
+	}
 	return r, nil
+}
+
+// sharedFrom reads the origin columns of a recipe row: nil when the recipe did
+// not arrive by a share, an error when the three are not all set or all unset.
+func sharedFrom(id int64, name, household, at sql.NullString) (*recipe.SharedFrom, error) {
+	if !name.Valid && !household.Valid && !at.Valid {
+		return nil, nil
+	}
+	if !name.Valid || !household.Valid || !at.Valid {
+		return nil, fmt.Errorf("%w: recipe %d has part of a share origin", ErrCorrupt, id)
+	}
+	t, err := parseTime(at.String)
+	if err != nil {
+		return nil, fmt.Errorf("recipe %d share origin: %w", id, err)
+	}
+	return &recipe.SharedFrom{Name: name.String, Household: household.String, At: t}, nil
 }
 
 func loadTags(ctx context.Context, q *storedb.Queries, hid, id int64) ([]string, error) {

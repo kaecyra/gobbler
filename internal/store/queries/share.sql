@@ -16,10 +16,14 @@ WHERE s.recipient_household_id = sqlc.arg(household_id) AND s.status = 'pending'
 ORDER BY s.id;
 
 -- GetShare reads one share addressed to the household, whatever its status.
+-- sender_display is the display name of the person who sent it, empty when
+-- they have set none or have no profile (ADR-00032).
 -- name: GetShare :one
-SELECT s.id, s.recipe_document, s.source_snapshot, s.status, s.created_at, h.name AS sender_name
+SELECT s.id, s.recipe_document, s.source_snapshot, s.status, s.created_at, h.name AS sender_name,
+  COALESCE(p.display_name, '') AS sender_display
 FROM recipe_shares s
 JOIN households h ON h.id = s.sender_household_id
+LEFT JOIN profiles p ON p.email = s.sent_by
 WHERE s.id = sqlc.arg(id) AND s.recipient_household_id = sqlc.arg(household_id);
 
 -- ResolveShare moves a pending share to accepted or declined. It is the claim
@@ -34,3 +38,9 @@ WHERE id = sqlc.arg(id) AND recipient_household_id = sqlc.arg(household_id) AND 
 -- name: ShareIngredient :one
 SELECT name, household_id FROM ingredients
 WHERE id = sqlc.arg(id) AND (household_id IS NULL OR household_id = sqlc.arg(scope));
+
+-- SetRecipeOrigin records where a shared recipe came from (ADR-00060): text,
+-- so it outlives the sender's rename or departure.
+-- name: SetRecipeOrigin :exec
+UPDATE recipes SET shared_by_name = sqlc.arg(shared_by_name), shared_by_household = sqlc.arg(shared_by_household), shared_at = sqlc.arg(shared_at)
+WHERE id = sqlc.arg(id) AND household_id = sqlc.arg(household_id);

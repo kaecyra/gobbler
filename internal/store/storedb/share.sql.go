@@ -11,9 +11,11 @@ import (
 )
 
 const getShare = `-- name: GetShare :one
-SELECT s.id, s.recipe_document, s.source_snapshot, s.status, s.created_at, h.name AS sender_name
+SELECT s.id, s.recipe_document, s.source_snapshot, s.status, s.created_at, h.name AS sender_name,
+  COALESCE(p.display_name, '') AS sender_display
 FROM recipe_shares s
 JOIN households h ON h.id = s.sender_household_id
+LEFT JOIN profiles p ON p.email = s.sent_by
 WHERE s.id = ?1 AND s.recipient_household_id = ?2
 `
 
@@ -29,9 +31,12 @@ type GetShareRow struct {
 	Status         string
 	CreatedAt      string
 	SenderName     string
+	SenderDisplay  string
 }
 
 // GetShare reads one share addressed to the household, whatever its status.
+// sender_display is the display name of the person who sent it, empty when
+// they have set none or have no profile (ADR-00032).
 func (q *Queries) GetShare(ctx context.Context, arg GetShareParams) (GetShareRow, error) {
 	row := q.db.QueryRowContext(ctx, getShare, arg.ID, arg.HouseholdID)
 	var i GetShareRow
@@ -42,6 +47,7 @@ func (q *Queries) GetShare(ctx context.Context, arg GetShareParams) (GetShareRow
 		&i.Status,
 		&i.CreatedAt,
 		&i.SenderName,
+		&i.SenderDisplay,
 	)
 	return i, err
 }
@@ -148,6 +154,32 @@ func (q *Queries) ResolveShare(ctx context.Context, arg ResolveShareParams) (int
 		return 0, err
 	}
 	return result.RowsAffected()
+}
+
+const setRecipeOrigin = `-- name: SetRecipeOrigin :exec
+UPDATE recipes SET shared_by_name = ?1, shared_by_household = ?2, shared_at = ?3
+WHERE id = ?4 AND household_id = ?5
+`
+
+type SetRecipeOriginParams struct {
+	SharedByName      sql.NullString
+	SharedByHousehold sql.NullString
+	SharedAt          sql.NullString
+	ID                int64
+	HouseholdID       int64
+}
+
+// SetRecipeOrigin records where a shared recipe came from (ADR-00060): text,
+// so it outlives the sender's rename or departure.
+func (q *Queries) SetRecipeOrigin(ctx context.Context, arg SetRecipeOriginParams) error {
+	_, err := q.db.ExecContext(ctx, setRecipeOrigin,
+		arg.SharedByName,
+		arg.SharedByHousehold,
+		arg.SharedAt,
+		arg.ID,
+		arg.HouseholdID,
+	)
+	return err
 }
 
 const shareIngredient = `-- name: ShareIngredient :one
