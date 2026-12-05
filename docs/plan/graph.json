@@ -5113,7 +5113,10 @@
         "internal/web/recipeview/page_test.go",
         "internal/web/sharelinks.go",
         "internal/web/layout/icon.go",
-        "internal/web/layout/icon_test.go"
+        "internal/web/layout/icon_test.go",
+        "e2e/ingest/reimport.spec.ts",
+        "e2e/recipeview/proposal.spec.ts",
+        "e2e/recipeview/recipeview.spec.ts"
       ],
       "needs_migration": null,
       "adrs": [],
@@ -5146,7 +5149,7 @@
       ],
       "needs_migration": null,
       "adrs": [],
-      "note": "ADR-00060 'The shared page' and 'Who sees what'; mockup states 1-3. /shared/ prefix on the public list; anonymous relation in profile visibility; picture under the share's path; add-to-library writes origin columns. routes.go is append-only shared."
+      "note": "ADR-00060 'The shared page' and 'Who sees what'; mockup states 1-3. /shared/ prefix on the public list; anonymous relation in profile visibility; picture under the share's path; add-to-library writes origin columns. routes.go is append-only shared. Also correct two claims s-share-links-ui (#650) made false: docs/design.md's web/sharing line ('the share inbox and send form' is now the Share dialog plus the inbox) and internal/web/layout/layout_test.go's /shares/new/7 nav case (that page is gone)."
     },
     {
       "id": "s-share-signup-dialog",
