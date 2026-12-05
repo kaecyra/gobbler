@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -15,11 +16,15 @@ import (
 	"github.com/kaecyra/gobbler/internal/store"
 )
 
+// fakeLinks is one household's links, each on its recipe. listErr fails List
+// after Make or Revoke succeeded, the redraw after a change.
 type fakeLinks struct {
 	links   []apisharing.ShareLink
 	made    []int64
 	revoked []int64
 	err     error
+	// listErr, when set, fails List only.
+	listErr error
 }
 
 func (f *fakeLinks) Make(_ context.Context, _ apisharing.Caller, id int64) (apisharing.ShareLink, error) {
@@ -27,12 +32,24 @@ func (f *fakeLinks) Make(_ context.Context, _ apisharing.Caller, id int64) (apis
 	return apisharing.ShareLink{}, f.err
 }
 
-func (f *fakeLinks) List(context.Context, apisharing.Caller, int64) ([]apisharing.ShareLink, error) {
-	return f.links, f.err
+func (f *fakeLinks) List(_ context.Context, _ apisharing.Caller, id int64) ([]apisharing.ShareLink, error) {
+	if f.listErr != nil {
+		return nil, f.listErr
+	}
+	var out []apisharing.ShareLink
+	for _, k := range f.links {
+		if k.RecipeID == id {
+			out = append(out, k)
+		}
+	}
+	return out, f.err
 }
 
 func (f *fakeLinks) Revoke(_ context.Context, _ apisharing.Caller, id int64) error {
 	f.revoked = append(f.revoked, id)
+	if f.err == nil {
+		f.links = slices.DeleteFunc(f.links, func(k apisharing.ShareLink) bool { return k.ID == id })
+	}
 	return f.err
 }
 
@@ -54,7 +71,7 @@ func twoLinks() []apisharing.ShareLink {
 	}
 }
 
-func newLinks(f *fakeLinks) *Links {
+func newLinks(f LinkService) *Links {
 	return &Links{
 		Service:       f,
 		Profiles:      fakeProfiles{"tim@example.test": {Email: "tim@example.test", DisplayName: "Tim <b>Gunter</b>"}},
@@ -101,7 +118,7 @@ func TestMakingALinkAnswersHtmxWithTheListAndAPlainPostWithARedirectToTheRecipe(
 }
 
 func TestRevokingALinkRevokesThatLinkAndDrawsTheRecipesList(t *testing.T) {
-	f := &fakeLinks{links: twoLinks()[:1]}
+	f := &fakeLinks{links: twoLinks()}
 	rec := post(LinksRoutes(newLinks(f)), "/4/revoke", true, url.Values{"recipe": {"5"}})
 	if rec.Code != http.StatusOK || len(f.revoked) != 1 || f.revoked[0] != 4 {
 		t.Fatalf("revoke = %d, revoked %v, want 200 and link 4", rec.Code, f.revoked)
@@ -143,4 +160,67 @@ type failingProfiles struct{}
 
 func (failingProfiles) ByEmail(context.Context, string) (apiprofile.Profile, error) {
 	return apiprofile.Profile{}, errors.New("disk gone")
+}
+
+// Two recipes of one household: a link id from one cannot be revoked through the
+// other's dialog.
+func TestRevokeRefusesALinkThatIsNotOnTheRecipeItRedraws(t *testing.T) {
+	links := append(twoLinks(), apisharing.ShareLink{ID: 9, RecipeID: 6, Token: "tokenCCCCCCCCCCCCCCCCCC", CreatedBy: "tim@example.test", CreatedAt: made, ExpiresAt: made.Add(store.ShareLinkLife)})
+	f := &fakeLinks{links: links}
+	h := LinksRoutes(newLinks(f))
+	if rec := post(h, "/9/revoke", true, url.Values{"recipe": {"5"}}); rec.Code != http.StatusNotFound || len(f.revoked) != 0 {
+		t.Errorf("link 9 of recipe 6 through recipe 5 = %d, revoked %v, want 404 and nothing revoked", rec.Code, f.revoked)
+	}
+	if rec := post(h, "/9/revoke", true, url.Values{"recipe": {"6"}}); rec.Code != http.StatusOK || len(f.revoked) != 1 || f.revoked[0] != 9 {
+		t.Errorf("link 9 through its own recipe = %d, revoked %v, want 200 and link 9", rec.Code, f.revoked)
+	}
+}
+
+func TestOpenDrawsTheDialogBodyForTheRecipe(t *testing.T) {
+	f := &fakeLinks{links: twoLinks()}
+	req := httptest.NewRequest(http.MethodGet, "/5", nil)
+	rec := httptest.NewRecorder()
+	LinksRoutes(newLinks(f)).ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK || strings.Count(rec.Body.String(), `data-testid="share-link-row"`) != 2 || !strings.Contains(rec.Body.String(), `data-testid="share-send"`) {
+		t.Errorf("open = %d\n%s", rec.Code, rec.Body.String())
+	}
+	other := httptest.NewRecorder()
+	LinksRoutes(newLinks(f)).ServeHTTP(other, httptest.NewRequest(http.MethodGet, "/6", nil))
+	if strings.Contains(other.Body.String(), `data-testid="share-link-row"`) {
+		t.Error("recipe 6 shows the links of recipe 5")
+	}
+}
+
+// A change that went through must not be reported as one that failed: the
+// answer is an error carrying what the dialog should say, and the change was made.
+func TestAFailedRedrawAfterAChangeSaysTheChangeWasMade(t *testing.T) {
+	f := &fakeLinks{links: twoLinks()[:1]}
+	// Revoke lists first to check ownership, so the redraw is List's second call.
+	calls := 0
+	h := LinksRoutes(newLinks(&countingLinks{fakeLinks: f, failFrom: 2, calls: &calls}))
+	rec := post(h, "/3/revoke", true, url.Values{"recipe": {"5"}})
+	if rec.Code != http.StatusInternalServerError || !strings.Contains(rec.Header().Get(ProblemHeader), "was revoked") || len(f.revoked) != 1 {
+		t.Errorf("revoke with a failed redraw = %d, header %q, revoked %v", rec.Code, rec.Header().Get(ProblemHeader), f.revoked)
+	}
+
+	f2 := &fakeLinks{listErr: errors.New("db gone")}
+	rec = post(LinksRoutes(newLinks(f2)), "/new/5", true, nil)
+	if rec.Code != http.StatusInternalServerError || !strings.Contains(rec.Header().Get(ProblemHeader), "was made") || len(f2.made) != 1 {
+		t.Errorf("make with a failed redraw = %d, header %q, made %v", rec.Code, rec.Header().Get(ProblemHeader), f2.made)
+	}
+}
+
+// countingLinks fails List from its failFrom-th call on.
+type countingLinks struct {
+	*fakeLinks
+	failFrom int
+	calls    *int
+}
+
+func (c *countingLinks) List(ctx context.Context, cl apisharing.Caller, id int64) ([]apisharing.ShareLink, error) {
+	*c.calls++
+	if *c.calls >= c.failFrom {
+		return nil, errors.New("db gone")
+	}
+	return c.fakeLinks.List(ctx, cl, id)
 }

@@ -195,8 +195,8 @@ func recipePage(v view) templ.Component {
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
-			if v.Share != nil {
-				templ_7745c5c3_Err = websharing.LinksDialog(*v.Share).Render(ctx, templ_7745c5c3_Buffer)
+			if v.Share {
+				templ_7745c5c3_Err = websharing.LinksDialog().Render(ctx, templ_7745c5c3_Buffer)
 				if templ_7745c5c3_Err != nil {
 					return templ_7745c5c3_Err
 				}
@@ -1705,8 +1705,8 @@ func controls(v view) templ.Component {
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
-		if v.Share != nil {
-			templ_7745c5c3_Err = websharing.ShareButton().Render(ctx, templ_7745c5c3_Buffer)
+		if v.Share {
+			templ_7745c5c3_Err = websharing.ShareButton(v.ID).Render(ctx, templ_7745c5c3_Buffer)
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}

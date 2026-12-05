@@ -247,6 +247,7 @@ const PROBES: Probe[] = [
   hidden('POST', (i) => `/shares/${i.share}/decline`),
   // Share links: only the recipe's household can make or revoke one. The revoke form names the recipe so the
   // 404 is the link's, not a missing field's.
+  hidden('GET', (i) => `/shares/links/${i.recipe}`),
   hidden('POST', (i) => `/shares/links/new/${i.recipe}`),
   hidden('POST', (i) => `/shares/links/${i.link}/revoke`, (i) => ({ recipe: String(i.recipe) })),
 

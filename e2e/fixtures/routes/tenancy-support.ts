@@ -313,7 +313,7 @@ export async function populate(dev: APIRequestContext, op: APIRequestContext, re
   await ok(dev, 'POST', `/recipes/${recipe}/journal/rating`, { rating: '4' });
   await ok(dev, 'POST', `/shares/new/${recipe}`, { email: shareTo });
   await ok(dev, 'POST', `/shares/links/new/${recipe}`);
-  const link = lastId(await page(dev, `/recipes/${recipe}`), /\/shares\/links\/(\d+)\/revoke/g, 'share link');
+  const link = lastId(await page(dev, `/shares/links/${recipe}`), /\/shares\/links\/(\d+)\/revoke/g, 'share link');
   await ok(dev, 'POST', '/household/keys', { name: KEY_NAME, lifetime: '30d' });
   await ok(dev, 'POST', '/household/style', { style: HOUSE_STYLE });
   const key = lastId(await page(dev, '/household'), /\/household\/keys\/(\d+)\/revoke/g, 'household key');
@@ -405,7 +405,7 @@ export async function expectUntouched(ids: Ids, who: { dev: APIRequestContext; o
   // The share is still pending for the household it was sent to.
   expect(await page(third, '/shares')).toContain(`/shares/${ids.share}/accept`);
   // The share link is still live, and nobody made a second one on DEV's recipe.
-  const recipePage = await page(dev, `/recipes/${ids.recipe}`);
+  const recipePage = await page(dev, `/shares/links/${ids.recipe}`);
   expect(recipePage).toContain(`/shares/links/${ids.link}/revoke`);
   expect(new Set(recipePage.match(/\/shares\/links\/\d+\/revoke/g))).toEqual(new Set([`/shares/links/${ids.link}/revoke`]));
   // And the other household's own data is its own.

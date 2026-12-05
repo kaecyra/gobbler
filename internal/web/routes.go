@@ -58,11 +58,8 @@ func admitOnce(next http.Handler) http.Handler {
 // The router has already applied authentication by the time r is passed here.
 func mountFeatures(r chi.Router, d Deps) {
 	r.Mount("/ingest", webingest.Routes(webingest.Deps{DB: d.DB, Recipes: d.Recipes, Catalog: d.Catalog, Ingestion: d.Config.Ingestion, Provider: d.LLM, Descriptions: d.Descriptions, Logger: d.Logger}))
-	var viewLinks recipeview.ShareLinks
-	if links := mountShareLinks(r, d); links != nil {
-		viewLinks = links
-	}
-	r.Mount(recipeview.Pattern, recipeview.Routes(recipeview.Deps{Recipes: d.Recipes, Catalog: d.Catalog, Pictures: recipePictures(d), ShareLinks: viewLinks}))
+	links := mountShareLinks(r, d)
+	r.Mount(recipeview.Pattern, recipeview.Routes(recipeview.Deps{Recipes: d.Recipes, Catalog: d.Catalog, Pictures: recipePictures(d), ShareLinks: links != nil}))
 	r.Mount(recipeview.DeletePattern, recipeview.DeleteRoutes(recipeview.DeleteDeps{Recipes: d.Recipes}))
 	mountJournal(r, d)
 	r.Mount(cook.Pattern, cook.Routes(cook.Deps{Recipes: d.Recipes, Catalog: d.Catalog}))
@@ -80,7 +77,7 @@ func mountFeatures(r chi.Router, d Deps) {
 	mountCatalog(r, d)
 	mountHouseholds(r, d)
 	mountPromotion(r, d)
-	mountSharing(r, d)
+	mountSharing(r, d, links)
 	mountCentralCatalog(r, d)
 	mountProfile(r, d)
 	mountMCP(r, d)
@@ -266,14 +263,13 @@ func mountPromotion(r chi.Router, d Deps) {
 }
 
 // mountSharing mounts the pages that send a recipe copy to another household
-// and accept or decline one sent to this household (ADR-00018, Sharing).
-func mountSharing(r chi.Router, d Deps) {
+// and accept or decline one sent to this household (ADR-00018, Sharing). links
+// is the share links wiring, built once by mountFeatures; nil, because it could
+// not be built, leaves the inbox and the send as they are and only sends no
+// redrawn dialog.
+func mountSharing(r chi.Router, d Deps, links *websharing.Links) {
 	hs := apihouseholds.NewStore(d.DB)
 	svc, err := apisharing.New(apisharing.Deps{Recipes: apirecipes.NewStore(d.DB), Households: hs, Catalog: apicatalog.NewStore(d.DB), Members: hs})
-	links, linksErr := shareLinks(d)
-	if err == nil {
-		err = linksErr
-	}
 	if err != nil {
 		// Unreachable while the deps above are non-nil; fail loud if that changes.
 		log := d.Logger

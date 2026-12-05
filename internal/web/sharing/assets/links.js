@@ -1,6 +1,7 @@
 // The share links dialog of the recipe page (internal/web/sharing/links.templ).
-// The Share button opens the native modal <dialog>; Escape closes it by itself.
-// New link and Revoke are htmx forms that swap the dialog's body. Copy writes
+// The Share button opens the native modal <dialog> and, through htmx, fetches its
+// body; Escape closes it by itself. Send, New link and Revoke are htmx forms that
+// swap the dialog's body. Copy writes
 // the link's full address to the clipboard. htmx swaps nothing on an error
 // status or a dropped connection, so a failed request is said in the dialog;
 // there is no retry button, pressing the control again is the retry.
@@ -46,11 +47,21 @@
     });
   }
 
+  // A failed request is said in the dialog. The server can say what to say
+  // (a change made but its list not drawn); otherwise the control that was
+  // pressed says what it could not do.
   function failed(e) {
-    var form = e.detail && e.detail.elt && e.detail.elt.closest ? e.detail.elt.closest('form') : null;
-    if (form && dialog.contains(form)) say(form.getAttribute('data-fail') || 'That did not work.');
+    var elt = e.detail && e.detail.elt;
+    var holder = elt && elt.closest ? elt.closest('[data-fail]') : null;
+    if (!holder || !(dialog.contains(holder) || holder.hasAttribute('data-share-open'))) return;
+    var xhr = e.detail.xhr;
+    var said = xhr && xhr.getResponseHeader ? xhr.getResponseHeader('X-Share-Problem') : null;
+    say(said || holder.getAttribute('data-fail') || 'That did not work.');
   }
-  dialog.addEventListener('htmx:responseError', failed);
-  dialog.addEventListener('htmx:sendError', failed);
-  dialog.addEventListener('htmx:beforeRequest', function () { say(''); });
+  document.addEventListener('htmx:responseError', failed);
+  document.addEventListener('htmx:sendError', failed);
+  document.addEventListener('htmx:beforeRequest', function (e) {
+    var elt = e.detail && e.detail.elt;
+    if (elt && elt.closest && (dialog.contains(elt) || elt.closest('[data-share-open]'))) say('');
+  });
 })();

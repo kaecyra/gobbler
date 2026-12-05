@@ -219,3 +219,18 @@ func TestAcceptStillRedirectsWhenTheAcceptedRecipeCannotBeRead(t *testing.T) {
 		t.Errorf("accept = %d to %q after %v, want 303 to the recipe and no download", rec.Code, rec.Header().Get("Location"), th.asked)
 	}
 }
+
+// The copy was sent, so a dialog that cannot be drawn again is not "could not
+// send": the answer says the copy was sent, and the send is not repeated.
+func TestAFailedRedrawAfterASendSaysTheCopyWasSent(t *testing.T) {
+	f := &fakeShares{}
+	h := Routes(Deps{Shares: f, Recipes: fakeRecipes{}, Links: newLinks(&fakeLinks{listErr: errors.New("db gone")})})
+	req := httptest.NewRequest(http.MethodPost, "/new/5", strings.NewReader(url.Values{"email": {"a@example.test"}}.Encode()))
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	req.Header.Set("HX-Request", "true")
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	if rec.Code != http.StatusInternalServerError || !strings.Contains(rec.Header().Get(ProblemHeader), "The copy was sent") || len(f.sent) != 1 {
+		t.Errorf("send with a failed redraw = %d, header %q, sent %v", rec.Code, rec.Header().Get(ProblemHeader), f.sent)
+	}
+}

@@ -22,7 +22,6 @@ import (
 	"github.com/kaecyra/gobbler/internal/recipe/display"
 	"github.com/kaecyra/gobbler/internal/recipepath"
 	"github.com/kaecyra/gobbler/internal/web/layout"
-	websharing "github.com/kaecyra/gobbler/internal/web/sharing"
 )
 
 // Pattern is where the router mounts Routes. Other recipe features mount under
@@ -68,15 +67,9 @@ type Deps struct {
 	// Pictures gives the address of the recipe's picture. Nil shows the
 	// placeholder band for every recipe.
 	Pictures Pictures
-	// ShareLinks lists the recipe's live share links for the Share button's
-	// dialog (ADR-00060). Nil shows no Share button.
-	ShareLinks ShareLinks
-}
-
-// ShareLinks builds the share links dialog of a recipe; *sharing.Links
-// satisfies it.
-type ShareLinks interface {
-	Dialog(r *http.Request, id int64) (websharing.Dialog, error)
+	// ShareLinks shows the Share button and its dialog on the recipe page
+	// (ADR-00060). The dialog's body is not read here: the button fetches it.
+	ShareLinks bool
 }
 
 // Pictures finds the picture of a recipe (ADR-00039). The picture package's
@@ -244,14 +237,7 @@ func handle(d Deps) http.HandlerFunc {
 			layout.WriteError(w, r, err)
 			return
 		}
-		if d.ShareLinks != nil {
-			dlg, err := d.ShareLinks.Dialog(r, id)
-			if err != nil {
-				layout.WriteError(w, r, fmt.Errorf("load share links of recipe %d: %w", id, err))
-				return
-			}
-			v.Share = &dlg
-		}
+		v.Share = d.ShareLinks
 		layout.Render(w, r, http.StatusOK, recipePage(v))
 	}
 }

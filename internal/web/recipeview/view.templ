@@ -109,8 +109,8 @@ templ recipePage(v view) {
 			@reimportBanner(v)
 		}
 		@recipeBody(v)
-		if v.Share != nil {
-			@websharing.LinksDialog(*v.Share)
+		if v.Share {
+			@websharing.LinksDialog()
 		}
 		@aside(v)
 		<script src={ ribbon.ScriptPath } defer></script>
@@ -478,8 +478,8 @@ templ controls(v view) {
 		</div>
 		<span class="grow"></span>
 		<div class="recipe-actions">
-			if v.Share != nil {
-				@websharing.ShareButton()
+			if v.Share {
+				@websharing.ShareButton(v.ID)
 			}
 			<form method="post" action={ templ.SafeURL(shoppingAddPath) } data-testid="shopping-add-form">
 				<input type="hidden" name="recipe" value={ strconv.FormatInt(v.ID, 10) }/>

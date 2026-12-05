@@ -256,9 +256,12 @@ test('the Share dialog makes two links, lists both, revokes one, and Copy puts a
   const dev = await browser.newContext({ baseURL, ...asIdentity(DEV), permissions: ['clipboard-read', 'clipboard-write'] });
   const page = await dev.newPage();
   await page.goto(`/recipes/${recipeId}`);
+  // The page carries no links of its own: the dialog's body is fetched when Share is pressed.
+  await expect(page.getByTestId('share-links-body')).toBeEmpty();
   await page.getByTestId('share-open').click();
   const dialog = page.getByTestId('share-links-dialog');
   await expect(dialog).toBeVisible();
+  await expect(dialog.getByTestId('share-link-new')).toBeVisible();
   await expect(dialog.getByRole('heading', { name: 'Share', exact: true })).toBeVisible();
   const rows = dialog.getByTestId('share-link-row');
   await expect(rows).toHaveCount(0);
@@ -289,10 +292,32 @@ test('the Share dialog makes two links, lists both, revokes one, and Copy puts a
   await dev.close();
 });
 
-test('another household sees no links on the recipe it cannot read, and a member cannot reach the routes of a stranger', async ({ browser, baseURL }) => {
+test('another household cannot list, make or revoke the links of a recipe it cannot read, nor reach its own through the wrong recipe', async ({ browser, baseURL }) => {
+  const dev = await as(browser, baseURL, DEV);
   const other = await as(browser, baseURL, OTHER);
+
+  // The other household gets a recipe of its own by accepting a copy, and makes a real link on it.
+  await sendTo(dev, OTHER);
+  const [accept] = await inboxActions(other);
+  const accepted = await other.request.post(accept, { maxRedirects: 0 });
+  const copyId = accepted.headers()['location']?.match(/\/recipes\/(\d+)/)?.[1];
+  expect(copyId, 'the accepted copy').toBeTruthy();
+  expect((await other.request.post(`/shares/links/new/${copyId}`, { headers: { 'HX-Request': 'true' } })).status()).toBe(200);
+  const copyPage = await (await other.request.get(`/shares/links/${copyId}`)).text();
+  const otherLink = copyPage.match(/\/shares\/links\/(\d+)\/revoke/)?.[1];
+  expect(otherLink, "the other household's link").toBeTruthy();
+
+  // DEV's recipe is closed to the other household.
+  expect((await other.request.get(`/shares/links/${recipeId}`)).status()).toBe(404);
   expect((await other.request.post(`/shares/links/new/${recipeId}`)).status()).toBe(404);
-  expect((await other.request.post('/shares/links/1/revoke', { form: { recipe: String(recipeId) } })).status()).toBe(404);
+  // A real link of the other household, revoked from DEV's side, through DEV's recipe or its own, is refused.
+  for (const recipe of [recipeId, copyId]) {
+    const res = await dev.request.post(`/shares/links/${otherLink}/revoke`, { form: { recipe: String(recipe) } });
+    expect(res.status(), `revoke through recipe ${recipe}`).toBe(404);
+  }
+  // And it is still live for its owner.
+  expect(await (await other.request.get(`/shares/links/${copyId}`)).text()).toContain(`/shares/links/${otherLink}/revoke`);
+  await dev.close();
   await other.close();
 });
 

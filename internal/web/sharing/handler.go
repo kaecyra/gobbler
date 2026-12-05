@@ -99,9 +99,12 @@ func (h *handler) send(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, recipepath.View(id, ""), http.StatusSeeOther)
 		return
 	}
+	// The copy is sent. A failure to draw the dialog again is its own error,
+	// logged and answered with what the dialog should say, not "could not send".
 	d, err := h.Links.Dialog(r, id)
 	if err != nil {
-		layout.Fail(w, r, err)
+		w.Header().Set(ProblemHeader, "The copy was sent, but the links could not be shown.")
+		layout.WriteError(w, r, fmt.Errorf("redraw share dialog of recipe %d after a send: %w", id, err))
 		return
 	}
 	d.Sent, d.Email = true, email

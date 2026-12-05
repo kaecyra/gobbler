@@ -6,26 +6,29 @@ import (
 	"github.com/kaecyra/gobbler/internal/web/layout"
 )
 
-// ShareButton opens the links dialog; script-driven (links.js), so it does
-// nothing without scripts. It sits in the recipe page's controls row.
-templ ShareButton() {
-	<button type="button" class="btn sl-open" data-share-open data-testid="share-open">
+// ShareButton opens the Share dialog and fetches its body from the server, so a
+// recipe page does no share-link work until it is pressed. Script-driven
+// (links.js and htmx), so it does nothing without scripts. It sits in the recipe
+// page's controls row.
+templ ShareButton(recipeID int64) {
+	<button type="button" class="btn sl-open" data-share-open hx-get={ OpenPath(recipeID) } hx-target="#share-links-body" hx-swap="outerHTML" data-fail="Could not load the links." data-testid="share-open">
 		@layout.Icon(layout.IconLink)
 		Share
 	</button>
 }
 
-// LinksDialog is the modal of a recipe's live links (ADR-00060), with its
+// LinksDialog is the modal of a recipe's Share dialog (ADR-00060), with its
 // stylesheet and script, which follow the dialog because the script looks it
-// up as it runs. A modal <dialog> closes on Escape natively. It sits
-// outside #recipe on the page, so scaling the recipe leaves it alone.
-templ LinksDialog(d Dialog) {
+// up as it runs. Its body is empty until the Share button fills it. A modal
+// <dialog> closes on Escape natively. It sits outside #recipe on the page, so
+// scaling the recipe leaves it alone.
+templ LinksDialog() {
 	<dialog class="sl-dialog" id="share-links-dialog" aria-labelledby="share-links-h" data-testid="share-links-dialog">
 		<button type="button" class="sl-x" data-share-close aria-label="Close" data-testid="share-links-close">
 			@layout.Icon(layout.IconClose)
 		</button>
 		<h2 id="share-links-h">Share</h2>
-		@LinksBody(d)
+		<div id="share-links-body" data-testid="share-links-body"></div>
 		<p class="sl-problem" role="alert" hidden data-share-error data-testid="share-links-error"></p>
 	</dialog>
 	@linksAssets()

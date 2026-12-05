@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"slices"
 	"strconv"
 	"time"
 
@@ -21,9 +22,9 @@ import (
 	webprofile "github.com/kaecyra/gobbler/internal/web/profile"
 )
 
-// LinksPattern is where the router mounts LinksRoutes. The links dialog itself
-// is drawn on the recipe page (recipeview); these routes only change the links
-// and answer with the dialog's body (ADR-00060).
+// LinksPattern is where the router mounts LinksRoutes. The recipe page holds an
+// empty dialog; these routes fill it when Share is pressed, and change the links
+// and the copies sent from it, answering with the dialog's body (ADR-00060).
 const LinksPattern = "/shares/links"
 
 // sharedPath is the page a link opens, below the public base URL; the token
@@ -69,6 +70,11 @@ type Dialog struct {
 	// the same whether or not the address belongs to anyone (ADR-00018).
 	Email string
 	Sent  bool
+}
+
+// OpenPath is where the Share button fetches the dialog's body from.
+func OpenPath(recipeID int64) string {
+	return LinksPattern + "/" + strconv.FormatInt(recipeID, 10)
 }
 
 // SendPath is where the dialog's Send form posts: the send-a-copy handler.
@@ -141,9 +147,26 @@ func (l *Links) Dialog(r *http.Request, id int64) (Dialog, error) {
 // stored on the request, never one the request names.
 func LinksRoutes(l *Links) chi.Router {
 	r := chi.NewRouter()
+	r.Get("/{recipeID}", l.open)
 	r.Post("/new/{recipeID}", l.make)
 	r.Post("/{id}/revoke", l.revoke)
 	return r
+}
+
+// open answers the Share button with the dialog's body, drawn when it is
+// pressed so the recipe page does no share-link work of its own.
+func (l *Links) open(w http.ResponseWriter, r *http.Request) {
+	id, err := idParam(r, "recipeID")
+	if err != nil {
+		layout.Fail(w, r, err)
+		return
+	}
+	d, err := l.Dialog(r, id)
+	if err != nil {
+		layout.Fail(w, r, err)
+		return
+	}
+	layout.Render(w, r, http.StatusOK, LinksBody(d))
 }
 
 func (l *Links) make(w http.ResponseWriter, r *http.Request) {
@@ -156,13 +179,13 @@ func (l *Links) make(w http.ResponseWriter, r *http.Request) {
 		layout.Fail(w, r, fmt.Errorf("make share link of recipe %d: %w", id, err))
 		return
 	}
-	l.answer(w, r, id)
+	l.answer(w, r, id, "The link was made, but the links could not be shown.")
 }
 
-// revoke takes the recipe whose dialog is open as the form field "recipe", only
-// to know which list to draw afterwards; the household's links are all the
-// service can reach, so a wrong value shows an empty list, never another
-// household's.
+// revoke takes the recipe whose dialog is open as the form field "recipe", the
+// list to draw afterwards. A link that is not live on that recipe is ErrNotFound
+// and nothing is revoked, so the field cannot be used to revoke a link of the
+// household's other recipes through this recipe's dialog.
 func (l *Links) revoke(w http.ResponseWriter, r *http.Request) {
 	id, err := idParam(r, "id")
 	if err != nil {
@@ -174,23 +197,41 @@ func (l *Links) revoke(w http.ResponseWriter, r *http.Request) {
 		layout.Fail(w, r, fmt.Errorf("recipe %q: %w", r.PostFormValue("recipe"), layout.ErrNotFound))
 		return
 	}
-	if err := l.Service.Revoke(r.Context(), caller.FromContext(r.Context()), id); err != nil {
+	c := caller.FromContext(r.Context())
+	links, err := l.Service.List(r.Context(), c, recipeID)
+	if err != nil {
+		layout.Fail(w, r, fmt.Errorf("list share links of recipe %d: %w", recipeID, err))
+		return
+	}
+	if !slices.ContainsFunc(links, func(k apisharing.ShareLink) bool { return k.ID == id }) {
+		layout.Fail(w, r, fmt.Errorf("share link %d of recipe %d: %w", id, recipeID, layout.ErrNotFound))
+		return
+	}
+	if err := l.Service.Revoke(r.Context(), c, id); err != nil {
 		layout.Fail(w, r, fmt.Errorf("revoke share link %d: %w", id, err))
 		return
 	}
-	l.answer(w, r, recipeID)
+	l.answer(w, r, recipeID, "The link was revoked, but the links could not be shown.")
 }
 
+// ProblemHeader carries, on an error response, what the dialog should say when
+// the default for the form ("Could not send the copy.") would be wrong: the
+// change was made and only drawing the list again failed.
+const ProblemHeader = "X-Share-Problem"
+
 // answer draws the dialog's body again for htmx, and without scripts goes back
-// to the recipe, where the dialog is drawn from the same data.
-func (l *Links) answer(w http.ResponseWriter, r *http.Request, recipeID int64) {
+// to the recipe. The change is already made, so a failure to draw the list is an
+// error of its own: it is logged and answered 500 with done, and never reported
+// as a failure of the change.
+func (l *Links) answer(w http.ResponseWriter, r *http.Request, recipeID int64, done string) {
 	if r.Header.Get("HX-Request") != "true" {
 		http.Redirect(w, r, recipepath.View(recipeID, ""), http.StatusSeeOther)
 		return
 	}
 	d, err := l.Dialog(r, recipeID)
 	if err != nil {
-		layout.Fail(w, r, err)
+		w.Header().Set(ProblemHeader, done)
+		layout.WriteError(w, r, fmt.Errorf("redraw share dialog of recipe %d after the change: %w", recipeID, err))
 		return
 	}
 	layout.Render(w, r, http.StatusOK, LinksBody(d))
