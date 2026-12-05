@@ -332,6 +332,9 @@ type Recipe struct {
 	SpiceLevel         sql.NullInt64
 	MealType           string
 	Cuisine            string
+	SharedByName       sql.NullString
+	SharedByHousehold  sql.NullString
+	SharedAt           sql.NullString
 }
 
 type RecipeAuthorNote struct {

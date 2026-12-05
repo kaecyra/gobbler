@@ -88,7 +88,8 @@ func (q *Queries) DeleteRecipeTags(ctx context.Context, arg DeleteRecipeTagsPara
 }
 
 const getRecipeDocument = `-- name: GetRecipeDocument :one
-SELECT name, description, source_url, author, yield_qty, yield_unit, servings, calories_per_serving, rating, prep_ns, cook_ns, total_ns
+SELECT name, description, source_url, author, yield_qty, yield_unit, servings, calories_per_serving, rating, prep_ns, cook_ns, total_ns,
+  shared_by_name, shared_by_household, shared_at
 FROM recipes WHERE id = ? AND household_id = ?
 `
 
@@ -110,6 +111,9 @@ type GetRecipeDocumentRow struct {
 	PrepNs             int64
 	CookNs             int64
 	TotalNs            int64
+	SharedByName       sql.NullString
+	SharedByHousehold  sql.NullString
+	SharedAt           sql.NullString
 }
 
 func (q *Queries) GetRecipeDocument(ctx context.Context, arg GetRecipeDocumentParams) (GetRecipeDocumentRow, error) {
@@ -128,6 +132,9 @@ func (q *Queries) GetRecipeDocument(ctx context.Context, arg GetRecipeDocumentPa
 		&i.PrepNs,
 		&i.CookNs,
 		&i.TotalNs,
+		&i.SharedByName,
+		&i.SharedByHousehold,
+		&i.SharedAt,
 	)
 	return i, err
 }

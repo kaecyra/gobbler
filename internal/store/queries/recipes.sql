@@ -30,7 +30,8 @@ SELECT version, created_at, created_by, updated_at, updated_by, cloned_from_reci
 FROM recipes WHERE id = ? AND household_id = ?;
 
 -- name: GetRecipeDocument :one
-SELECT name, description, source_url, author, yield_qty, yield_unit, servings, calories_per_serving, rating, prep_ns, cook_ns, total_ns
+SELECT name, description, source_url, author, yield_qty, yield_unit, servings, calories_per_serving, rating, prep_ns, cook_ns, total_ns,
+  shared_by_name, shared_by_household, shared_at
 FROM recipes WHERE id = ? AND household_id = ?;
 
 -- name: ListUnits :many
