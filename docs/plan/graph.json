@@ -5167,7 +5167,7 @@
       "wave": 14,
       "track": null,
       "issue": 654,
-      "status": "todo",
+      "status": "merged",
       "depends_on": [],
       "owns": [
         "internal/web/settings/**",
@@ -6770,6 +6770,12 @@
       "title": "Deployment page: secrets join their panel's form, one Save per integration",
       "merged": "45f42a56",
       "note": "Owner-approved mockup 2026-11-11: each secret is a field in its panel's one form (mail password after User, LLM keys after Timeout, YouTube key alone), blank keeps what is stored, a typed secret counts as set for Validate, state tag beside the label, Clear its own POST. The per-secret save route goes. e2e/ingest/helpers.ts and youtube.spec.ts post to that route to configure the LLM and YouTube keys, so they move with it. internal/mail/settings.go's host refusal told the operator to save the password first, a step that no longer exists, so its message moves too. docs/operations.md is shared; its Mail steps describe saving the password first and are corrected here."
+    },
+    {
+      "id": "s-share-signup-setting",
+      "title": "Operator setting and household creation for share sign-up",
+      "merged": "cb2e23a0",
+      "note": "ADR-00060 'Creating a household from a shared page'. Setting in integration_settings, no migration. Household store/API create with caller as first member, no invitation, only while the setting is on and the caller is in no household. Runs alongside s-share-origin and s-share-link-store."
     }
   ],
   "adr_sequence": {
