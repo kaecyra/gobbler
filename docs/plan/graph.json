@@ -5074,13 +5074,18 @@
       "track": null,
       "issue": 649,
       "status": "todo",
-      "depends_on": [],
+      "depends_on": [
+        "s-share-signup-setting"
+      ],
       "owns": [
         "internal/store/sharelink*.go",
         "internal/store/queries/share_link.sql",
         "internal/store/storedb/**",
         "internal/sharing/**",
-        "internal/api/sharing/**"
+        "internal/api/sharing/**",
+        "internal/household/code.go",
+        "internal/household/code_test.go",
+        "internal/randcode/**"
       ],
       "needs_migration": "schema",
       "adrs": [],
