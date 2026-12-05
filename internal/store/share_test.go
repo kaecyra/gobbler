@@ -9,6 +9,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/pressly/goose/v3"
+
 	"github.com/kaecyra/gobbler/internal/catalog"
 	"github.com/kaecyra/gobbler/internal/db"
 	"github.com/kaecyra/gobbler/internal/db/dbtest"
@@ -461,53 +463,103 @@ func TestSharedRecipeOriginNamesTheSenderAndKeepsTheHouseholdAsSent(t *testing.T
 	}
 }
 
-// Migration 00044 moves the note household shares used to write into the
-// origin columns, and leaves every other note alone.
-func TestShareOriginMigrationMovesOnlyTheShareNote(t *testing.T) {
+// Migration 00044 moves the note AcceptShare used to write into the origin
+// columns. It moves only that note: a hand-typed note in the same words stays,
+// whether its date is its own or its author is someone else, and a recipe with
+// two such notes loses only the one it takes the origin from.
+func TestShareOriginMigrationMovesOnlyTheNoteAcceptShareWrote(t *testing.T) {
 	ctx := context.Background()
 	d := openRaw(t)
 	if err := db.Migrate(ctx, d, dbtest.MigrationsBelow("00044")); err != nil {
 		t.Fatal(err)
 	}
-	for _, q := range []string{
-		`INSERT INTO households (id, name, created_at) VALUES (1, 'Home', 't')`,
-		`INSERT INTO recipes (id, household_id, name, created_at, created_by, updated_at, updated_by) VALUES (7, 1, 'Shared', 't', 'a', 't', 'a')`,
-		`INSERT INTO recipes (id, household_id, name, created_at, created_by, updated_at, updated_by) VALUES (8, 1, 'Mine', 't', 'a', 't', 'a')`,
-		`INSERT INTO notes (id, household_id, recipe_id, body, created_at, created_by) VALUES (1, 1, 7, 'Shared by The Smiths on 2026-03-01.', '2026-03-01T12:00:00Z', 'a')`,
-		`INSERT INTO notes (id, household_id, recipe_id, body, created_at, created_by) VALUES (2, 1, 7, 'Great with rice', 't', 'a')`,
-		`INSERT INTO notes (id, household_id, recipe_id, body, created_at, created_by) VALUES (3, 1, 8, 'Shared by Mum on Sunday, she says add salt.', 't', 'a')`,
+	recipeQ := `INSERT INTO recipes (id, household_id, name, created_at, created_by, updated_at, updated_by) VALUES (?, 1, 'R', 't', 'a', 't', 'a')`
+	noteQ := `INSERT INTO notes (id, household_id, recipe_id, body, created_at, created_by) VALUES (?, 1, ?, ?, ?, ?)`
+	if _, err := d.Exec(`INSERT INTO households (id, name, created_at) VALUES (1, 'Home', 't')`); err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range []int{7, 8, 9, 10, 11} {
+		if _, err := d.Exec(recipeQ, id); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, n := range []struct {
+		id, recipe          int
+		body, at, createdBy string
+	}{
+		{1, 7, "Shared by The Smiths on 2026-03-01.", "2026-03-01T12:00:00Z", "a"}, // what AcceptShare wrote
+		{2, 7, "Great with rice", "t", "a"},
+		{3, 8, "Shared by Mum on Sunday, she says add salt.", "t", "a"},                 // not the form
+		{4, 9, "Shared by Mum on 2019-12-25.", "2026-03-02T09:00:00Z", "a"},             // typed by hand: its date is not its own
+		{5, 10, "Shared by Mum on 2026-03-01.", "2026-03-01T09:00:00Z", "someone@else"}, // typed by hand: not the accepting person
+		{6, 11, "Shared by Early on 2026-03-01.", "2026-03-01T08:00:00Z", "a"},
+		{7, 11, "Shared by Later on 2026-03-01.", "2026-03-01T09:00:00Z", "a"}, // a second match is kept as a note
 	} {
-		if _, err := d.Exec(q); err != nil {
-			t.Fatalf("%s: %v", q, err)
+		if _, err := d.Exec(noteQ, n.id, n.recipe, n.body, n.at, n.createdBy); err != nil {
+			t.Fatal(err)
 		}
 	}
 	if err := db.Migrate(ctx, d, db.Migrations()); err != nil {
 		t.Fatalf("migrate: %v", err)
 	}
-	var name, household, at sql.NullString
-	if err := d.QueryRow(`SELECT shared_by_name, shared_by_household, shared_at FROM recipes WHERE id = 7`).Scan(&name, &household, &at); err != nil {
-		t.Fatal(err)
+	origin := func(id int) string {
+		var name, household, at sql.NullString
+		if err := d.QueryRow(`SELECT shared_by_name, shared_by_household, shared_at FROM recipes WHERE id = ?`, id).Scan(&name, &household, &at); err != nil {
+			t.Fatal(err)
+		}
+		if !name.Valid && !household.Valid && !at.Valid {
+			return "none"
+		}
+		return name.String + "|" + household.String + "|" + at.String
 	}
-	if name.String != "The Smiths" || household.String != "The Smiths" || at.String != "2026-03-01T12:00:00Z" {
-		t.Errorf("moved origin = %q, %q, %q; want The Smiths, The Smiths, 2026-03-01T12:00:00Z", name.String, household.String, at.String)
+	for id, want := range map[int]string{
+		7: "The Smiths|The Smiths|2026-03-01T12:00:00Z", 8: "none", 9: "none", 10: "none",
+		11: "Early|Early|2026-03-01T08:00:00Z",
+	} {
+		if got := origin(id); got != want {
+			t.Errorf("recipe %d origin = %q, want %q", id, got, want)
+		}
 	}
-	if err := d.QueryRow(`SELECT shared_by_name, shared_by_household, shared_at FROM recipes WHERE id = 8`).Scan(&name, &household, &at); err != nil || name.Valid || household.Valid || at.Valid {
-		t.Errorf("recipe with an unrelated note has origin %v %v %v (%v), want none", name, household, at, err)
+	bodies := func() []string {
+		rows, err := d.Query(`SELECT body FROM notes ORDER BY id`)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() { _ = rows.Close() }()
+		var out []string
+		for rows.Next() {
+			var b string
+			if err := rows.Scan(&b); err != nil {
+				t.Fatal(err)
+			}
+			out = append(out, b)
+		}
+		return out
 	}
-	var left []string
-	rows, err := d.Query(`SELECT body FROM notes ORDER BY id`)
+	want := []string{
+		"Great with rice", "Shared by Mum on Sunday, she says add salt.", "Shared by Mum on 2019-12-25.",
+		"Shared by Mum on 2026-03-01.", "Shared by Later on 2026-03-01.",
+	}
+	if got := bodies(); !slices.Equal(got, want) {
+		t.Errorf("notes after migration = %q, want %q", got, want)
+	}
+
+	// Down puts the note back, dated as the share was, and drops the columns.
+	p, err := goose.NewProvider(goose.DialectSQLite3, d, db.Migrations())
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer func() { _ = rows.Close() }()
-	for rows.Next() {
-		var b string
-		if err := rows.Scan(&b); err != nil {
-			t.Fatal(err)
-		}
-		left = append(left, b)
+	if _, err := p.DownTo(ctx, 43); err != nil {
+		t.Fatalf("down: %v", err)
 	}
-	if want := []string{"Great with rice", "Shared by Mum on Sunday, she says add salt."}; !slices.Equal(left, want) {
-		t.Errorf("notes after migration = %q, want %q", left, want)
+	var body, at string
+	if err := d.QueryRow(`SELECT body, created_at FROM notes WHERE recipe_id = 7 AND body LIKE 'Shared by%'`).Scan(&body, &at); err != nil || body != "Shared by The Smiths on 2026-03-01." || at != "2026-03-01T12:00:00Z" {
+		t.Errorf("note after Down = %q at %q (%v), want the share note back", body, at, err)
+	}
+	if n := count(t, d, `SELECT COUNT(*) FROM notes WHERE recipe_id IN (8, 9, 10)`); n != 3 {
+		t.Errorf("%d notes on the recipes that were never shared after Down, want 3", n)
+	}
+	if _, err := d.Exec(`SELECT shared_at FROM recipes`); err == nil {
+		t.Error("shared_at still exists after Down")
 	}
 }
