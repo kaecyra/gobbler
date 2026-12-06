@@ -5214,7 +5214,7 @@
       "wave": 15,
       "track": null,
       "issue": 673,
-      "status": "todo",
+      "status": "merged",
       "depends_on": [],
       "owns": [
         "internal/web/recipeview/view.templ",
@@ -6990,6 +6990,11 @@
       "title": "Start-a-household dialog on the shared page",
       "merged": "6e4b9532",
       "note": "ADR-00060; mockup states 4-5. Dialog only: calls s-share-signup-setting's household creation, then adds the recipe."
+    },
+    {
+      "id": "r-controls-row",
+      "title": "Recipe controls row: servings inside the scale rail, Share as an icon button",
+      "merged": "82ce88c4"
     }
   ],
   "adr_sequence": {
