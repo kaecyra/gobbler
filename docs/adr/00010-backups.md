@@ -1,6 +1,6 @@
 # ADR-00010: Nightly SQLite snapshot to S3-compatible storage
 
-**Status:** Amended by [ADR-00033](00033-media-object-storage.md)
+**Status:** Amended by [ADR-00033](00033-media-object-storage.md), [ADR-00061](00061-maintenance-tasks.md)
 
 **Date:** 2026-10-06
 
@@ -35,6 +35,10 @@ A scheduler inside the app runs once a day at a configured time:
 Each run logs success or failure. The last successful backup time shows on a
 settings page and in the health check's detail output. A manual "back up now"
 action runs the same job.
+
+> Amended by [ADR-00061](00061-maintenance-tasks.md): the scheduler is a task of the in-app maintenance runner,
+> with the same schedule setting. Each run is recorded in `maintenance_runs`,
+> and the last success is read from there.
 
 If no S3 endpoint is configured, snapshots stay local and the settings page
 says so.

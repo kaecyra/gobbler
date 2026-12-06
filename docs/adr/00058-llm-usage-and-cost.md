@@ -1,6 +1,6 @@
 # ADR-00058: Every LLM call is recorded with its cost, priced from a daily OpenRouter sync with operator overrides, and shown on an operator page
 
-**Status:** Amended by [ADR-00059](00059-llm-call-records-deleted-with-household.md)
+**Status:** Amended by [ADR-00059](00059-llm-call-records-deleted-with-household.md), [ADR-00061](00061-maintenance-tasks.md)
 
 **Date:** 2026-11-10
 
@@ -67,6 +67,10 @@ operator sets its price. A price
 the operator has set is never overwritten by the sync. A failed sync is
 logged and leaves every price as it was; the page shows when the last sync
 succeeded and the last failure.
+
+> Amended by [ADR-00061](00061-maintenance-tasks.md): the sync is a task of the
+> in-app maintenance runner, and its last success and last failure are read
+> from `maintenance_runs`, which replaces `llm_price_sync`.
 
 ### The page
 
