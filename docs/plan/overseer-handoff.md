@@ -1,8 +1,32 @@
-# Overseer handoff: 2026-12-06, wave 14 done; nothing dispatchable without owner input
+# Overseer handoff: 2026-12-06, wave 15 in flight
 
 This file holds the volatile state the graph does not. The durable record is `docs/plan/graph.json`. Read `VERSION` on main for the current version; do not trust a number written here.
 
 **Keep this file current.** Update it at every task start and stop, and commit it straight to `main` as bookkeeping. Every session ends on a handoff.
+
+## Wave 15 (2026-12-06): controls row, maintenance runner, operator households, in flight
+
+**Authority:** the owner gave weapons-free authority for this wave on 2026-12-06 (`.memory/feedback-weapons-free-2026-12-06.md`). That covers merging review-clean, CI-green PRs and deploying through the lab session without a per-PR ask. Uncovered design questions still go to the owner.
+
+**Decided this session:** ADR-00061 (#675, merged): recurring work runs in one in-app runner, and densities ship as a FoodData Central extract. ADR-00062 (#678, rebased, CI pending): the operator household list, with rename, suspend and delete. Lab now ships gobbler's container logs to Loki through Alloy (lab #514). The VM runs 0.157.0 (lab #513).
+
+**Merged:** #679 (flaky `e2e/operator/signup.spec.ts` save race, 0.157.1), #686 (wave 15 graph), #675.
+
+**In flight:**
+
+| Node | Issue | State |
+|---|---|---|
+| r-controls-row | #673 | PR #676 approved; worker fixing 2 nits, re-bump to 0.158.0 |
+| m-runner | #680 | worker dispatched, migration 00046 |
+| h-household-store | #683 | worker dispatched, migration 00047 |
+| m-move-jobs | #681 | waits on m-runner |
+| m-densities | #682 | waits on m-move-jobs; FoodData Central download being fetched |
+| h-operator-households | #684 | waits on h-household-store, r-controls-row |
+| h-suspension | #685 | waits on h-household-store |
+
+**Numbers:** ADRs last used 00062. Schema migrations last used 00047.
+
+**Notes:** `pkill -f graph-node/node.ts` kills the calling shell too; use the task id. One `graph-node add` hung past 120s, but the same call with `</dev/null` and `timeout 90` ran in seconds.
 
 ## Wave 14 round 3 (2026-12-06): share-links track finished
 
