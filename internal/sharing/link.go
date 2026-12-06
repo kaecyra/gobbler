@@ -3,10 +3,15 @@ package sharing
 import (
 	"context"
 	"crypto/rand"
+	"database/sql"
 	"errors"
 	"fmt"
 
+	"github.com/kaecyra/gobbler/internal/catalog"
+	"github.com/kaecyra/gobbler/internal/household"
 	"github.com/kaecyra/gobbler/internal/randcode"
+	"github.com/kaecyra/gobbler/internal/recipe"
+	"github.com/kaecyra/gobbler/internal/shopping"
 	"github.com/kaecyra/gobbler/internal/store"
 )
 
@@ -21,6 +26,18 @@ type LinkStore interface {
 	ShareLinks(ctx context.Context, id int64) ([]store.ShareLink, error)
 	RevokeShareLink(ctx context.Context, id int64) error
 	ResolveShareLink(ctx context.Context, token string) (store.SharedRecipe, error)
+	ReadShared(ctx context.Context, token string) (store.SharedRead, error)
+	AddSharedRecipe(ctx context.Context, token string, resolve store.ResolveIngredient) (int64, error)
+}
+
+// LinkCatalog is what Links calls on the ingredient catalog: matching the names
+// of the sender's own ingredients in the household that adds a recipe (the
+// context's household), and reading the ingredients and equipment a shared
+// recipe uses, in the household that shared it. *catalog.Store satisfies it.
+type LinkCatalog interface {
+	Catalog
+	GetIngredient(ctx context.Context, id int64) (catalog.Ingredient, error)
+	GetEquipment(ctx context.Context, id int64) (catalog.Equipment, error)
 }
 
 // TokenSource draws a new share token: 22 characters of base62 from a
@@ -37,12 +54,21 @@ func NewToken() (string, error) {
 // listing and revoking act for the household on the request context;
 // resolving acts for no household, because the token is the whole credential.
 type Links struct {
-	store LinkStore
-	token TokenSource
+	store   LinkStore
+	token   TokenSource
+	catalog LinkCatalog
 }
 
-// NewLinks returns Links over s, drawing tokens from t.
-func NewLinks(s LinkStore, t TokenSource) *Links { return &Links{store: s, token: t} }
+// NewLinks returns Links over s, drawing tokens from t. The catalog is needed
+// only to add or read a shared recipe; a nil one makes those fail
+// (ErrNoCatalog) and leaves making, listing, revoking and resolving as they are.
+func NewLinks(s LinkStore, t TokenSource, c LinkCatalog) *Links {
+	return &Links{store: s, token: t, catalog: c}
+}
+
+// ErrNoCatalog is adding or reading a shared recipe on Links built without a
+// catalog.
+var ErrNoCatalog = errors.New("share links have no catalog to read a shared recipe with")
 
 // Make makes a link to recipe id of the request's household, expiring 30 days
 // from now. It draws a new token if one collides.
@@ -75,4 +101,86 @@ func (l *Links) Revoke(ctx context.Context, id int64) error {
 // expired token are store.ErrNotFound alike.
 func (l *Links) Resolve(ctx context.Context, token string) (store.SharedRecipe, error) {
 	return l.store.ResolveShareLink(ctx, token)
+}
+
+// Shared is what the public page of a live link shows (ADR-00060): the link,
+// the recipe as it is now without the household's rating or origin, the name of
+// the household that shared it, and a catalog that answers for the ingredients
+// and equipment of that recipe and for nothing else.
+type Shared struct {
+	Link      store.SharedRecipe
+	Recipe    recipe.Recipe
+	Household string
+	Catalog   *SharedCatalog
+}
+
+// SharedCatalog reads the ingredients and equipment of one shared recipe, in the
+// household that shared it, so the page can name them. It answers for the ids
+// that recipe's lines and equipment use; any other id is store.ErrNotFound, so
+// holding it opens no other part of the household's catalog.
+type SharedCatalog struct {
+	cat         LinkCatalog
+	household   household.Household
+	ingredients map[int64]bool
+	equipment   map[int64]bool
+}
+
+// GetIngredient reads an ingredient the shared recipe uses.
+func (c *SharedCatalog) GetIngredient(ctx context.Context, id int64) (catalog.Ingredient, error) {
+	if !c.ingredients[id] {
+		return catalog.Ingredient{}, fmt.Errorf("%w: ingredient %d is not in the shared recipe", store.ErrNotFound, id)
+	}
+	return c.cat.GetIngredient(household.WithContext(ctx, c.household), id)
+}
+
+// GetEquipment reads a piece of equipment the shared recipe uses.
+func (c *SharedCatalog) GetEquipment(ctx context.Context, id int64) (catalog.Equipment, error) {
+	if !c.equipment[id] {
+		return catalog.Equipment{}, fmt.Errorf("%w: equipment %d is not in the shared recipe", store.ErrNotFound, id)
+	}
+	return c.cat.GetEquipment(ctx, id)
+}
+
+// Read reads the recipe a live token names. An unknown, revoked or expired
+// token is store.ErrNotFound alike. It needs no identity and no household.
+func (l *Links) Read(ctx context.Context, token string) (Shared, error) {
+	if l.catalog == nil {
+		return Shared{}, ErrNoCatalog
+	}
+	got, err := l.store.ReadShared(ctx, token)
+	if err != nil {
+		return Shared{}, err
+	}
+	c := &SharedCatalog{
+		cat: l.catalog, household: household.Household{ID: got.Link.HouseholdID, Name: got.Household},
+		ingredients: map[int64]bool{}, equipment: map[int64]bool{},
+	}
+	for _, comp := range got.Recipe.Components {
+		for _, line := range comp.Lines {
+			c.ingredients[int64(line.Ingredient)] = true
+		}
+	}
+	for _, e := range got.Recipe.Equipment {
+		c.equipment[int64(e.Equipment)] = true
+	}
+	return Shared{Link: got.Link, Recipe: got.Recipe, Household: got.Household, Catalog: c}, nil
+}
+
+// Add copies the recipe a live token names into the request's household, as it
+// is now, and returns the new recipe's id (store.AddSharedRecipe). Each of the
+// sender's own ingredients is matched against this household's catalog, its own
+// overlay first and the central layer second; one that matches neither is
+// added to its overlay as unreviewed, inside the same transaction, so a failed
+// add leaves the catalog as it was.
+func (l *Links) Add(ctx context.Context, token string) (int64, error) {
+	if l.catalog == nil {
+		return 0, ErrNoCatalog
+	}
+	return l.store.AddSharedRecipe(ctx, token, func(ctx context.Context, tx *sql.Tx, name string) (int64, error) {
+		ing, err := l.catalog.ResolveInTx(ctx, tx, name, shopping.Uncategorised)
+		if err != nil {
+			return 0, err
+		}
+		return ing.ID, nil
+	})
 }

@@ -563,3 +563,166 @@ func TestShareOriginMigrationMovesOnlyTheNoteAcceptShareWrote(t *testing.T) {
 		t.Error("shared_at still exists after Down")
 	}
 }
+
+// A share link's page reads the live recipe by its token alone, and shows none
+// of the household's private data (ADR-00060).
+func TestReadSharedIsTheLiveRecipeWithoutTheHouseholdsPrivateData(t *testing.T) {
+	f := newShareFixture(t)
+	if _, err := f.s.MakeShareLink(f.a, f.recipe, tokA); err != nil {
+		t.Fatal(err)
+	}
+	// An edit after the link was made reaches the link.
+	r, err := f.s.Get(f.a, f.recipe)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.Name = "Stew, corrected"
+	if err := f.s.Update(f.a, f.recipe, r); err != nil {
+		t.Fatal(err)
+	}
+
+	got, err := f.s.ReadShared(context.Background(), tokA)
+	if err != nil {
+		t.Fatalf("ReadShared: %v", err)
+	}
+	if got.Recipe.Name != "Stew, corrected" || got.Household != "Household 1" || got.Link.RecipeID != f.recipe {
+		t.Errorf("read = %q from %q recipe %d, want the corrected stew from Household 1", got.Recipe.Name, got.Household, got.Link.RecipeID)
+	}
+	if got.Recipe.Rating != nil {
+		t.Errorf("the page's recipe carries the household's rating %d", *got.Recipe.Rating)
+	}
+	if len(got.Recipe.Components[0].Lines) != 3 {
+		t.Errorf("lines = %d, want all 3", len(got.Recipe.Components[0].Lines))
+	}
+}
+
+func TestReadSharedAnswersNotFoundForATokenThatIsNotLive(t *testing.T) {
+	f := newShareFixture(t)
+	l, err := f.s.MakeShareLink(f.a, f.recipe, tokA)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := f.s.RevokeShareLink(f.a, l.ID); err != nil {
+		t.Fatal(err)
+	}
+	for name, tok := range map[string]string{"revoked": tokA, "unknown": tokB} {
+		if _, err := f.s.ReadShared(context.Background(), tok); !errors.Is(err, ErrNotFound) {
+			t.Errorf("%s token: %v, want ErrNotFound", name, err)
+		}
+	}
+}
+
+func TestAddSharedRecipeCopiesTheLiveRecipeAsAcceptingAShareDoes(t *testing.T) {
+	f := newShareFixture(t)
+	if _, err := f.s.MakeShareLink(f.a, f.recipe, tokA); err != nil {
+		t.Fatal(err)
+	}
+	var email string
+	if err := f.d.QueryRow(`SELECT created_by FROM share_links WHERE token = ?`, tokA).Scan(&email); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.d.Exec(`INSERT INTO profiles (email, address, display_name, created_at, updated_at) VALUES (?, 'aaaaaaaaaaaaaaaaaaaaaa', 'Sam Sender', 't', 't')`, email); err != nil {
+		t.Fatal(err)
+	}
+	fruit := f.bFruit(t)
+
+	copyID, err := f.s.AddSharedRecipe(f.b, tokA, fixed(map[string]int64{ownName: fruit}))
+	if err != nil {
+		t.Fatalf("AddSharedRecipe: %v", err)
+	}
+	got, err := f.s.Get(f.b, copyID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	lines := got.Components[0].Lines
+	if got.Name != "Shared Stew" || got.Rating != nil || int64(lines[0].Ingredient) != f.central || int64(lines[1].Ingredient) != fruit {
+		t.Errorf("copy = %q rating %v lines %+v; want the document, no rating, the sender's overlay line matched to %d", got.Name, got.Rating, lines, fruit)
+	}
+	if from := got.SharedFrom; from == nil || from.Name != "Sam Sender" || from.Household != "Household 1" {
+		t.Errorf("origin = %+v, want Sam Sender from Household 1", from)
+	}
+	for kind, want := range map[SnapshotKind]string{SnapshotHTML: "<html>original \x00\xff bytes</html>", SnapshotText: "pasted text"} {
+		if snap, err := f.s.GetSnapshot(f.b, copyID, kind); err != nil || string(snap.Content) != want {
+			t.Errorf("%s snapshot = %q (%v), want %q", kind, snap.Content, err, want)
+		}
+	}
+	if n, err := f.s.ListNotes(f.b, copyID); err != nil || len(n) != 0 {
+		t.Errorf("copy's notes = %v (%v), want none", n, err)
+	}
+	if m, err := f.s.ListMadeIt(f.b, copyID); err != nil || len(m) != 0 {
+		t.Errorf("copy's made-it log = %v (%v), want empty", m, err)
+	}
+	if rev, err := f.s.ListRevisions(f.b, copyID); err != nil || len(rev) != 0 {
+		t.Errorf("copy's revisions = %v (%v), want none", rev, err)
+	}
+	// Adding again makes another copy, and no share row is written: the link is
+	// not a household share.
+	again, err := f.s.AddSharedRecipe(f.b, tokA, fixed(map[string]int64{ownName: fruit}))
+	if err != nil || again == copyID {
+		t.Errorf("second add = %d (%v), want another copy", again, err)
+	}
+	var shares int
+	if err := f.d.QueryRow(`SELECT COUNT(*) FROM recipe_shares`).Scan(&shares); err != nil || shares != 0 {
+		t.Errorf("recipe_shares rows = %d (%v), want none", shares, err)
+	}
+}
+
+func TestAddSharedRecipeNamesTheHouseholdWhenTheMakerSetNoName(t *testing.T) {
+	f := newShareFixture(t)
+	if _, err := f.s.MakeShareLink(f.a, f.recipe, tokA); err != nil {
+		t.Fatal(err)
+	}
+	id, err := f.s.AddSharedRecipe(f.b, tokA, fixed(map[string]int64{ownName: f.bFruit(t)}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := f.s.Get(f.b, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if from := got.SharedFrom; from == nil || from.Name != "Household 1" || from.Household != "Household 1" {
+		t.Errorf("origin = %+v, want the household's name in place of a display name, never the email", from)
+	}
+}
+
+func TestAddSharedRecipeRefusesWhatItCannotAdd(t *testing.T) {
+	f := newShareFixture(t)
+	l, err := f.s.MakeShareLink(f.a, f.recipe, tokA)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resolve := fixed(map[string]int64{ownName: f.bFruit(t)})
+	if _, err := f.s.AddSharedRecipe(f.a, tokA, resolve); !errors.Is(err, ErrInvalid) {
+		t.Errorf("own household's link: %v, want ErrInvalid", err)
+	}
+	if all, err := f.s.Search(f.a, SearchQuery{}); err != nil || len(all) != 1 {
+		t.Errorf("own household's recipes = %d (%v), want the one it had", len(all), err)
+	}
+	if _, err := f.s.AddSharedRecipe(context.Background(), tokA, resolve); !errors.Is(err, ErrNoIdentity) {
+		t.Errorf("no identity: %v, want ErrNoIdentity", err)
+	}
+	if err := f.s.RevokeShareLink(f.a, l.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.s.AddSharedRecipe(f.b, tokA, resolve); !errors.Is(err, ErrNotFound) {
+		t.Errorf("revoked link: %v, want ErrNotFound", err)
+	}
+	if all, err := f.s.Search(f.b, SearchQuery{}); err != nil || len(all) != 0 {
+		t.Errorf("recipient's recipes = %d (%v), want none", len(all), err)
+	}
+}
+
+func TestFailedAddSharedRecipeLeavesNoRecipeAndNoCatalogEntry(t *testing.T) {
+	f := newShareFixture(t)
+	if _, err := f.s.MakeShareLink(f.a, f.recipe, tokA); err != nil {
+		t.Fatal(err)
+	}
+	boom := errors.New("catalog down")
+	_, err := f.s.AddSharedRecipe(f.b, tokA, func(context.Context, *sql.Tx, string) (int64, error) { return 0, boom })
+	if !errors.Is(err, boom) {
+		t.Fatalf("err = %v, want the resolve error", err)
+	}
+	if all, err := f.s.Search(f.b, SearchQuery{}); err != nil || len(all) != 0 {
+		t.Errorf("recipient's recipes = %d (%v), want none", len(all), err)
+	}
+}
