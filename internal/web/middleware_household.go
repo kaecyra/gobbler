@@ -63,7 +63,7 @@ func (t *seenThrottle) record(ctx context.Context, members memberLookup, email s
 	t.at[email] = now
 	t.mu.Unlock()
 	if err := members.RecordSeen(ctx, email, now, seenEvery); err != nil {
-		slog.Default().ErrorContext(ctx, "record member last seen; the request goes on", "error", err.Error())
+		slog.ErrorContext(ctx, "record member last seen; the request goes on", "error", err.Error())
 		t.mu.Lock()
 		if t.at[email].Equal(now) {
 			delete(t.at, email)
