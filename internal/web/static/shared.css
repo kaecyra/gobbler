@@ -1,0 +1,54 @@
+/* The public page of a share link (internal/web/shared), after
+   docs/ui/share-mockup.html, states "Not signed in", "Dialog closed" and "Other
+   household". Colours, radii and fonts are the tokens. */
+
+/* Who shared it: a quiet box where the household's breadcrumb would be. */
+.sharedby {
+  display: flex; align-items: center; gap: 12px; margin-bottom: 14px; padding: 10px 14px;
+  background: var(--sunk); border-radius: var(--r); font-size: 15.5px; color: var(--ink-2);
+}
+.sharedby b { color: var(--ink); font-weight: 650; }
+.sharedby-av { display: block; flex: none; width: 32px; height: 32px; border-radius: var(--r); overflow: hidden; }
+
+/* The household's own sections are not the visitor's to wander from here: the
+   mockup keeps the nav's place and hides it. */
+body:has(.sharedby) .tabs { visibility: hidden; }
+
+.recipe-actions form { margin: 0; }
+.recipe-actions .btn svg { width: 18px; height: 18px; }
+
+/* While the dialog is open the recipe and the header sit blurred behind it. */
+body:has(.sg-dialog[open]) :is(header.top, main > :not(.sg-dialog)) {
+  filter: blur(7px); pointer-events: none; user-select: none;
+}
+
+.sg-dialog {
+  width: min(440px, calc(100vw - 32px)); max-width: none; max-height: calc(100vh - 32px); overflow: auto;
+  padding: 22px 26px 24px; background: var(--card); color: var(--ink);
+  border: 0; border-radius: var(--r); text-align: center;
+  /* ::backdrop does not reliably inherit the page's custom properties, so the
+     dim is a shadow of the dialog itself, which does (share-links.css). */
+  box-shadow: var(--shadow), 0 0 0 100vmax color-mix(in srgb, var(--paper) 45%, transparent);
+}
+.sg-dialog::backdrop { background: transparent; }
+.sg-dialog:focus { outline: none; }
+.sg-x {
+  position: absolute; top: 8px; right: 8px; width: var(--tap); height: var(--tap);
+  display: grid; place-items: center; border: 0; background: none; border-radius: var(--r);
+  color: var(--ink-3); cursor: pointer;
+}
+.sg-x:hover { background: var(--sunk); color: var(--ink); }
+.sg-x svg { width: 20px; height: 20px; }
+.sg-fig { display: block; width: 96px; height: auto; margin: 0 auto 2px; filter: var(--mascot-fx, none); }
+.sg-base { height: 1px; width: 140px; margin: 0 auto 14px; background: var(--line); }
+.sg-dialog h2 { font-family: var(--f-display); font-size: 23px; line-height: 1.25; margin: 0 0 8px; color: var(--ink); }
+.sg-dialog p { margin: 0 0 6px; color: var(--ink-2); font-size: 16.5px; }
+.sg-exp {
+  display: inline-flex; align-items: center; gap: 6px; margin: 6px 0 18px; padding: 4px 10px;
+  font-size: 14.5px; color: var(--grain-ink); background: var(--grain-soft); border-radius: var(--r);
+}
+.sg-exp svg { flex: none; width: 15px; height: 15px; }
+.sg-acts { display: flex; flex-direction: column; gap: 8px; }
+.sg-acts form { margin: 0; }
+.sg-acts .btn { width: 100%; }
+.sg-google svg { flex: none; }

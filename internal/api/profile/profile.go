@@ -81,6 +81,7 @@ const (
 	SameHousehold = domain.SameHousehold
 	Friend        = domain.Friend
 	Other         = domain.Other
+	Anonymous     = domain.Anonymous
 )
 
 // MaxNameRunes is the longest display name (profile.MaxNameRunes).
@@ -520,4 +521,51 @@ func (s *Service) OpenAvatar(ctx context.Context, c Caller, address string) ([]b
 		return nil, fmt.Errorf("profile has no visible avatar: %w", ErrNotFound)
 	}
 	return s.avatars.Open(ctx, key)
+}
+
+// SharedBy is how the person who made a share link shows to whoever opens it,
+// signed in or not (ADR-00060, ADR-00032 Visibility): the anonymous relation
+// sees a display name and an avatar and never the email. A person with no
+// display name, or none stored, shows under householdName, the name of the
+// household that shared the recipe, and never under the email's local part. It
+// takes no Caller: the share token the page was opened with is the credential,
+// and the caller has resolved it. Shown.Seed draws the default avatar and is
+// not text for a page.
+func (s *Service) SharedBy(ctx context.Context, email, householdName string) (Shown, error) {
+	p, err := s.sharedByProfile(ctx, email)
+	if err != nil {
+		return Shown{}, err
+	}
+	shown := p.As(domain.Anonymous)
+	if shown.Name == "" {
+		shown.Name = householdName
+	}
+	return shown, nil
+}
+
+// OpenSharedByAvatar reads the uploaded avatar of the person who made a share
+// link, as the anonymous relation sees it. A person with none is ErrNotFound.
+func (s *Service) OpenSharedByAvatar(ctx context.Context, email string) ([]byte, error) {
+	p, err := s.sharedByProfile(ctx, email)
+	if err != nil {
+		return nil, err
+	}
+	key := p.As(domain.Anonymous).Avatar
+	if key == "" {
+		return nil, fmt.Errorf("the person who shared has no visible avatar: %w", ErrNotFound)
+	}
+	return s.avatars.Open(ctx, key)
+}
+
+// sharedByProfile is the profile of a link's maker, or a bare one for a person
+// who never opened theirs. A failed read is a failure.
+func (s *Service) sharedByProfile(ctx context.Context, email string) (Profile, error) {
+	p, err := s.profiles.ByEmail(ctx, strings.ToLower(strings.TrimSpace(email)))
+	switch {
+	case errors.Is(err, ErrNotFound):
+		return Profile{Email: email}, nil
+	case err != nil:
+		return Profile{}, fmt.Errorf("read the profile of the person who shared: %w", err)
+	}
+	return p, nil
 }

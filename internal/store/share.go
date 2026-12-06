@@ -287,61 +287,96 @@ func (s *Store) AcceptShare(ctx context.Context, id int64, resolve ResolveIngred
 		if err := json.Unmarshal([]byte(row.RecipeDocument), &doc); err != nil {
 			return fmt.Errorf("%w: share %d document: %w", ErrCorrupt, id, err)
 		}
-		resolved := map[string]int64{}
-		for ci := range doc.Recipe.Components {
-			for li := range doc.Recipe.Components[ci].Lines {
-				name, ok := doc.Names[lineKey(ci, li)]
-				if !ok {
-					continue
-				}
-				ing, ok := resolved[name]
-				if !ok {
-					if ing, err = resolve(ctx, tx, name); err != nil {
-						return fmt.Errorf("accept share %d: resolve ingredient %q: %w", id, name, err)
-					}
-					resolved[name] = ing
-				}
-				if ing == 0 {
-					return fmt.Errorf("accept share %d: no ingredient for %q: %w", id, name, ErrUnknownReference)
-				}
-				doc.Recipe.Components[ci].Lines[li].Ingredient = ing
-			}
-		}
-		units, err := loadUnits(ctx, q)
-		if err != nil {
-			return err
-		}
-		r, err := doc.Recipe.toRecipe(units)
-		if err != nil {
-			return fmt.Errorf("share %d: %w", id, err)
-		}
-		if err := r.Validate(); err != nil {
-			return fmt.Errorf("validate shared recipe %d: %w", id, err)
-		}
-		if recipeID, err = s.insertRecipe(ctx, q, hid, r, nil, who); err != nil {
-			return err
-		}
-		if err := s.insertSharedSnapshots(ctx, q, hid, recipeID, row.SourceSnapshot, who); err != nil {
-			return err
-		}
 		// The sender's display name is the one they chose; with none, their
 		// household's name stands in, never the email (ADR-00060).
 		name := row.SenderDisplay
 		if name == "" {
 			name = row.SenderName
 		}
-		if err := q.SetRecipeOrigin(ctx, storedb.SetRecipeOriginParams{
-			SharedByName:      sql.NullString{String: name, Valid: true},
-			SharedByHousehold: sql.NullString{String: row.SenderName, Valid: true},
-			SharedAt:          sql.NullString{String: now, Valid: true},
-			ID:                recipeID, HouseholdID: hid,
-		}); err != nil {
-			return wrapWrite("record where the shared recipe came from", err)
+		recipeID, err = s.copyShared(ctx, q, tx, hid, who, copyOf{
+			doc: doc, snapshots: row.SourceSnapshot, by: name, household: row.SenderName, at: now,
+			what: fmt.Sprintf("share %d", id), resolve: resolve,
+		})
+		if err != nil {
+			return err
 		}
 		return nil
 	})
 	if err != nil {
 		return 0, err
+	}
+	return recipeID, nil
+}
+
+// copyOf is a recipe on its way into a household by a share, from either door:
+// a household share's stored document, or a share link's live one. It names the
+// sender as they were at that moment (ADR-00060).
+type copyOf struct {
+	doc       shareDoc
+	snapshots sql.NullString
+	// by is the sender's display name, their household's name when they set
+	// none, and household is that household's name. at is the stored time.
+	by, household, at string
+	// what names the source in an error, such as "share 7".
+	what    string
+	resolve ResolveIngredient
+}
+
+// copyShared makes c a new recipe of household hid, made by who, and returns its
+// id: each line that named an ingredient of the sender's own overlay is resolved
+// through c.resolve to one of this household's catalog, the document and the
+// source snapshots are stored as version 1, and the origin columns record who it
+// came from. It runs on the caller's transaction, so a failure leaves nothing
+// behind. AcceptShare and AddSharedRecipe both end here, so the two doors copy
+// alike.
+func (s *Store) copyShared(ctx context.Context, q *storedb.Queries, tx *sql.Tx, hid int64, who string, c copyOf) (int64, error) {
+	doc := c.doc
+	resolved := map[string]int64{}
+	for ci := range doc.Recipe.Components {
+		for li := range doc.Recipe.Components[ci].Lines {
+			name, ok := doc.Names[lineKey(ci, li)]
+			if !ok {
+				continue
+			}
+			ing, ok := resolved[name]
+			if !ok {
+				var err error
+				if ing, err = c.resolve(ctx, tx, name); err != nil {
+					return 0, fmt.Errorf("accept %s: resolve ingredient %q: %w", c.what, name, err)
+				}
+				resolved[name] = ing
+			}
+			if ing == 0 {
+				return 0, fmt.Errorf("accept %s: no ingredient for %q: %w", c.what, name, ErrUnknownReference)
+			}
+			doc.Recipe.Components[ci].Lines[li].Ingredient = ing
+		}
+	}
+	units, err := loadUnits(ctx, q)
+	if err != nil {
+		return 0, err
+	}
+	r, err := doc.Recipe.toRecipe(units)
+	if err != nil {
+		return 0, fmt.Errorf("%s: %w", c.what, err)
+	}
+	if err := r.Validate(); err != nil {
+		return 0, fmt.Errorf("validate shared recipe of %s: %w", c.what, err)
+	}
+	recipeID, err := s.insertRecipe(ctx, q, hid, r, nil, who)
+	if err != nil {
+		return 0, err
+	}
+	if err := s.insertSharedSnapshots(ctx, q, hid, recipeID, c.snapshots, who); err != nil {
+		return 0, err
+	}
+	if err := q.SetRecipeOrigin(ctx, storedb.SetRecipeOriginParams{
+		SharedByName:      sql.NullString{String: c.by, Valid: true},
+		SharedByHousehold: sql.NullString{String: c.household, Valid: true},
+		SharedAt:          sql.NullString{String: c.at, Valid: true},
+		ID:                recipeID, HouseholdID: hid,
+	}); err != nil {
+		return 0, wrapWrite("record where the shared recipe came from", err)
 	}
 	return recipeID, nil
 }

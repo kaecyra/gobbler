@@ -172,24 +172,9 @@ func handle(d Deps) http.HandlerFunc {
 			layout.WriteError(w, r, fmt.Errorf("load info of recipe %d: %w", id, err))
 			return
 		}
-		q := r.URL.Query()
-		opts, err := display.ParseOptions(q.Get(display.ParamScale), q.Get(display.ParamServings), q.Get(display.ParamUnits), rec)
-		notice := ""
-		if err != nil {
-			if !fromHTMX(r) || !errors.Is(err, display.ErrInvalid) {
-				layout.WriteError(w, r, err)
-				return
-			}
-			// htmx 2 does not swap a 4xx response, so a 400 would leave the
-			// user with no feedback. Answer 200 with the recipe as stored and
-			// a message, and keep the bad URL out of the address bar.
-			slog.WarnContext(r.Context(), "request rejected",
-				"error", err.Error(), "status", http.StatusOK, "method", r.Method, "path", r.URL.Path)
-			opts, notice = display.Default(), invalidNotice
-			if errors.Is(err, display.ErrNoServingsBase) {
-				notice = noServingsBaseNotice
-			}
-			w.Header().Set("HX-Push-Url", "false")
+		opts, notice, ok := viewOptions(w, r, rec)
+		if !ok {
+			return
 		}
 		v, err := buildView(r.Context(), d.Catalog, id, rec, opts)
 		if err != nil {
@@ -240,6 +225,31 @@ func handle(d Deps) http.HandlerFunc {
 		v.Share = d.ShareLinks
 		layout.Render(w, r, http.StatusOK, recipePage(v))
 	}
+}
+
+// viewOptions reads the scale, servings and units the request asks for. A value
+// the recipe cannot use is an error page, except for an htmx request, which gets
+// the recipe as stored and a notice: htmx 2 does not swap a 4xx response, so a
+// 400 would leave the user with no feedback, and the bad URL stays out of the
+// address bar. When it answers, ok is false and the handler stops.
+func viewOptions(w http.ResponseWriter, r *http.Request, rec recipe.Recipe) (opts display.Options, notice string, ok bool) {
+	q := r.URL.Query()
+	opts, err := display.ParseOptions(q.Get(display.ParamScale), q.Get(display.ParamServings), q.Get(display.ParamUnits), rec)
+	if err == nil {
+		return opts, "", true
+	}
+	if !fromHTMX(r) || !errors.Is(err, display.ErrInvalid) {
+		layout.WriteError(w, r, err)
+		return display.Options{}, "", false
+	}
+	slog.WarnContext(r.Context(), "request rejected",
+		"error", err.Error(), "status", http.StatusOK, "method", r.Method, "path", r.URL.Path)
+	notice = invalidNotice
+	if errors.Is(err, display.ErrNoServingsBase) {
+		notice = noServingsBaseNotice
+	}
+	w.Header().Set("HX-Push-Url", "false")
+	return display.Default(), notice, true
 }
 
 // invalidNotice is the message for a scale, servings or units value the page

@@ -210,7 +210,6 @@ func TestNavMarksOnlyTheCurrentSection(t *testing.T) {
 		{"/catalog", "/catalog"},
 		{"/shopping/3", "/shopping"},
 		{"/shares", "/shares"},
-		{"/shares/new/7", "/shares"},
 		{"/household", "/household"},
 		{"/operator", "/operator"},
 		{"/operator/settings", "/operator"},
@@ -355,6 +354,26 @@ func TestSectionsMenuHoldsOnlySections(t *testing.T) {
 	}
 }
 
+// ADR-00060: /shared/{token} joins the public list as a second prefix, and a
+// path that only starts with the same letters, or with the prefix's dot
+// segments, does not become public.
+func TestIsPublicSharedPrefix(t *testing.T) {
+	cases := map[string]bool{
+		"/shared/aaaaaaaaaaaaaaaaaaaaaa":         true,
+		"/shared/aaaaaaaaaaaaaaaaaaaaaa/picture": true,
+		"/sharedx":                               false,
+		"/sharedx/aaaaaaaaaaaaaaaaaaaaaa":        false,
+		"/shared":                                false,
+		"/shares":                                false,
+		"/recipes/1":                             false,
+	}
+	for p, want := range cases {
+		if got := IsPublic(p); got != want {
+			t.Errorf("IsPublic(%q) = %v, want %v", p, got, want)
+		}
+	}
+}
+
 func TestAdmits(t *testing.T) {
 	cases := []struct {
 		path             string
@@ -376,6 +395,12 @@ func TestAdmits(t *testing.T) {
 		{InvitationsPath + "/7", false, false, true},
 		{InvitationsPath, false, false, false},
 		{"/static/app.css", false, false, true},
+		// ADR-00060: a shared recipe's page is public, and so is what it draws;
+		// a path that only starts with the same letters is not.
+		{SharedPrefix + "aaaaaaaaaaaaaaaaaaaaaa", false, false, true},
+		{SharedPrefix + "aaaaaaaaaaaaaaaaaaaaaa/picture", false, false, true},
+		{"/sharedx", false, false, false},
+		{"/shared", false, false, false},
 		{"/", false, false, false},
 		{"/", true, false, true},
 		{SignInPath, false, false, true},
@@ -430,5 +455,40 @@ func TestFooterShowsTheVersion(t *testing.T) {
 		if !strings.Contains(b.String(), `data-testid="app-version">`+want+`<`) {
 			t.Errorf("version %q: footer does not show %q", version, want)
 		}
+	}
+}
+
+// ADR-00060: a shared recipe's meta row leaves out the rating and the "New" chip,
+// which are the household's own; the recipe page keeps both.
+func TestRecipeMetaRowWithoutRatingLeavesOutSpoonsAndNew(t *testing.T) {
+	rated, unrated := RecipeMeta{Spoons: 4}, RecipeMeta{}
+	if got := renderPart(t, RecipeMetaRow(unrated)); !strings.Contains(got, `data-testid="rating-new"`) {
+		t.Errorf("the recipe page's row lost its New chip:\n%s", got)
+	}
+	if got := renderPart(t, RecipeMetaRow(rated)); !strings.Contains(got, `data-testid="rating"`) {
+		t.Errorf("the recipe page's row lost its spoons:\n%s", got)
+	}
+	for _, m := range []RecipeMeta{rated, unrated} {
+		got := renderPart(t, RecipeMetaRowWith(m, false))
+		for _, not := range []string{`data-testid="rating"`, `data-testid="rating-new"`, "New"} {
+			if strings.Contains(got, not) {
+				t.Errorf("a row without the rating holds %q:\n%s", not, got)
+			}
+		}
+	}
+}
+
+// The bare plus, drawn as the share mockup's Add button has it, is in the set and
+// is not the boxed one.
+func TestBarePlusIconIsDrawnWithoutABox(t *testing.T) {
+	var bare, boxed strings.Builder
+	if err := Icon(IconPlusBare).Render(context.Background(), &bare); err != nil {
+		t.Fatal(err)
+	}
+	if err := Icon(IconPlus).Render(context.Background(), &boxed); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(bare.String(), "M12 5v14M5 12h14") || strings.Contains(bare.String(), "<rect") || !strings.Contains(boxed.String(), "<rect") {
+		t.Errorf("bare = %s\nboxed = %s", bare.String(), boxed.String())
 	}
 }

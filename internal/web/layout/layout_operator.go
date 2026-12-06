@@ -55,19 +55,27 @@ const ProfilePath = "/profile"
 // listed.
 var publicPages = []string{"/healthz", CanadaPath, SignInPath, CallbackPath}
 
+// SharedPrefix is where a shared recipe's page and what it draws live:
+// /shared/{token} (ADR-00060, amending ADR-00029). The token is the page's only
+// credential, so the prefix is public; the handler reads the one recipe the
+// token names and nothing else, and answers a token that is not live with a 404.
+// Package web/shared serves it.
+const SharedPrefix = "/shared/"
+
 // staticPrefix is where the embedded assets are served. Every page, the public
 // ones and the not-a-member page included, is drawn with them, so they are
-// public too, and the only public prefix.
+// public too.
 const staticPrefix = "/static/"
 
 // IsPublic reports whether p is a public path (ADR-00029): one of publicPages
-// exactly, or under staticPrefix. It matches p as written. The identity
+// exactly, or under staticPrefix or SharedPrefix. "/shared/..." is public and
+// "/sharedx" is not: the prefix ends in the slash. It matches p as written. The identity
 // middleware calls it on the raw path, before any dot-segment check, so on its
 // own it is not a lock: "/static/../recipes" is public here. The membership
 // middleware is the lock. It refuses dot segments first, and admits a request
 // with no identity only when both the decoded and the escaped path are public.
 func IsPublic(p string) bool {
-	return slices.Contains(publicPages, p) || strings.HasPrefix(p, staticPrefix)
+	return slices.Contains(publicPages, p) || strings.HasPrefix(p, staticPrefix) || strings.HasPrefix(p, SharedPrefix)
 }
 
 // Admits reports whether a request for p may be served, given whether its
