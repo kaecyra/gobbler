@@ -221,7 +221,7 @@ func (f *fixture) handlerWith(t *testing.T, viewer string, links shared.Links) h
 			})
 		})
 	}
-	r.Mount(shared.Pattern, shared.Routes(shared.Deps{Links: links, Profiles: f.prof, Media: f.media, Households: households, Settings: f.setting}))
+	r.Mount(shared.Pattern, shared.Routes(shared.Deps{Links: links, Profiles: f.prof, Media: f.media, Households: households}))
 	return r
 }
 

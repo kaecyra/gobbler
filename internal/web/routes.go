@@ -434,14 +434,7 @@ func mountShared(r chi.Router, d Deps) {
 		Catalog: apicatalog.NewStore(d.DB), Pictures: d.Pictures,
 	})
 	if err != nil {
-		log := d.Logger
-		if log == nil {
-			log = slog.Default()
-		}
-		log.Error("shared recipes unavailable", "error", err.Error())
-		r.Mount(shared.Pattern, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-			http.Error(w, "shared recipes are not available: "+err.Error(), http.StatusInternalServerError)
-		}))
+		unavailableShared(r, d, err)
 		return
 	}
 	// Starting a household from the page goes through the household service,
@@ -451,15 +444,23 @@ func mountShared(r chi.Router, d Deps) {
 	if d.Integrations.Store != nil {
 		households, err := apihouseholds.New(apihouseholds.Deps{Households: apihouseholds.NewStore(d.DB), Settings: d.Integrations.Store, Logger: d.Logger})
 		if err != nil {
-			// Unreachable while the store is non-nil; fail loud if that changes.
-			log := d.Logger
-			if log == nil {
-				log = slog.Default()
-			}
-			log.Error("starting a household from a shared recipe unavailable", "error", err.Error())
-		} else {
-			deps.Households, deps.Settings = households, d.Integrations.Store
+			unavailableShared(r, d, err)
+			return
 		}
+		deps.Households = households
 	}
 	r.Mount(shared.Pattern, shared.Routes(deps))
+}
+
+// unavailableShared mounts the shared page as a 500 with the cause, as the other
+// pages do when a service cannot be built.
+func unavailableShared(r chi.Router, d Deps, err error) {
+	log := d.Logger
+	if log == nil {
+		log = slog.Default()
+	}
+	log.Error("shared recipes unavailable", "error", err.Error())
+	r.Mount(shared.Pattern, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		http.Error(w, "shared recipes are not available: "+err.Error(), http.StatusInternalServerError)
+	}))
 }

@@ -17,7 +17,6 @@ package shared
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"log/slog"
 	"net/http"
@@ -35,7 +34,6 @@ import (
 	apisharing "github.com/kaecyra/gobbler/internal/api/sharing"
 	"github.com/kaecyra/gobbler/internal/auth"
 	"github.com/kaecyra/gobbler/internal/recipepath"
-	"github.com/kaecyra/gobbler/internal/settings"
 	"github.com/kaecyra/gobbler/internal/web/layout"
 	"github.com/kaecyra/gobbler/internal/web/recipeview"
 )
@@ -69,31 +67,9 @@ type Profiles interface {
 // page never has to be trusted to hide the form.
 type Households interface {
 	Signup(ctx context.Context, c apihouseholds.Caller, name string) (apihouseholds.Household, error)
-}
-
-// Settings reads the operator's plain settings (*settings.Store satisfies it).
-// The page reads the sign-up setting only to choose between its two dialogs;
-// whether a household may be made is Households.Signup's to decide.
-type Settings interface {
-	Value(ctx context.Context, f settings.Field) (string, error)
-}
-
-// signupOpen reports whether the operator has turned sign-up from shared
-// recipes on. A setting never saved is off, and a read that failed is an error.
-// It mirrors household.SignupEnabled, which the web may not import, for the
-// choice of dialog only.
-func signupOpen(ctx context.Context, s Settings) (bool, error) {
-	if s == nil {
-		return false, nil
-	}
-	v, err := s.Value(ctx, settings.Field{Integration: apihouseholds.SignupIntegration, Name: apihouseholds.SignupField})
-	if errors.Is(err, settings.ErrUnset) {
-		return false, nil
-	}
-	if err != nil {
-		return false, fmt.Errorf("read the sign-up setting: %w", err)
-	}
-	return v == apihouseholds.SignupOn, nil
+	// SignupOpen says whether the operator's setting is on. The page reads it
+	// only to choose between its two dialogs; Signup is what enforces it.
+	SignupOpen(ctx context.Context) (bool, error)
 }
 
 // Media is the store the pictures are read from (media.Store satisfies it).
@@ -106,10 +82,9 @@ type Deps struct {
 	Links    Links
 	Profiles Profiles
 	Media    Media
-	// Households and Settings are optional: without them the setting is off, and
-	// a person in no household is told an invitation is needed.
+	// Households is optional: without it a person in no household is told an
+	// invitation is needed.
 	Households Households
-	Settings   Settings
 }
 
 // Routes returns the routes of the shared page, relative to Pattern.
@@ -429,14 +404,6 @@ func (h *handler) add(w http.ResponseWriter, r *http.Request) {
 	http.Redirect(w, r, recipepath.View(id, ""), http.StatusSeeOther)
 }
 
-// signupOpen is the page's read of the sign-up setting; none wired is off.
-func (h *handler) signupOpen(ctx context.Context) (bool, error) {
-	if h.Households == nil {
-		return false, nil
-	}
-	return signupOpen(ctx, h.Settings)
-}
-
 // start makes a household named by the form for a signed-in person in none, then
 // adds the recipe to it and goes to the copy (ADR-00060, Creating a household
 // from a shared page). Household.Signup refuses while the operator's setting is
@@ -479,4 +446,13 @@ func (h *handler) start(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	http.Redirect(w, r, recipepath.View(id, ""), http.StatusSeeOther)
+}
+
+// signupOpen is the page's read of the sign-up setting; with no household
+// service wired it is off.
+func (h *handler) signupOpen(ctx context.Context) (bool, error) {
+	if h.Households == nil {
+		return false, nil
+	}
+	return h.Households.SignupOpen(ctx)
 }

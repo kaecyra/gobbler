@@ -291,9 +291,14 @@ equipment review was linked from nowhere.
     it" under it. The corner close button, "Just read it" and Escape close it,
     and the recipe is then readable with no control to add it.
   - A member of another household has no dialog; "Add to my recipes" is the
-    accent button in the controls row. A person signed in with no household has
-    the recipe and no control until the start-a-household dialog (mockup states
-    4 and 5).
+    accent button in the controls row.
+  - A person signed in with no household has the same dialog frame, with the
+    expiry pill and "Just read it". With the operator's sign-up setting on it
+    reads "Start your household", a "Household name" field and the accent
+    button "Start household and add recipe", which makes the household and adds
+    the recipe (mockup state 4). With it off it reads "You need an invitation"
+    and asks the sharer for one, with no field and no way to start a household
+    (mockup state 5). Neither has a control in the controls row.
   - The picture and the sharer's uploaded avatar are served under the share's
     own path; the private media routes are not used.
 

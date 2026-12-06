@@ -86,18 +86,16 @@ templ dialog(p Page) {
 templ startGate(p Page) {
 	@gate("Start your household") {
 		@expiry(p)
-		<div class="pg">
-			<form method="post" action={ templ.SafeURL(p.HouseholdPath()) } class="stack" data-testid="shared-start-form">
-				<div>
-					<label for="shared-household-name" style="text-align: left">Household name</label>
-					<input type="text" id="shared-household-name" name="name" required maxlength="80" autocomplete="off" data-testid="shared-household-name"/>
-				</div>
-				<div class="sg-acts">
-					<button type="submit" class="btn accent" data-testid="shared-start">Start household and add recipe</button>
-					<button type="button" class="btn" data-gate-close data-testid="shared-read">Just read it</button>
-				</div>
-			</form>
-		</div>
+		<form method="post" action={ templ.SafeURL(p.HouseholdPath()) } class="sg-start" data-testid="shared-start-form">
+			<div>
+				<label for="shared-household-name" class="sg-label">Household name</label>
+				<input type="text" id="shared-household-name" class="sg-input" name="name" required maxlength="80" autocomplete="off" data-testid="shared-household-name"/>
+			</div>
+			<div class="sg-acts">
+				<button type="submit" class="btn accent" data-testid="shared-start">Start household and add recipe</button>
+				<button type="button" class="btn" data-gate-close data-testid="shared-read">Just read it</button>
+			</div>
+		</form>
 	}
 }
 
