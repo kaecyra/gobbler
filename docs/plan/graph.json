@@ -5159,7 +5159,8 @@
         "internal/web/static/shared.js",
         "internal/web/static/shared.css",
         "internal/web/layout/icon.go",
-        "internal/web/layout/recipe_parts.templ"
+        "internal/web/layout/recipe_parts.templ",
+        "internal/sharing/sharing.go"
       ],
       "needs_migration": null,
       "adrs": [],
