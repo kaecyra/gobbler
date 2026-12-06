@@ -125,6 +125,12 @@ type Section struct {
 type Integrations struct {
 	Store    IntegrationStore
 	Sections []Section
+	// Maintenance is the maintenance runner, whose tasks the page lists with
+	// their Run now and their Uptime Kuma push URLs, which are integration
+	// secrets in Store (ADR-00061, amending ADR-00057). It travels here, with
+	// the store its push URLs live in, rather than as a Deps field of its own.
+	// Nil shows no maintenance section.
+	Maintenance Maintenance
 }
 
 func (i Integrations) section(integration string) (Section, bool) {
@@ -190,7 +196,12 @@ func (h *handler) renderIntegrations(w http.ResponseWriter, r *http.Request, sta
 		layout.Render(w, r, http.StatusOK, integrationsSection(v))
 		return
 	}
-	layout.Render(w, r, status, settingsPage(h.view(outcomeNone), v))
+	mv, err := h.maintenanceView(r.Context(), "")
+	if err != nil {
+		layout.WriteError(w, r, err)
+		return
+	}
+	layout.Render(w, r, status, settingsPage(h.view(outcomeNone), v, mv))
 }
 
 // Secret states as the page words them.

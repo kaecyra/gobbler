@@ -92,3 +92,11 @@ sql:
       go:
         package: llmusagedb
         out: internal/llmusage/llmusagedb
+  - name: maintenance
+    engine: sqlite
+    schema: internal/db/migrations
+    queries: internal/maintenance/queries
+    gen:
+      go:
+        package: maintenancedb
+        out: internal/maintenance/maintenancedb

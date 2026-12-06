@@ -4,30 +4,37 @@ import (
 	"github.com/kaecyra/gobbler/internal/web/layout"
 )
 
-templ settingsPage(v backupView, iv integrationsView) {
+templ settingsPage(v backupView, iv integrationsView, mv maintenanceView) {
 	@layout.OperatorPage("Deployment", layout.OperatorDeployment, "") {
 		<style>
 			/* .pg > .panel + .panel (app.css) skips panels inside #integrations. */
 			#integrations > .panel { margin-top: 16px; }
 			/* A secret's label line: the label, its state tag, and Clear at the end. */
-			.integration .secret-h { display: flex; align-items: center; gap: 10px; max-width: 28rem; }
-			.integration .tag { display: inline-flex; align-items: center; gap: 4px; padding: 1px 8px; border-radius: var(--r-sm); font-size: 13px; font-weight: 600; }
-			.integration .tag svg { width: 13px; height: 13px; flex: none; }
-			.integration .tag.ok { color: var(--ok); background: color-mix(in srgb, var(--ok) 12%, transparent); }
-			.integration .tag.unset { color: var(--ink-3); background: var(--sunk); }
-			.integration .tag.unreadable { color: var(--grain-ink); background: var(--grain-soft); }
+			:is(.integration, #maintenance) .secret-h { display: flex; align-items: center; gap: 10px; max-width: 28rem; }
+			:is(.integration, #maintenance) .tag { display: inline-flex; align-items: center; gap: 4px; padding: 1px 8px; border-radius: var(--r-sm); font-size: 13px; font-weight: 600; }
+			:is(.integration, #maintenance) .tag svg { width: 13px; height: 13px; flex: none; }
+			:is(.integration, #maintenance) .tag.ok { color: var(--ok); background: color-mix(in srgb, var(--ok) 12%, transparent); }
+			:is(.integration, #maintenance) .tag.unset { color: var(--ink-3); background: var(--sunk); }
+			:is(.integration, #maintenance) .tag.unreadable { color: var(--grain-ink); background: var(--grain-soft); }
+			#maintenance .tag.failed { color: var(--maple-ink); background: var(--maple-soft); }
 			/* Link-style, with a full tap target that does not heighten the line. */
-			.integration .clear {
+			:is(.integration, #maintenance) .clear {
 				min-height: var(--tap); margin: -12px 0 -12px auto; padding: 0; border: 0; background: none;
 				color: var(--wattle-ink); font: inherit; font-size: 14px; font-weight: 500; cursor: pointer;
 			}
-			.integration .clear:hover { text-decoration: underline; }
-			.integration .secret input::placeholder { letter-spacing: 2px; }
+			:is(.integration, #maintenance) .clear:hover { text-decoration: underline; }
+			:is(.integration, #maintenance) .secret input::placeholder { letter-spacing: 2px; }
+			#maintenance .task + .task { margin-top: 20px; padding-top: 20px; border-top: 1px solid var(--line); }
+			#maintenance .task-h { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin-bottom: 12px; }
+			#maintenance .task-h h3 { margin: 0; font-size: 16px; }
+			#maintenance .task-h form { margin-left: auto; }
+			#maintenance .table-wrap { margin-bottom: 16px; }
 		</style>
 		<div class="pg">
 			<div class="screen-h"><h1>Deployment</h1></div>
 			@backupSection(v)
 			@integrationsSection(iv)
+			@maintenanceSection(mv)
 		</div>
 	}
 }
@@ -129,9 +136,15 @@ templ plainField(f fieldView) {
 // secretField is one secret in its section's form. The input is always empty:
 // a saved value never reaches the page (ADR-00057), so a blank submit keeps it.
 templ secretField(integration string, f secretView) {
-	<div class="secret" data-testid={ "secret-" + integration + "-" + f.Name }>
+	@secretInput(integration+"-"+f.Name, f.Name, f)
+}
+
+// secretInput is a secret's label line and input. key makes its ids unique on
+// the page; name is the input's form name.
+templ secretInput(key, name string, f secretView) {
+	<div class="secret" data-testid={ "secret-" + key }>
 		<div class="secret-h">
-			<label for={ "secret-" + integration + "-" + f.Name + "-input" }>{ f.Label }</label>
+			<label for={ "secret-" + key + "-input" }>{ f.Label }</label>
 			<span class={ "tag", f.Tag } data-testid="secret-state">
 				if f.Saved {
 					@layout.Icon(layout.IconCheck)
@@ -143,9 +156,9 @@ templ secretField(integration string, f secretView) {
 			}
 		</div>
 		<input
-			id={ "secret-" + integration + "-" + f.Name + "-input" }
+			id={ "secret-" + key + "-input" }
 			type="password"
-			name={ f.Name }
+			name={ name }
 			if f.Saved {
 				placeholder={ savedPlaceholder }
 			}
@@ -155,4 +168,89 @@ templ secretField(integration string, f secretView) {
 			data-testid="secret-input"
 		/>
 	</div>
+}
+
+// maintenanceSection is the swap target of the maintenance forms (ADR-00061).
+// It renders nothing while no task is registered. Each task has its Run now,
+// its runs and its Uptime Kuma push URL, a secret whose saved value never
+// reaches the page; its Clear submits a form after the task's push form.
+templ maintenanceSection(v maintenanceView) {
+	if len(v.Tasks) > 0 {
+		<section id="maintenance" class="panel" aria-labelledby="maintenance-h" data-testid="maintenance">
+			<h2 id="maintenance-h">Maintenance</h2>
+			if v.Problem != "" {
+				<p class="alert" role="alert" data-testid="maintenance-problem">{ v.Problem }</p>
+			}
+			for _, t := range v.Tasks {
+				<div class="task" data-testid={ "task-" + t.Name }>
+					<div class="task-h">
+						<h3>{ t.Name }</h3>
+						<span class="muted" data-testid="task-schedule">{ t.Schedule }</span>
+						if t.State != "" {
+							<span class="tag unset" data-testid="task-state">{ t.State }</span>
+						}
+						<form method="post" action={ templ.SafeURL(t.RunAction) } hx-post={ t.RunAction } hx-target="#maintenance" hx-swap="outerHTML" hx-disabled-elt="find button">
+							<button type="submit" class="btn primary" aria-label={ "Run " + t.Name + " now" }>Run now</button>
+						</form>
+					</div>
+					<dl>
+						<dt>Last run</dt>
+						<dd data-testid="task-last-run">
+							if len(t.Recent) > 0 {
+								<time>{ t.Recent[0].Started }</time>
+								{ " " }
+								<span class={ "tag", t.Recent[0].Outcome }>{ t.Recent[0].Outcome }</span>
+								if t.Recent[0].Summary != "" {
+									{ " " + t.Recent[0].Summary }
+								}
+							} else {
+								Never
+							}
+						</dd>
+						<dt>Last success</dt>
+						<dd data-testid="task-last-success">
+							if t.LastSuccess != "" {
+								<time>{ t.LastSuccess }</time>
+							} else {
+								Never
+							}
+						</dd>
+					</dl>
+					if len(t.Recent) > 0 {
+						<div class="table-wrap">
+							<table data-testid="task-runs">
+								<thead>
+									<tr>
+										<th scope="col">Started</th>
+										<th scope="col">Outcome</th>
+										<th scope="col">Took</th>
+										<th scope="col">Summary</th>
+									</tr>
+								</thead>
+								<tbody>
+									for _, r := range t.Recent {
+										<tr data-testid="task-run">
+											<td><time>{ r.Started }</time></td>
+											<td><span class={ "tag", r.Outcome }>{ r.Outcome }</span></td>
+											<td>{ r.Took }</td>
+											<td>{ r.Summary }</td>
+										</tr>
+									}
+								</tbody>
+							</table>
+						</div>
+					}
+					if t.Push != nil {
+						<form class="stack" method="post" action={ templ.SafeURL(t.PushAction) } hx-post={ t.PushAction } hx-target="#maintenance" hx-swap="outerHTML" hx-disabled-elt="find button" data-testid={ "push-" + t.Name }>
+							@secretInput(t.Name, pushURLField, *t.Push)
+							<button type="submit" class="btn accent">Save</button>
+						</form>
+						if t.Push.Stored {
+							<form id={ t.Push.ClearForm } method="post" action={ templ.SafeURL(t.Push.ClearAction) } hx-post={ t.Push.ClearAction } hx-target="#maintenance" hx-swap="outerHTML" hx-disabled-elt={ "[form=" + t.Push.ClearForm + "]" }></form>
+						}
+					}
+				</div>
+			}
+		</section>
+	}
 }

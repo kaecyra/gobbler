@@ -36,9 +36,9 @@ type Backup interface {
 type Deps struct {
 	Backup Backup
 	// Secrets are the configured credential values (S3 access key id and
-	// secret access key). Each occurrence in the last error is replaced
-	// before the page shows it, so the page does not depend on the job's
-	// error text being clean.
+	// secret access key). Each occurrence in the backup's last error and in a
+	// maintenance run's error is replaced before the page shows it, so the
+	// page does not depend on the job's error text being clean.
 	Secrets []string
 	// Integrations are the integration secrets the page lists (ADR-00057).
 	// The zero value shows none.
@@ -53,22 +53,31 @@ func Routes(d Deps) chi.Router {
 	r.Post("/backup", h.backupNow)
 	r.Post("/secrets/{integration}/{field}/clear", h.clearSecret)
 	r.Post("/values/{integration}", h.saveValues)
+	r.Post("/maintenance/{task}/run", h.runTask)
+	r.Post("/maintenance/{task}/push-url", h.savePushURL)
+	r.Post("/maintenance/{task}/push-url/clear", h.clearPushURL)
 	return r
 }
 
 const redactedText = "[redacted]"
 
 // view builds the backup section from the live status with the secrets removed
-// from the error. Longer secrets go first so one that contains another is
-// replaced whole.
+// from the error.
 func (h *handler) view(outcome string) backupView {
 	st := h.Backup.Status()
+	st.LastError = h.redact(st.LastError)
+	return newBackupView(st, outcome)
+}
+
+// redact replaces each configured secret in s. Longer secrets go first so one
+// that contains another is replaced whole.
+func (h *handler) redact(s string) string {
 	secrets := slices.DeleteFunc(slices.Clone(h.Secrets), func(s string) bool { return s == "" })
 	slices.SortFunc(secrets, func(a, b string) int { return len(b) - len(a) })
-	for _, s := range secrets {
-		st.LastError = strings.ReplaceAll(st.LastError, s, redactedText)
+	for _, sec := range secrets {
+		s = strings.ReplaceAll(s, sec, redactedText)
 	}
-	return newBackupView(st, outcome)
+	return s
 }
 
 type handler struct {
@@ -84,7 +93,12 @@ func (h *handler) show(w http.ResponseWriter, r *http.Request) {
 		layout.WriteError(w, r, err)
 		return
 	}
-	layout.Render(w, r, http.StatusOK, settingsPage(h.view(outcomeNone), iv))
+	mv, err := h.maintenanceView(r.Context(), "")
+	if err != nil {
+		layout.WriteError(w, r, err)
+		return
+	}
+	layout.Render(w, r, http.StatusOK, settingsPage(h.view(outcomeNone), iv, mv))
 }
 
 func (h *handler) backupNow(w http.ResponseWriter, r *http.Request) {
