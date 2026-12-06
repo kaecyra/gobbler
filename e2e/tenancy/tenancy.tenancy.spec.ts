@@ -301,6 +301,7 @@ const PROBES: Probe[] = [
   unaddressed('GET', () => `/shared/${GUESSED_PROFILE}/thumbnail`),
   unaddressed('POST', () => `/shared/${GUESSED_PROFILE}/signin`),
   unaddressed('POST', () => `/shared/${GUESSED_PROFILE}/add`),
+  unaddressed('POST', () => `/shared/${GUESSED_PROFILE}/household`),
 ];
 
 let work: Workdir | undefined;
