@@ -17,6 +17,7 @@ package shared
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"net/http"
@@ -412,8 +413,8 @@ func (h *handler) add(w http.ResponseWriter, r *http.Request) {
 // second one: they go to the page too, which offers them Add.
 //
 // The two steps are not one transaction: when the household was made and the add
-// failed, the person has a household and no recipe. The error says so, and the
-// page, which now offers them Add, is where they try again.
+// failed, the person has a household and no recipe. householdWithoutRecipe tells
+// them so, and the page, which now offers them Add, is where they try again.
 func (h *handler) start(w http.ResponseWriter, r *http.Request) {
 	token := chi.URLParam(r, "token")
 	sh, err := h.Links.Resolve(r.Context(), token)
@@ -442,10 +443,34 @@ func (h *handler) start(w http.ResponseWriter, r *http.Request) {
 	c.Household = hh
 	id, err := h.Links.Add(r.Context(), c, token)
 	if err != nil {
-		layout.WriteError(w, r, fmt.Errorf("your household %q was made, but adding the recipe failed: %w", hh.Name, err))
+		h.householdWithoutRecipe(w, r, token, hh, err)
 		return
 	}
 	http.Redirect(w, r, recipepath.View(id, ""), http.StatusSeeOther)
+}
+
+// householdWithoutRecipe answers a start whose household was made and whose add
+// then failed. It is the error page the repository uses when a page knows more
+// about its failure than the status table (layout.ErrorPageView), with the
+// failure's own status, because the person needs one fact: their household is
+// ready and the recipe is not in it. The way on is the shared page, which offers
+// them Add now, so Add is the retry; when the link died in between the page is
+// gone too, so it is their recipes.
+func (h *handler) householdWithoutRecipe(w http.ResponseWriter, r *http.Request, token string, hh apihouseholds.Household, err error) {
+	status := http.StatusInternalServerError
+	away := layout.ErrorAction{Label: "Back to the recipe", Href: Pattern + "/" + token, Primary: true}
+	if errors.Is(err, apisharing.ErrNotFound) {
+		status = http.StatusNotFound
+		away = layout.ErrorAction{Label: "Go to your recipes", Href: "/recipes", Primary: true}
+	}
+	slog.ErrorContext(r.Context(), "household started but the shared recipe was not added",
+		"household_id", hh.ID, "status", status, "error", err.Error())
+	layout.Render(w, r, status, layout.ErrorPageView(layout.ErrorView{
+		Status: status, Mascot: layout.MascotWink, Label: "Household",
+		Heading: "Your household is ready",
+		Body:    hh.Name + " was made, but the recipe wasn't added.",
+		Actions: []layout.ErrorAction{away},
+	}))
 }
 
 // signupOpen is the page's read of the sign-up setting; with no household

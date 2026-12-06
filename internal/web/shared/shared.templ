@@ -89,7 +89,7 @@ templ startGate(p Page) {
 		<form method="post" action={ templ.SafeURL(p.HouseholdPath()) } class="sg-start" data-testid="shared-start-form">
 			<div>
 				<label for="shared-household-name" class="sg-label">Household name</label>
-				<input type="text" id="shared-household-name" class="sg-input" name="name" required maxlength="80" autocomplete="off" data-testid="shared-household-name"/>
+				<input type="text" id="shared-household-name" class="sg-input" name="name" required autocomplete="off" data-testid="shared-household-name"/>
 			</div>
 			<div class="sg-acts">
 				<button type="submit" class="btn accent" data-testid="shared-start">Start household and add recipe</button>

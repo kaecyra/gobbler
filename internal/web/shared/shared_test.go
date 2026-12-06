@@ -240,14 +240,6 @@ func (f *fixture) setSignup(t *testing.T, on bool) {
 	}
 }
 
-// failingAdd is the link service with an add that always fails, for the case
-// where a household was made and the copy then went wrong.
-type failingAdd struct{ shared.Links }
-
-func (failingAdd) Add(context.Context, apisharing.Caller, string) (int64, error) {
-	return 0, errors.New("the copy failed")
-}
-
 type response struct {
 	code     int
 	body     string
@@ -508,18 +500,46 @@ func TestStartingAHouseholdIsOnlyForSomeoneInNone(t *testing.T) {
 	}
 }
 
-// A household that was made and a copy that then failed is a failure the person
-// sees, not a quiet redirect, and the household stays so they can add again.
-func TestFailedAddAfterStartingAHouseholdIsShown(t *testing.T) {
-	f := newFixture(t)
-	f.setSignup(t, true)
-	h := f.handlerWith(t, loneEmail, failingAdd{f.links})
-	got := do(h, http.MethodPost, "/shared/"+f.token+"/household", url.Values{"name": {"The Lones"}})
-	if got.code != http.StatusInternalServerError || got.location != "" {
-		t.Fatalf("a failed add = %d to %q, want a 500 error page", got.code, got.location)
-	}
-	if _, ok := f.householdOf(t, loneEmail); !ok {
-		t.Error("the household was rolled back; the error says it was made")
+// failingAdd fails with err, for the case where a household was made and the
+// copy then went wrong.
+type failingAdd struct {
+	shared.Links
+	err error
+}
+
+func (f failingAdd) Add(context.Context, apisharing.Caller, string) (int64, error) { return 0, f.err }
+
+// A household that was made and a copy that then failed is told to the person:
+// the household is ready, the recipe is not in it, and the way on is the shared
+// page (where Add is now offered) or, when the link died in between, their
+// recipes. The household stays.
+func TestFailedAddAfterStartingAHouseholdTellsThemTheHouseholdIsReady(t *testing.T) {
+	for name, c := range map[string]struct {
+		err    error
+		status int
+		href   string
+	}{
+		"the copy failed": {errors.New("the copy failed"), http.StatusInternalServerError, `href="/shared/`},
+		"the link died":   {apisharing.ErrNotFound, http.StatusNotFound, `href="/recipes"`},
+	} {
+		f := newFixture(t)
+		f.setSignup(t, true)
+		h := f.handlerWith(t, loneEmail, failingAdd{f.links, c.err})
+		got := do(h, http.MethodPost, "/shared/"+f.token+"/household", url.Values{"name": {"The Lones"}})
+		if got.code != c.status || got.location != "" {
+			t.Errorf("%s: = %d to %q, want a %d page", name, got.code, got.location, c.status)
+		}
+		want := c.href
+		if c.status == http.StatusInternalServerError {
+			want += f.token + `"`
+		}
+		contains(t, name, got.body, "Your household is ready", "The Lones was made, but the recipe wasn&#39;t added.", want)
+		if c.status == http.StatusNotFound {
+			lacks(t, name, got.body, `href="/shared/`)
+		}
+		if _, ok := f.householdOf(t, loneEmail); !ok {
+			t.Errorf("%s: the household was rolled back; the page says it was made", name)
+		}
 	}
 }
 

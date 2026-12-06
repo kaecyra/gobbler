@@ -362,7 +362,7 @@ func startGate(p Page) templ.Component {
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
-			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 21, "\" class=\"sg-start\" data-testid=\"shared-start-form\"><div><label for=\"shared-household-name\" class=\"sg-label\">Household name</label> <input type=\"text\" id=\"shared-household-name\" class=\"sg-input\" name=\"name\" required maxlength=\"80\" autocomplete=\"off\" data-testid=\"shared-household-name\"></div><div class=\"sg-acts\"><button type=\"submit\" class=\"btn accent\" data-testid=\"shared-start\">Start household and add recipe</button> <button type=\"button\" class=\"btn\" data-gate-close data-testid=\"shared-read\">Just read it</button></div></form>")
+			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 21, "\" class=\"sg-start\" data-testid=\"shared-start-form\"><div><label for=\"shared-household-name\" class=\"sg-label\">Household name</label> <input type=\"text\" id=\"shared-household-name\" class=\"sg-input\" name=\"name\" required autocomplete=\"off\" data-testid=\"shared-household-name\"></div><div class=\"sg-acts\"><button type=\"submit\" class=\"btn accent\" data-testid=\"shared-start\">Start household and add recipe</button> <button type=\"button\" class=\"btn\" data-gate-close data-testid=\"shared-read\">Just read it</button></div></form>")
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
