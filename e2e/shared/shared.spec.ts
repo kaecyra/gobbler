@@ -8,21 +8,29 @@ import { DEV, OTHER, STRANGER, asIdentity } from '../fixtures/identity';
 import { portsFromEnv } from '../fixtures/ports.mjs';
 
 // The public page of a share link (ADR-00060, mockup states "Not signed in",
-// "Dialog closed" and "Other household"). Its data is seeded through the real
+// "Dialog closed", "Other household", "No household, sign-up on" and "No
+// household, sign-up off"). Its data is seeded through the real
 // store (seed/main.go): a recipe of the dev household with private notes, a
 // made-it entry, a rating and an older revision, and three links to it, one
 // live, one revoked, one expired.
 //
-// Two servers run on copies of the seeded data. One has the dev bypass, so a
+// Three servers run on copies of the seeded data. One has the dev bypass, so a
 // request is any identity the spec names: DEV is a member of the recipe's own
-// household, OTHER of another, STRANGER of none. The other runs as in
+// household, OTHER of another, STRANGER of none. The second runs as in
 // production, without the bypass, so a request with no session is a visitor
-// with no identity.
+// with no identity. The third is the first with the operator's setting that
+// lets a person in no household start one from a shared page turned on.
 const bin = process.env.GOBBLER_E2E_BIN;
 if (!bin) throw new Error('GOBBLER_E2E_BIN is not set; run through `make e2e`');
 
-const [port, anonPort] = await portsFromEnv(process.env, ['GOBBLER_E2E_SHARED_PORT', 'GOBBLER_E2E_SHARED_ANONYMOUS_PORT']);
+const [port, anonPort, signupPort] = await portsFromEnv(process.env, [
+  'GOBBLER_E2E_SHARED_PORT',
+  'GOBBLER_E2E_SHARED_ANONYMOUS_PORT',
+  'GOBBLER_E2E_SHARED_SIGNUP_PORT',
+]);
 const origin = `http://127.0.0.1:${port}`;
+// The same data with the operator's sign-up-from-shared-recipes setting on.
+const signupOrigin = `http://127.0.0.1:${signupPort}`;
 const anonOrigin = `http://127.0.0.1:${anonPort}`;
 const repoRoot = fileURLToPath(new URL('../..', import.meta.url));
 
@@ -70,7 +78,7 @@ function start(dataDir: string, listen: number, anonymous: boolean) {
 
 test.beforeAll(async () => {
   test.setTimeout(120_000);
-  for (const u of [origin, anonOrigin]) {
+  for (const u of [origin, anonOrigin, signupOrigin]) {
     if (await fetch(`${u}/healthz`).then(() => true, () => false)) throw new Error(`something already listens on ${u}`);
   }
   work = mkdtempSync(join(tmpdir(), 'gobbler-e2e-shared-'));
@@ -79,9 +87,12 @@ test.beforeAll(async () => {
   seeded = JSON.parse(execFileSync('go', ['run', './e2e/shared/seed', withDev], { cwd: repoRoot, encoding: 'utf8' }));
   // The seed has finished and closed its database, so a copy is a whole one.
   cpSync(withDev, withoutDev, { recursive: true });
+  const withSignup = join(work, 'signup');
+  execFileSync('go', ['run', './e2e/shared/seed', withSignup, 'signup'], { cwd: repoRoot, encoding: 'utf8' });
   start(withDev, port, false);
   start(withoutDev, anonPort, true);
-  await Promise.all([waitHealthy(origin), waitHealthy(anonOrigin)]);
+  start(withSignup, signupPort, false);
+  await Promise.all([waitHealthy(origin), waitHealthy(anonOrigin), waitHealthy(signupOrigin)]);
 });
 
 test.afterAll(async () => {
@@ -298,14 +309,124 @@ test.describe('a member of the recipe’s own household', () => {
   });
 });
 
-test.describe('someone signed in who belongs to no household', () => {
-  test('reads the recipe, with no dialog and nothing to add with', async ({ browser }) => {
+/** A browser page that opens the sign-up server as who. */
+async function openSignup(browser: Browser, who: string): Promise<Page> {
+  const ctx = await browser.newContext({ baseURL: signupOrigin, ...asIdentity(who) });
+  return ctx.newPage();
+}
+
+test.describe('someone signed in who belongs to no household, with sign-up off', () => {
+  test('is told an invitation is needed, can close the dialog and read the recipe, and has nothing to add with', async ({ browser }) => {
     const page = await open(browser, STRANGER);
-    await page.goto(`/shared/${seeded.token}`);
+    const res = await page.goto(`/shared/${seeded.token}`);
+    expect(res?.status()).toBe(200);
+    const gate = page.getByTestId('shared-gate');
+    await expect(gate).toBeVisible();
+    await expect(gate.getByRole('heading', { name: 'You need an invitation' })).toBeVisible();
+    await expect(gate).toContainText(`Ask ${MAKER} for one, and you can add this recipe once you have joined.`);
+    await expect(page.getByTestId('shared-expiry')).toHaveText(`This link works until ${untilText()}`);
+    // Nothing on the dialog can make a household or sign in again.
+    await expect(gate.locator('form, input')).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Sign in with Google' })).toHaveCount(0);
+    expect(await filterOf(page)).toContain('blur');
+
+    await page.getByTestId('shared-read').click();
+    await expect(page.getByTestId('shared-gate')).toBeHidden();
+    expect(await filterOf(page)).toBe('none');
     await expect(page.getByRole('heading', { name: TITLE, level: 1 })).toBeVisible();
-    await expect(page.getByTestId('shared-gate')).toHaveCount(0);
     await expect(page.getByTestId('shared-add')).toHaveCount(0);
     await page.context().close();
+  });
+
+  test('is refused when posting the household form by hand, and no household is made', async ({ playwright }) => {
+    const ctx = await playwright.request.newContext({ baseURL: origin, maxRedirects: 0, ...asIdentity(STRANGER) });
+    const res = await ctx.post(`/shared/${seeded.token}/household`, { headers: { Origin: origin }, form: { name: 'Sneaky' } });
+    expect(res.status()).toBe(403);
+    // Still in no household: the library is not theirs to open.
+    const library = await ctx.get('/recipes');
+    expect(library.status()).not.toBe(200);
+    await ctx.dispose();
+  });
+
+  test('reaches the shared page and nothing more than a person in no household may', async ({ playwright }) => {
+    const ctx = await playwright.request.newContext({ baseURL: origin, maxRedirects: 0, ...asIdentity(STRANGER) });
+    expect((await ctx.get(`/shared/${seeded.token}`)).status()).toBe(200);
+    for (const path of ['/recipes', `/recipes/${seeded.recipe}`, '/shopping', '/household']) {
+      const res = await ctx.get(path);
+      expect([302, 303, 403], `${path}: ${res.status()}`).toContain(res.status());
+      expect(await res.text(), `${path} leaks the recipe`).not.toContain(TITLE);
+    }
+    await ctx.dispose();
+  });
+});
+
+test.describe('someone signed in who belongs to no household, with sign-up on', () => {
+  test('is offered to start a household, can close the dialog and read the recipe', async ({ browser }) => {
+    const page = await openSignup(browser, STRANGER);
+    await page.goto(`/shared/${seeded.token}`);
+    const gate = page.getByTestId('shared-gate');
+    await expect(gate).toBeVisible();
+    await expect(gate.getByRole('heading', { name: 'Start your household' })).toBeVisible();
+    await expect(page.getByTestId('shared-expiry')).toHaveText(`This link works until ${untilText()}`);
+    await expect(gate.getByLabel('Household name')).toBeVisible();
+    await expect(gate.getByRole('button', { name: 'Start household and add recipe' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Sign in with Google' })).toHaveCount(0);
+    expect(await filterOf(page)).toContain('blur');
+
+    await page.getByTestId('shared-read').click();
+    await expect(page.getByTestId('shared-gate')).toBeHidden();
+    expect(await filterOf(page)).toBe('none');
+    await expect(page.getByRole('heading', { name: TITLE, level: 1 })).toBeVisible();
+    await page.context().close();
+  });
+
+  test('starts a household with the name given and gets the recipe in it', async ({ browser }) => {
+    const page = await openSignup(browser, STRANGER);
+    await page.goto(`/shared/${seeded.token}`);
+    // A name is required: the browser does not post an empty one.
+    await page.getByTestId('shared-start').click();
+    await expect(page).toHaveURL(new RegExp(`/shared/${seeded.token}$`));
+    await page.getByLabel('Household name').fill('The Strangers');
+    await page.getByTestId('shared-start').click();
+    await expect(page).toHaveURL(/\/recipes\/\d+-red-wine-braised-short-ribs$/);
+    await expect(page.getByRole('heading', { name: TITLE, level: 1 })).toBeVisible();
+    await expect(page.getByTestId('shared-origin')).toContainText(`Shared by ${MAKER}, Dev household`);
+    // They are now a member of the household they named, and the recipe is in its library.
+    await page.goto('/recipes');
+    await expect(page.getByRole('link', { name: TITLE }).first()).toBeVisible();
+    await page.goto('/household');
+    await expect(page.getByText('The Strangers').first()).toBeVisible();
+    // A second visit offers Add, as to any member, and no dialog.
+    await page.goto(`/shared/${seeded.token}`);
+    await expect(page.getByTestId('shared-gate')).toHaveCount(0);
+    await expect(page.getByTestId('shared-add')).toBeVisible();
+    await page.context().close();
+  });
+
+  test('cannot start a second household by posting the form again', async ({ playwright }) => {
+    const ctx = await playwright.request.newContext({ baseURL: signupOrigin, maxRedirects: 0, ...asIdentity(STRANGER) });
+    const res = await ctx.post(`/shared/${seeded.token}/household`, { headers: { Origin: signupOrigin }, form: { name: 'Again' } });
+    expect(res.status()).toBe(303);
+    expect(res.headers().location).toBe(`/shared/${seeded.token}`);
+    await ctx.dispose();
+  });
+
+  test('is refused a cross-site post, and a dead link answers the one 404', async ({ playwright }) => {
+    const ctx = await playwright.request.newContext({ baseURL: signupOrigin, maxRedirects: 0, ...asIdentity('another-newcomer@e2e.example') });
+    const cross = await ctx.post(`/shared/${seeded.token}/household`, { headers: { Origin: 'https://attacker.example' }, form: { name: 'Cross' } });
+    expect(cross.status()).toBe(403);
+    const bodies: string[] = [];
+    for (const token of ['zzzzzzzzzzzzzzzzzzzzzz', seeded.revoked, seeded.expired]) {
+      const res = await ctx.post(`/shared/${token}/household`, { headers: { Origin: signupOrigin }, form: { name: 'Dead' } });
+      expect(res.status(), token).toBe(404);
+      bodies.push((await res.text()).split(token).join('TOKEN'));
+    }
+    expect(bodies[1]).toBe(bodies[0]);
+    expect(bodies[2]).toBe(bodies[0]);
+    // Nothing was made: they still see the start dialog on a live link.
+    const page = await ctx.get(`/shared/${seeded.token}`);
+    expect(await page.text()).toContain('Start your household');
+    await ctx.dispose();
   });
 });
 

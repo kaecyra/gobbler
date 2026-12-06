@@ -449,6 +449,14 @@ func (s *Service) Accept(ctx context.Context, c Caller, code, name string) (Hous
 	return s.store.Accept(ctx, code, c.Person, name)
 }
 
+// SignupOpen reports whether the operator has turned sign-up from shared
+// recipes on (ADR-00060). A setting never saved, or no settings at all, is off;
+// a read that failed is an error, not an answer. Signup checks it itself, so the
+// pages use this only to choose what to show.
+func (s *Service) SignupOpen(ctx context.Context) (bool, error) {
+	return domain.SignupEnabled(ctx, s.values)
+}
+
 // Signup starts a household named name for the Caller's person, who becomes
 // its first member with no invitation (ADR-00060). It refuses with
 // ErrSignupClosed unless the operator has turned the setting on, and with
@@ -458,7 +466,7 @@ func (s *Service) Signup(ctx context.Context, c Caller, name string) (Household,
 	if err := person(c); err != nil {
 		return Household{}, err
 	}
-	on, err := domain.SignupEnabled(ctx, s.values)
+	on, err := s.SignupOpen(ctx)
 	if err != nil {
 		return Household{}, err
 	}

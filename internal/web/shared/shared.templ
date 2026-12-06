@@ -28,8 +28,8 @@ templ banner(p Page) {
 
 // actions is what the viewer may do with the recipe, in the controls row. A
 // member of another household adds it to their recipes; someone not signed in
-// has the dialog for that, and a person in no household is for the household
-// dialog to serve (#652), so neither has a control here.
+// has the sign-in dialog for that, and a person in no household has the start-a-
+// household dialog (or the invitation one), so neither has a control here.
 templ actions(p Page) {
 	if p.Viewer == member {
 		<form method="post" action={ templ.SafeURL(p.AddPath()) } data-testid="shared-add-form">
@@ -48,37 +48,89 @@ templ actions(p Page) {
 	}
 }
 
-// dialog is the page's modal, drawn for a visitor with no identity: sign in to
-// add the recipe, or just read it. It carries the day the link stops working.
-// The page script opens it; without scripts it stays closed and the recipe is
-// readable, as it is once the dialog is closed.
+// dialog is the page's modal, drawn for a visitor who cannot add the recipe yet:
+// with no identity, sign in to add it; signed in with no household, start one
+// (or be told an invitation is needed). Each carries the day the link stops
+// working and a way to just read the recipe. The page script opens it; without
+// scripts it stays closed and the recipe is readable, as it is once the dialog
+// is closed.
 templ dialog(p Page) {
 	<link rel="stylesheet" href={ StylesheetPath }/>
 	<script src={ ScriptPath } defer></script>
-	if p.Viewer == stranger {
-		<dialog class="sg-dialog" id="shared-gate" aria-labelledby="shared-gate-h" tabindex="-1" data-testid="shared-gate">
-			<button type="button" class="sg-x" data-gate-close aria-label="Close" data-testid="shared-gate-close">
-				@layout.Icon(layout.IconClose)
-			</button>
-			<img class="sg-fig" src={ layout.MascotPie } alt="" width="96" height="125"/>
-			<div class="sg-base"></div>
-			<h2 id="shared-gate-h">Keep this recipe</h2>
-			<p>{ p.By.Name } shared { p.RecipeName } with you. Sign in to add it to your recipes.</p>
-			<div class="sg-exp" data-testid="shared-expiry">
-				@layout.Icon(layout.IconClock)
-				This link works until { p.ExpiresText() }
+	switch p.Viewer {
+		case stranger:
+			@gate("Keep this recipe") {
+				<p>{ p.By.Name } shared { p.RecipeName } with you. Sign in to add it to your recipes.</p>
+				@expiry(p)
+				<div class="sg-acts">
+					<form method="post" action={ templ.SafeURL(p.SignInPath()) }>
+						<button type="submit" class="btn accent sg-google" data-testid="shared-signin">
+							@googleMark()
+							Sign in with Google
+						</button>
+					</form>
+					<button type="button" class="btn" data-gate-close data-testid="shared-read">Just read it</button>
+				</div>
+			}
+		case noHousehold:
+			if p.SignupOpen {
+				@startGate(p)
+			} else {
+				@inviteGate(p)
+			}
+	}
+}
+
+// startGate offers a person in no household to start one, named by them, and
+// add the recipe to it, while the operator allows it.
+templ startGate(p Page) {
+	@gate("Start your household") {
+		@expiry(p)
+		<form method="post" action={ templ.SafeURL(p.HouseholdPath()) } class="sg-start" data-testid="shared-start-form">
+			<div>
+				<label for="shared-household-name" class="sg-label">Household name</label>
+				<input type="text" id="shared-household-name" class="sg-input" name="name" required autocomplete="off" data-testid="shared-household-name"/>
 			</div>
 			<div class="sg-acts">
-				<form method="post" action={ templ.SafeURL(p.SignInPath()) }>
-					<button type="submit" class="btn accent sg-google" data-testid="shared-signin">
-						@googleMark()
-						Sign in with Google
-					</button>
-				</form>
+				<button type="submit" class="btn accent" data-testid="shared-start">Start household and add recipe</button>
 				<button type="button" class="btn" data-gate-close data-testid="shared-read">Just read it</button>
 			</div>
-		</dialog>
+		</form>
 	}
+}
+
+// inviteGate tells a person in no household that an invitation is needed, from
+// the person who shared the recipe, while the operator keeps sign-up closed.
+templ inviteGate(p Page) {
+	@gate("You need an invitation") {
+		<p data-testid="shared-invite-text">{ "Ask " + p.By.Name + " for one, and you can add this recipe once you have joined." }</p>
+		@expiry(p)
+		<div class="sg-acts">
+			<button type="button" class="btn" data-gate-close data-testid="shared-read">Just read it</button>
+		</div>
+	}
+}
+
+// gate is the dialog's frame: the close button, the mascot and the heading. Its
+// id is the one the page script opens.
+templ gate(heading string) {
+	<dialog class="sg-dialog" id="shared-gate" aria-labelledby="shared-gate-h" tabindex="-1" data-testid="shared-gate">
+		<button type="button" class="sg-x" data-gate-close aria-label="Close" data-testid="shared-gate-close">
+			@layout.Icon(layout.IconClose)
+		</button>
+		<img class="sg-fig" src={ layout.MascotPie } alt="" width="96" height="125"/>
+		<div class="sg-base"></div>
+		<h2 id="shared-gate-h">{ heading }</h2>
+		{ children... }
+	</dialog>
+}
+
+// expiry is the pill that says when the link stops working.
+templ expiry(p Page) {
+	<div class="sg-exp" data-testid="shared-expiry">
+		@layout.Icon(layout.IconClock)
+		This link works until { p.ExpiresText() }
+	</div>
 }
 
 // googleMark is Google's own four-colour G, the one mark on the page that is a
