@@ -264,6 +264,7 @@ equipment review was linked from nowhere.
 | Cook mode | `/recipes/{id}/cook` | `#cook` |
 | Shopping list | `/shopping` and its subpages | `#shop` |
 | Add and review | `/ingest`, `/ingest/{token}`, `/ingest/photo` | `#add` |
+| Shared recipe | `/shared/{token}` | [`share-mockup.html`](share-mockup.html), states "Not signed in", "Dialog closed" and "Other household" |
 
 - **Waiting for review** on `/ingest`, above the import forms and only when a
   draft is waiting: one card-coloured row per draft, oldest first, with the
@@ -275,6 +276,26 @@ equipment review was linked from nowhere.
   when none is left, opens with a page-level callout: "Saved" and the recipe's
   name as a link, or "Discarded" and the draft's name. It does not count the
   drafts left; the menu's Add recipe badge does.
+
+- **Shared recipe** (`/shared/{token}`, [ADR-00060](../adr/00060-recipe-share-links.md)) is the
+  recipe page drawn for someone who may have no identity.
+  - A "Shared by" box with the sharer's avatar and name (their display name, or
+    their household's name, never an email) sits where the breadcrumb would be,
+    on `--sunk` with the `--r` radius. There is no breadcrumb, Share, shopping
+    or cook control, rating, made count, tip, journal, history or edit link;
+    scaling and units stay and keep the visitor on the shared address.
+  - With no identity the recipe sits under a 7px blur behind a modal dialog:
+    the mascot `gob-full-pie` on a baseline, "Keep this recipe", one line
+    naming the sharer and the recipe, a `--grain-soft` pill "This link works
+    until 4 January", "Sign in with Google" as the accent button and "Just read
+    it" under it. The corner close button, "Just read it" and Escape close it,
+    and the recipe is then readable with no control to add it.
+  - A member of another household has no dialog; "Add to my recipes" is the
+    accent button in the controls row. A person signed in with no household has
+    the recipe and no control until the start-a-household dialog (mockup states
+    4 and 5).
+  - The picture and the sharer's uploaded avatar are served under the share's
+    own path; the private media routes are not used.
 
 - **Search** is Google-style: a big centred box on home with a `/` focus key.
   Typing moves to `/recipes?q=`, the library's existing search, through HTMX
