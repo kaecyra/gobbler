@@ -5207,6 +5207,161 @@
       "needs_migration": null,
       "adrs": [],
       "note": "ADR-00060 'Creating a household from a shared page'. Setting in integration_settings, no migration. Household store/API create with caller as first member, no invitation, only while the setting is on and the caller is in no household. Runs alongside s-share-origin and s-share-link-store."
+    },
+    {
+      "id": "r-controls-row",
+      "title": "Recipe controls row: servings inside the scale rail, Share as an icon button",
+      "wave": 15,
+      "track": null,
+      "issue": 673,
+      "status": "todo",
+      "depends_on": [],
+      "owns": [
+        "internal/web/recipeview/view.templ",
+        "internal/web/recipeview/view_templ.go",
+        "internal/web/sharing/links.templ",
+        "internal/web/sharing/links_templ.go",
+        "internal/web/layout/recipe.css",
+        "internal/web/static/share-links.css",
+        "e2e/recipeview/**",
+        "docs/ui/design.md"
+      ],
+      "needs_migration": null,
+      "adrs": []
+    },
+    {
+      "id": "m-runner",
+      "title": "Maintenance runner: tasks, run log, Deployment page, Uptime Kuma heartbeat",
+      "wave": 15,
+      "track": null,
+      "issue": 680,
+      "status": "todo",
+      "depends_on": [],
+      "owns": [
+        "internal/maintenance/**",
+        "internal/web/settings/**",
+        "internal/settings/**",
+        "e2e/operator/maintenance*.spec.ts",
+        "docs/operations.md",
+        "e2e/settings/**"
+      ],
+      "needs_migration": "schema",
+      "adrs": [],
+      "note": "ADR-00061. Creates cmd/gobbler/tasks.go as the one place tasks are registered; later nodes append to it."
+    },
+    {
+      "id": "m-move-jobs",
+      "title": "Move backup, sweeps and price sync onto the maintenance runner; drop llm_price_sync",
+      "wave": 15,
+      "track": null,
+      "issue": 681,
+      "status": "todo",
+      "depends_on": [
+        "m-runner"
+      ],
+      "owns": [
+        "internal/backup/**",
+        "internal/llmusage/**",
+        "internal/web/operator/usage.go",
+        "internal/web/operator/usage.templ",
+        "internal/web/operator/usage_templ.go",
+        "internal/web/operator/usage_test.go",
+        "internal/web/health.go",
+        "internal/web/settings/**",
+        "docs/operations.md",
+        "internal/maintenance/**",
+        "e2e/operator/usage*.spec.ts",
+        "e2e/operator/maintenance*.spec.ts",
+        "e2e/settings/**",
+        "e2e/health/**"
+      ],
+      "needs_migration": "schema",
+      "adrs": [],
+      "note": "ADR-00061. May edit existing lines in cmd/gobbler/serve.go, backup.go, proposals.go and llmusage.go (and their tests) to remove the old loops: the append-only convention on cmd/gobbler/** is lifted for those files in this node only."
+    },
+    {
+      "id": "m-densities",
+      "title": "Ship a FoodData Central density extract and a catalog-densities task",
+      "wave": 15,
+      "track": null,
+      "issue": 682,
+      "status": "todo",
+      "depends_on": [
+        "m-move-jobs"
+      ],
+      "owns": [
+        "internal/catalog/usda/**",
+        "docs/operations.md"
+      ],
+      "needs_migration": null,
+      "adrs": [],
+      "note": "ADR-00061. The generator and import commands live in cmd/gobbler (append-only); the task registers in cmd/gobbler/tasks.go. Needs the FoodData Central download once, through the egress proxy."
+    },
+    {
+      "id": "h-household-store",
+      "title": "Household admin store: last_seen_at, suspended_at, operator_note",
+      "wave": 15,
+      "track": null,
+      "issue": 683,
+      "status": "todo",
+      "depends_on": [],
+      "owns": [
+        "internal/household/**",
+        "internal/web/middleware_household.go",
+        "internal/web/middleware_household_test.go"
+      ],
+      "needs_migration": "schema",
+      "adrs": [],
+      "note": "ADR-00062. Owns every new household query, so the page and suspension nodes need no store changes."
+    },
+    {
+      "id": "h-operator-households",
+      "title": "Operator households page: list, note, rename, suspend, delete",
+      "wave": 15,
+      "track": null,
+      "issue": 684,
+      "status": "todo",
+      "depends_on": [
+        "h-household-store",
+        "r-controls-row"
+      ],
+      "owns": [
+        "internal/web/operator/households*",
+        "internal/web/operator/operator.go",
+        "internal/web/operator/overview.go",
+        "internal/web/operator/overview.templ",
+        "internal/web/operator/overview_templ.go",
+        "internal/web/layout/layout_operator.go",
+        "e2e/operator/households*.spec.ts",
+        "docs/ui/design.md"
+      ],
+      "needs_migration": null,
+      "adrs": []
+    },
+    {
+      "id": "h-suspension",
+      "title": "Enforce household suspension",
+      "wave": 15,
+      "track": null,
+      "issue": 685,
+      "status": "todo",
+      "depends_on": [
+        "h-household-store"
+      ],
+      "owns": [
+        "internal/web/middleware_household.go",
+        "internal/web/middleware_household_test.go",
+        "internal/web/middleware_household_bearer.go",
+        "internal/web/middleware_household_bearer_test.go",
+        "internal/web/nonmember/**",
+        "internal/sharing/**",
+        "internal/api/households/**",
+        "internal/llm/router/**",
+        "e2e/suspension/**",
+        "e2e/nonmember/**"
+      ],
+      "needs_migration": null,
+      "adrs": []
     }
   ],
   "shared_files": [
@@ -6837,7 +6992,7 @@
     }
   ],
   "adr_sequence": {
-    "last_used": "00060",
+    "last_used": "00062",
     "note": "00017 (cloudflared on the guest, #127) was written without drawing from the sequence; corrected 2026-10-12. 00037 and 00038 were numbered by hand in their PRs (#390, #388) and recorded here 2026-11-05."
   }
 }
