@@ -5334,7 +5334,8 @@
         "internal/web/operator/overview_templ.go",
         "internal/web/layout/layout_operator.go",
         "e2e/operator/households*.spec.ts",
-        "docs/ui/design.md"
+        "docs/ui/design.md",
+        "internal/api/households/operator*.go"
       ],
       "needs_migration": null,
       "adrs": []
@@ -5356,13 +5357,15 @@
         "internal/web/middleware_household_bearer_test.go",
         "internal/web/nonmember/**",
         "internal/sharing/**",
-        "internal/api/households/**",
         "internal/llm/router/**",
         "e2e/suspension/**",
-        "e2e/nonmember/**"
+        "e2e/nonmember/**",
+        "internal/api/households/households.go",
+        "internal/api/households/households_test.go"
       ],
       "needs_migration": null,
-      "adrs": []
+      "adrs": [],
+      "note": "ADR-00062. Check suspension with household.Store.IsSuspended (one primary-key read); the membership lookup ForEmail does not carry it. Also record last_seen_at for MCP and API requests in middleware_household_bearer.go, since ADR-00062 counts any request from a member."
     }
   ],
   "shared_files": [
