@@ -32,7 +32,7 @@ index below in the same commit.
 | [00015](00015-immutability-at-the-store-api.md) | History immutability is enforced by the store API, not the database | Accepted |
 | [00016](00016-cross-origin-protection.md) | Cross-origin requests are refused by Fetch metadata, with a SameSite=Lax session cookie | Accepted |
 | [00017](00017-cloudflared-on-the-guest.md) | cloudflared runs on the VM guest; Compose publishes gobbler on loopback only | Amended by [00027](00027-publish-on-all-interfaces.md) |
-| [00018](00018-households-as-tenants.md) | Households are tenants; a household has several members | Amended by [00031](00031-api-keys.md), [00032](00032-profiles.md), [00060](00060-recipe-share-links.md) |
+| [00018](00018-households-as-tenants.md) | Households are tenants; a household has several members | Amended by [00031](00031-api-keys.md), [00032](00032-profiles.md), [00060](00060-recipe-share-links.md), [00062](00062-operator-household-list.md) |
 | [00019](00019-sized-equipment-flag.md) | Equipment carries a hand-set `sized` flag that drives the scaled view's larger-pan hint | Accepted |
 | [00020](00020-ingest-step-graph-gap-fill-review.md) | Ingest infers the step graph by rules then LLM, the LLM fills only gaps, and review reuses the editor | Accepted |
 | [00021](00021-youtube-video-on-a-recipe.md) | A recipe may carry a YouTube video, played only on click, with its thumbnail stored in SQLite | Amended by [00023](00023-video-from-a-page-embed.md) |
@@ -74,8 +74,9 @@ index below in the same commit.
 | [00057](00057-integration-settings-in-the-database.md) | Integration settings live in the database, and their secrets are encrypted there under a key from the environment | Amended by [00054](00054-youtube-description-ingest.md), [00061](00061-maintenance-tasks.md) |
 | [00058](00058-llm-usage-and-cost.md) | Every LLM call is recorded with its cost, priced from a daily OpenRouter sync with operator overrides, and shown on an operator page | Amended by [00059](00059-llm-call-records-deleted-with-household.md), [00061](00061-maintenance-tasks.md) |
 | [00059](00059-llm-call-records-deleted-with-household.md) | A household's LLM call records are deleted with the household | Accepted |
-| [00060](00060-recipe-share-links.md) | A recipe can be shared by a link that anyone can open for 30 days | Accepted |
+| [00060](00060-recipe-share-links.md) | A recipe can be shared by a link that anyone can open for 30 days | Amended by [00062](00062-operator-household-list.md) |
 | [00061](00061-maintenance-tasks.md) | Recurring maintenance runs as tasks in one in-app runner, and ingredient densities ship in the binary | Accepted |
+| [00062](00062-operator-household-list.md) | The operator sees every household, and can rename, suspend and delete one | Accepted |
 
 ## What needs one
 

@@ -1,6 +1,6 @@
 # ADR-00018: Households are tenants; a household has several members
 
-**Status:** Amended by [ADR-00031](00031-api-keys.md), [ADR-00032](00032-profiles.md), [ADR-00060](00060-recipe-share-links.md)
+**Status:** Amended by [ADR-00031](00031-api-keys.md), [ADR-00032](00032-profiles.md), [ADR-00060](00060-recipe-share-links.md), [ADR-00062](00062-operator-household-list.md)
 
 **Date:** 2026-10-12
 
@@ -280,6 +280,11 @@ The deployment settings are operator-only because backup, storage and health
 belong to the whole deployment, not to any household. Showing them to every
 member was rejected: a member of one household would see, and could change,
 state that affects every other household.
+
+> Amended by [ADR-00062](00062-operator-household-list.md): the operator's pages also list every household with its
+> name, created date, founder, member and recipe counts, LLM cost, last activity
+> and an operator-only note, and can rename, suspend and delete a household. They
+> still show no household content.
 
 ### Todoist
 

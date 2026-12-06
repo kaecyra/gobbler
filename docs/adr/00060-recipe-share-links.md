@@ -1,6 +1,6 @@
 # ADR-00060: A recipe can be shared by a link that anyone can open for 30 days
 
-**Status:** Accepted
+**Status:** Amended by [ADR-00062](00062-operator-household-list.md)
 
 **Date:** 2026-12-05
 
@@ -92,6 +92,8 @@ cryptographically secure source and rejection sampling, as in ADR-00028, which
 gives about 131 bits. It is unique across all links, enforced by the schema. A
 token is compared exactly. An unknown, a revoked and an expired token get the
 same 404.
+
+> Amended by [ADR-00062](00062-operator-household-list.md): a link of a suspended household gets the same 404.
 
 ### The shared page
 
