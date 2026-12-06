@@ -1,8 +1,37 @@
-# Overseer handoff: 2026-11-11, wave 13 done; nothing dispatchable without owner input
+# Overseer handoff: 2026-12-06, wave 14 done; nothing dispatchable without owner input
 
 This file holds the volatile state the graph does not. The durable record is `docs/plan/graph.json`. Read `VERSION` on main for the current version; do not trust a number written here.
 
 **Keep this file current.** Update it at every task start and stop, and commit it straight to `main` as bookkeeping. Every session ends on a handoff.
+
+## Wave 14 round 3 (2026-12-06): share-links track finished
+
+Nothing is in flight, no worktrees are on disk, and no PRs are open. `VERSION` on main is 0.157.0. Every wave 14 node is merged.
+
+**Merged:**
+
+| Node | Issue | PR | SHA |
+|---|---|---|---|
+| s-share-public-page | #651 | #668 | 454d2e28 |
+| s-share-signup-dialog | #652 | #672 | 6e4b9532 |
+
+Dispatcher graph PRs merged on validate alone (lane widenings onto files only merged nodes owned): #667, #669, #670 (s-share-public-page: the add-from-link store and service path, layout icon set and meta row, sharing.go), #671 (s-share-signup-dialog: SignupOpen, shared.css, docs/ui/design.md).
+
+**Deploy:** the share-links track is complete, so 0.157.0 is the deployable end of it. It carries migrations 00044 and 00045 (from #658 and #660) and no new `.env` setting. Sign-up from shared recipes is off until the operator turns it on in settings. The VM's version is not recorded: `/healthz` reports no version, and the last deploy on record was 0.149.0 or later.
+
+**Review notes:**
+- #668 took two review rounds, both on the pending add after sign-in. `?add=1` alone could make a signed-in member add a recipe from a cross-site link. A GET `/signin` could set the pending mark cross-site. It is now a POST-only route behind CrossOriginProtection that sets an HttpOnly SameSite=Lax cookie bound to the token.
+- #672 edited one existing line of the append-only `internal/web/routes.go` (`mountShared`) to pass the household service. The dispatcher accepted it as the only way to wire that dependency.
+- Screenshots for #672 are on `pr-assets` under `672/`.
+
+**Notes for the next dispatcher:**
+- The host plugin mirror is still older than 0.20.1, so boards were rendered `--local` in the container. Their PR and CI state was not refreshed.
+- `git worktree remove` reported "not a working tree" twice after a host-side `gh pr merge --delete-branch`. The worktree and branch were already gone, so check `git worktree list` before cleaning up.
+- Container git and host git race on `.git/index.lock` straight after a host push or fetch. Check `git status` and retry; nothing was lost.
+
+**Numbers:** ADRs last used 00060. Schema migrations last used 00045.
+
+**Still open:** whether MCP agent imports get the LLM fallback provider. Blocked or parked: l-meal-planning (#38), i-site-extractors (#193), o-demo-reseed (#432).
 
 ## Wave 14 rounds 1-2 (2026-12-05/06): share links, four of six nodes merged
 

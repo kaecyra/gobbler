@@ -5172,7 +5172,7 @@
       "wave": 14,
       "track": null,
       "issue": 652,
-      "status": "todo",
+      "status": "merged",
       "depends_on": [
         "s-share-public-page",
         "s-share-signup-setting"
@@ -6828,6 +6828,12 @@
       "title": "Public shared-recipe page",
       "merged": "454d2e28",
       "note": "ADR-00060 'The shared page' and 'Who sees what'; mockup states 1-3. /shared/ prefix on the public list; anonymous relation in profile visibility; picture under the share's path; add-to-library writes origin columns. routes.go is append-only shared. Also correct two claims s-share-links-ui (#650) made false: docs/design.md's web/sharing line ('the share inbox and send form' is now the Share dialog plus the inbox) and internal/web/layout/layout_test.go's /shares/new/7 nav case (that page is gone)."
+    },
+    {
+      "id": "s-share-signup-dialog",
+      "title": "Start-a-household dialog on the shared page",
+      "merged": "6e4b9532",
+      "note": "ADR-00060; mockup states 4-5. Dialog only: calls s-share-signup-setting's household creation, then adds the recipe."
     }
   ],
   "adr_sequence": {
