@@ -488,17 +488,16 @@ templ controls(v view) {
 					}
 				>{ p.Label }</a>
 			}
+			<form class="servings" method="get" action={ templ.SafeURL(v.href("", "", "")) } hx-get={ v.href("", "", "") } hx-target="#recipe" hx-select="#recipe" hx-swap="outerHTML" hx-push-url="true">
+				<input type="text" name="servings" inputmode="decimal" value={ v.Opts.Servings } size="4" placeholder="Serves" aria-label="Servings"/>
+				if v.Opts.Units != "" {
+					<input type="hidden" name="units" value={ v.Opts.Units }/>
+				}
+				<button type="submit" aria-label="Scale to servings" title="Scale to servings">
+					@layout.Icon(layout.IconCheck)
+				</button>
+			</form>
 		</div>
-		<form class="servings" method="get" action={ templ.SafeURL(v.href("", "", "")) } hx-get={ v.href("", "", "") } hx-target="#recipe" hx-select="#recipe" hx-swap="outerHTML" hx-push-url="true">
-			<label>
-				Servings
-				<input type="text" name="servings" inputmode="decimal" value={ v.Opts.Servings } size="4"/>
-			</label>
-			if v.Opts.Units != "" {
-				<input type="hidden" name="units" value={ v.Opts.Units }/>
-			}
-			<button type="submit" class="btn">Scale</button>
-		</form>
 		<div class="seg" role="group" aria-label="Units">
 			for _, m := range unitModes {
 				<a

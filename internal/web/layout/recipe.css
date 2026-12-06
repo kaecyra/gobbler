@@ -78,19 +78,37 @@
 }
 .recipe-controls .grow { flex: 1; }
 .recipe-controls .seg > a { min-height: var(--tap); }
-.servings { display: inline-flex; align-items: center; gap: 8px; margin: 0; }
-.servings label { display: inline-flex; align-items: center; gap: 8px; font-weight: 600; }
+/* The servings box is the scale rail's last segment, after a hairline: no
+   visible label (aria-label and placeholder name it) and an icon submit. */
+.servings { display: inline-flex; align-items: center; margin: 0 0 0 6px; padding-left: 6px; border-left: 1px solid var(--line); }
 .servings input {
-  width: 5em;
+  width: 4.6em;
   min-height: var(--tap);
   padding: 6px 10px;
-  border: 1px solid var(--line);
-  border-radius: var(--r);
+  border: 0;
+  border-radius: var(--r-sm);
   background: var(--card);
   color: var(--ink);
   font: inherit;
+  font-size: 15.5px;
+  font-weight: 600;
 }
-/* Add to shopping list and Cook mode: square icon buttons, named by aria-label and title. */
+.servings input::placeholder { color: var(--ink-3); font-weight: 500; }
+.servings button {
+  display: inline-grid;
+  place-items: center;
+  width: 40px;
+  min-height: var(--tap);
+  padding: 0;
+  border: 0;
+  border-radius: var(--r-sm);
+  background: none;
+  color: var(--ink-2);
+  cursor: pointer;
+}
+/* The check is drawn heavy for small ticks; at 20px the mockup's line is half that. */
+.servings button svg { width: 20px; height: 20px; stroke-width: 2.2; }
+/* Share, Add to shopping list and Cook mode: square icon buttons, named by aria-label and title. */
 .recipe-actions { display: flex; gap: 8px; }
 .iconbtn { width: var(--tap); padding: 0; }
 .iconbtn svg { width: 22px; height: 22px; }

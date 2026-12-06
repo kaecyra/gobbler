@@ -196,6 +196,12 @@ Copy these from the `:root` block of [`mockup.html`](mockup.html), including its
   stays put when the recipe is scaled. A recipe without a video shows nothing.
 - **Cook mode.** The entry is labelled "Cook mode", never "Start cooking". It
   sits in the recipe view's controls row, not as a big button under the title.
+- **Controls row.** The scale rail (½×, 1×, 2×, 3×) ends with the servings
+  box, after a hairline: no visible label, the placeholder "Serves", the
+  accessible name "Servings", and a `layout.IconCheck` button named "Scale to
+  servings" that submits it. Share, Add to shopping list and Cook mode are
+  square icon buttons (`.btn iconbtn`) named by aria-label and title; Share is
+  drawn with `layout.IconShare`.
 - **Low confidence** (review screen). A grain-coloured mark on the source line
   and a dot on the parsed line, with a hint. No left border. A low recipe
   field (name, servings, calories and the rest) keeps its grain tint, and its

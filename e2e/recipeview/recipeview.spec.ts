@@ -117,7 +117,7 @@ test('the Edit link opens the editor form for that recipe', async ({ page }) => 
 test('the Share button opens the Share dialog for that recipe, and the menu has no Share entry', async ({ page }) => {
   await page.goto(`/recipes/${id}`);
   await expect(page.locator('aside a', { hasText: /^Share$/ })).toHaveCount(0);
-  await page.getByTestId('share-open').click();
+  await page.getByRole('button', { name: 'Share', exact: true }).click();
   await expect(page.getByTestId('share-links-dialog').getByRole('heading', { name: 'Share', exact: true })).toBeVisible();
 });
 
@@ -155,8 +155,10 @@ test('scaling by a preset swaps the recipe in place and keeps the URL shareable'
 
 test('scaling to a serving count', async ({ page }) => {
   await page.goto(`/recipes/${id}`);
-  await page.getByLabel('Servings').fill('2');
-  await page.getByRole('button', { name: 'Scale' }).click();
+  // The servings box and its button are the scale rail's last segment.
+  const rail = page.getByRole('group', { name: 'Scale' });
+  await rail.getByRole('textbox', { name: 'Servings' }).fill('2');
+  await rail.getByRole('button', { name: 'Scale to servings', exact: true }).click();
   await expect(page.getByTestId('servings')).toHaveText('2');
   await expect(page.getByText('2/3 cup e2e flour')).toBeVisible();
 });
@@ -178,8 +180,8 @@ test('unit modes convert the view and combine with scaling', async ({ page }) =>
 
 test('a servings value that cannot be used shows a message in place', async ({ page }) => {
   await page.goto(`/recipes/${id}`);
-  await page.getByLabel('Servings').fill('0');
-  await page.getByRole('button', { name: 'Scale' }).click();
+  await page.getByRole('textbox', { name: 'Servings' }).fill('0');
+  await page.getByRole('button', { name: 'Scale to servings', exact: true }).click();
   await expect(page.getByTestId('view-error')).toContainText('cannot be used');
   // The recipe stays on screen and the bad value does not reach the address bar.
   await expect(page.getByText('1 1/3 cup e2e flour')).toBeVisible();
