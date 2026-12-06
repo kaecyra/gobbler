@@ -5097,7 +5097,7 @@
       "wave": 14,
       "track": null,
       "issue": 650,
-      "status": "todo",
+      "status": "merged",
       "depends_on": [
         "s-share-link-store",
         "s-share-origin"
@@ -6799,6 +6799,12 @@
       "title": "Share links in the store, with 30-day expiry",
       "merged": "ff5976f8",
       "note": "ADR-00060 'Share links'. Migration 00045. Table, 22-char base62 token, make/list/revoke/resolve; unknown, revoked and expired resolve alike. Runs alongside s-share-origin: whichever merges second rebases and reruns make generate (storedb/models.go)."
+    },
+    {
+      "id": "s-share-links-ui",
+      "title": "Share links dialog on the recipe page",
+      "merged": "049d6551",
+      "note": "Mockup docs/ui/share-mockup.html state 'Sender's links', approved 2026-12-05. Screenshot side by side with the mockup in the PR."
     }
   ],
   "adr_sequence": {
