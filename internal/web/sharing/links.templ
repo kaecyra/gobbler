@@ -9,11 +9,10 @@ import (
 // ShareButton opens the Share dialog and fetches its body from the server, so a
 // recipe page does no share-link work until it is pressed. Script-driven
 // (links.js and htmx), so it does nothing without scripts. It sits in the recipe
-// page's controls row.
+// page's controls row as a square icon button, named by aria-label and title.
 templ ShareButton(recipeID int64) {
-	<button type="button" class="btn sl-open" data-share-open hx-get={ OpenPath(recipeID) } hx-target="#share-links-body" hx-swap="outerHTML" data-fail="Could not load the links." data-testid="share-open">
-		@layout.Icon(layout.IconLink)
-		Share
+	<button type="button" class="btn iconbtn sl-open" data-share-open hx-get={ OpenPath(recipeID) } hx-target="#share-links-body" hx-swap="outerHTML" data-fail="Could not load the links." aria-label="Share" title="Share" data-testid="share-open">
+		@layout.Icon(layout.IconShare)
 	</button>
 }
 

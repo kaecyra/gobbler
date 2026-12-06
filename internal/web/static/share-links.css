@@ -40,4 +40,4 @@
 .sl-acts { display: flex; flex-direction: column; margin: 0; }
 .sl-acts .btn { width: 100%; }
 .sl-problem { margin: 12px 0 0; color: var(--wattle-ink); font-weight: 600; }
-.sl-open svg, .sl-acts svg { flex: none; width: 18px; height: 18px; }
+.sl-acts svg { flex: none; width: 18px; height: 18px; }
