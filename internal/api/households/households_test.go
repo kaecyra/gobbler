@@ -322,6 +322,28 @@ func TestSignupCreatesAHouseholdWhileTheSettingIsOn(t *testing.T) {
 	}
 }
 
+func TestSignupOpenFollowsTheSetting(t *testing.T) {
+	f := newFixture(t)
+	ctx := context.Background()
+	for name, c := range map[string]struct {
+		v    households.SettingValues
+		want bool
+	}{
+		"on":          {fakeValues{v: households.SignupOn}, true},
+		"no settings": {nil, false},
+		"never saved": {fakeValues{err: settings.ErrUnset}, false},
+		"saved other": {fakeValues{v: "off"}, false},
+	} {
+		if got, err := signupService(t, f, c.v).SignupOpen(ctx); err != nil || got != c.want {
+			t.Errorf("%s: SignupOpen = %v, %v, want %v", name, got, err, c.want)
+		}
+	}
+	boom := errors.New("disk gone")
+	if _, err := signupService(t, f, fakeValues{err: boom}).SignupOpen(ctx); !errors.Is(err, boom) {
+		t.Errorf("SignupOpen with an unreadable setting = %v, want the read error", err)
+	}
+}
+
 func TestSignupIsRefusedWhileTheSettingIsOff(t *testing.T) {
 	f := newFixture(t)
 	ctx := context.Background()

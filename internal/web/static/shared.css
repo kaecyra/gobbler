@@ -1,6 +1,6 @@
 /* The public page of a share link (internal/web/shared), after
-   docs/ui/share-mockup.html, states "Not signed in", "Dialog closed" and "Other
-   household". Colours, radii and fonts are the tokens. */
+   docs/ui/share-mockup.html, states "Not signed in", "Dialog closed", "Other
+   household" and the two for a person in no household. Colours, radii and fonts are the tokens. */
 
 /* Who shared it: a quiet box where the household's breadcrumb would be. */
 .sharedby {
@@ -52,3 +52,12 @@ body:has(.sg-dialog[open]) :is(header.top, main > :not(.sg-dialog)) {
 .sg-acts form { margin: 0; }
 .sg-acts .btn { width: 100%; }
 .sg-google svg { flex: none; }
+
+/* The household-name field of the start-a-household dialog. */
+.sg-start { display: flex; flex-direction: column; gap: 14px; margin: 0; }
+.sg-label { display: block; margin: 4px 0 6px; text-align: left; font-size: 14px; font-weight: 600; color: var(--ink-2); }
+.sg-input {
+  display: block; width: 100%; min-height: var(--tap); padding: 8px 12px; box-sizing: border-box;
+  border: 1px solid var(--line); border-radius: var(--r); background: var(--card); color: var(--ink); font: inherit;
+}
+.sg-input:focus-visible { border-color: var(--wattle); outline: none; }
