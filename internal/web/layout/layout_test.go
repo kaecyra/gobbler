@@ -354,6 +354,26 @@ func TestSectionsMenuHoldsOnlySections(t *testing.T) {
 	}
 }
 
+// ADR-00060: /shared/{token} joins the public list as a second prefix, and a
+// path that only starts with the same letters, or with the prefix's dot
+// segments, does not become public.
+func TestIsPublicSharedPrefix(t *testing.T) {
+	cases := map[string]bool{
+		"/shared/aaaaaaaaaaaaaaaaaaaaaa":         true,
+		"/shared/aaaaaaaaaaaaaaaaaaaaaa/picture": true,
+		"/sharedx":                               false,
+		"/sharedx/aaaaaaaaaaaaaaaaaaaaaa":        false,
+		"/shared":                                false,
+		"/shares":                                false,
+		"/recipes/1":                             false,
+	}
+	for p, want := range cases {
+		if got := IsPublic(p); got != want {
+			t.Errorf("IsPublic(%q) = %v, want %v", p, got, want)
+		}
+	}
+}
+
 func TestAdmits(t *testing.T) {
 	cases := []struct {
 		path             string
@@ -375,6 +395,12 @@ func TestAdmits(t *testing.T) {
 		{InvitationsPath + "/7", false, false, true},
 		{InvitationsPath, false, false, false},
 		{"/static/app.css", false, false, true},
+		// ADR-00060: a shared recipe's page is public, and so is what it draws;
+		// a path that only starts with the same letters is not.
+		{SharedPrefix + "aaaaaaaaaaaaaaaaaaaaaa", false, false, true},
+		{SharedPrefix + "aaaaaaaaaaaaaaaaaaaaaa/picture", false, false, true},
+		{"/sharedx", false, false, false},
+		{"/shared", false, false, false},
 		{"/", false, false, false},
 		{"/", true, false, true},
 		{SignInPath, false, false, true},
