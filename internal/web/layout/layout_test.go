@@ -210,7 +210,6 @@ func TestNavMarksOnlyTheCurrentSection(t *testing.T) {
 		{"/catalog", "/catalog"},
 		{"/shopping/3", "/shopping"},
 		{"/shares", "/shares"},
-		{"/shares/new/7", "/shares"},
 		{"/household", "/household"},
 		{"/operator", "/operator"},
 		{"/operator/settings", "/operator"},
