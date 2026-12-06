@@ -58,3 +58,23 @@ func TestAsShowsOnlyWhatVisibleAllows(t *testing.T) {
 		t.Errorf("As(unknown relation) = %+v, want nothing", got)
 	}
 }
+
+// ADR-00060: an anonymous viewer of a shared page sees a display name and an
+// avatar, never the email, and no local-part fallback for a missing name.
+func TestAnonymousSeesNameAndAvatarNotEmail(t *testing.T) {
+	if Visible(Anonymous, FieldEmail) {
+		t.Error("an anonymous viewer sees the email")
+	}
+	for _, f := range []Field{FieldDisplayName, FieldAvatar} {
+		if !Visible(Anonymous, f) {
+			t.Errorf("Visible(Anonymous, %q) = false, want true", f)
+		}
+	}
+	p := Profile{Email: "ann@example.com", DisplayName: "Ann B", Avatar: "media/1"}
+	if got, want := p.As(Anonymous), (Shown{Name: "Ann B", Avatar: "media/1", Seed: "ann@example.com"}); got != want {
+		t.Errorf("As(Anonymous) = %+v, want %+v", got, want)
+	}
+	if got := (Profile{Email: "ann@example.com"}).As(Anonymous).Name; got != "" {
+		t.Errorf("a profile with no display name shows %q to an anonymous viewer, want empty so the caller names the household", got)
+	}
+}

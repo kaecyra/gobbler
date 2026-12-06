@@ -373,6 +373,12 @@ func (w withAvatars) ByAddress(ctx context.Context, address string) (profile.Pro
 	return p, err
 }
 
+func (w withAvatars) ByEmail(ctx context.Context, email string) (profile.Profile, error) {
+	p, err := w.Profiles.ByEmail(ctx, email)
+	p.Avatar = w.keys[p.Email]
+	return p, err
+}
+
 // OpenAvatar takes an address and no relation: the service works the relation
 // out from the Caller, so there is no subject for a caller to forge, and what
 // is read is the avatar of the profile the address names.
@@ -416,5 +422,63 @@ func TestOpenAvatarReadsTheAvatarOfTheAddressedProfile(t *testing.T) {
 	// know sees no avatar.
 	if got := profile.AvatarKey(profile.Subject{Profile: profile.Profile{Avatar: annKey}, Relation: "unknown"}); got != "" {
 		t.Errorf("AvatarKey for an unknown relation = %q, want none", got)
+	}
+}
+
+// ADR-00060: whoever opens a share link sees its maker's display name and
+// avatar, and a person with no display name shows as the household that
+// shared, never as the local part of their email.
+func TestSharedByShowsANameAndAvatarNeverTheEmail(t *testing.T) {
+	f := newFixture(t, true)
+	ctx := context.Background()
+	if _, err := f.svc.Own(ctx, f.ann); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.svc.Rename(ctx, f.ann, "Ann B"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.svc.Own(ctx, f.bob); err != nil {
+		t.Fatal(err)
+	}
+
+	named, err := f.svc.SharedBy(ctx, annEmail, "Smiths")
+	if err != nil || named.Name != "Ann B" || named.Email != "" {
+		t.Errorf("a named person = %+v (%v), want the display name and no email", named, err)
+	}
+	unnamed, err := f.svc.SharedBy(ctx, bobEmail, "Smiths")
+	if err != nil || unnamed.Name != "Smiths" || unnamed.Email != "" {
+		t.Errorf("a person with no display name = %+v (%v), want the household's name, never %q", unnamed, err, "bob")
+	}
+	// Someone who never opened their profile has none stored; that is no error.
+	never, err := f.svc.SharedBy(ctx, "never@example.com", "Smiths")
+	if err != nil || never.Name != "Smiths" {
+		t.Errorf("a person with no profile = %+v (%v), want the household's name", never, err)
+	}
+}
+
+func TestOpenSharedByAvatarReadsOnlyAnUploadedAvatar(t *testing.T) {
+	f := newFixture(t, true)
+	ctx := context.Background()
+	key := "people/ann/avatar/v1.webp"
+	if err := f.media.Put(ctx, key, []byte("ann's picture"), "image/webp"); err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []profile.Caller{f.ann, f.bob} {
+		if _, err := f.svc.Own(ctx, c); err != nil {
+			t.Fatal(err)
+		}
+	}
+	svc, err := profile.New(profile.Deps{
+		Profiles:   withAvatars{f.profiles, map[string]string{annEmail: key}},
+		Households: f.households, Keys: f.keys, Grants: f.grants, Avatars: f.avatars,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if b, err := svc.OpenSharedByAvatar(ctx, annEmail); err != nil || string(b) != "ann's picture" {
+		t.Errorf("OpenSharedByAvatar = %q (%v), want ann's picture", b, err)
+	}
+	if _, err := svc.OpenSharedByAvatar(ctx, bobEmail); !errors.Is(err, profile.ErrNotFound) {
+		t.Errorf("a person with no avatar = %v, want ErrNotFound", err)
 	}
 }

@@ -17,6 +17,10 @@ const (
 	Friend Relation = "friend"
 	// Other is any other signed-in person who was given the address.
 	Other Relation = "other"
+	// Anonymous is a viewer with no identity, who opened a shared recipe's
+	// public page (ADR-00060). It is for a person's name and avatar on that
+	// page and for nothing else.
+	Anonymous Relation = "anonymous"
 )
 
 // Field is one thing a profile shows.
@@ -33,12 +37,15 @@ const (
 // another person's profile. Every page or fragment that shows a person's
 // fields asks it, so a limit added later changes this function and no page.
 //
-// Today every known relation sees every known field. An unknown relation or
-// field sees nothing, so a new one added without a decision here is hidden
+// Every signed-in relation sees every known field. An anonymous viewer sees a
+// display name and an avatar, never an email (ADR-00060). An unknown relation
+// or field sees nothing, so a new one added without a decision here is hidden
 // rather than leaked.
 func Visible(rel Relation, f Field) bool {
 	switch rel {
 	case Self, SameHousehold, Friend, Other:
+	case Anonymous:
+		return f == FieldDisplayName || f == FieldAvatar
 	default:
 		return false
 	}
@@ -69,7 +76,10 @@ func RelationBetween(viewer, subject string, sameHousehold bool) Relation {
 // Visible allowed it, and is empty otherwise.
 type Shown struct {
 	Email string
-	// Name is the display name, or the email's local part when none is set.
+	// Name is the display name, or the email's local part when none is set. To
+	// an anonymous viewer it is the display name alone, empty when none is
+	// set, so the caller falls back to the household's name and never to the
+	// email's local part (ADR-00060).
 	Name string
 	// Avatar is the reference to an uploaded picture, empty until one is.
 	Avatar string
@@ -87,6 +97,9 @@ func (p Profile) As(rel Relation) Shown {
 	}
 	if Visible(rel, FieldDisplayName) {
 		s.Name = p.Name()
+		if rel == Anonymous {
+			s.Name = p.DisplayName
+		}
 	}
 	if Visible(rel, FieldAvatar) {
 		s.Avatar = p.Avatar
