@@ -49,7 +49,7 @@ templ dialog(p Page) {
 	<link rel="stylesheet" href={ StylesheetPath }/>
 	<script src={ ScriptPath } defer></script>
 	if p.Viewer == stranger {
-		<dialog class="sg-dialog" id="shared-gate" aria-labelledby="shared-gate-h" data-testid="shared-gate">
+		<dialog class="sg-dialog" id="shared-gate" aria-labelledby="shared-gate-h" tabindex="-1" data-testid="shared-gate">
 			<button type="button" class="sg-x" data-gate-close aria-label="Close" data-testid="shared-gate-close">
 				@layout.Icon(layout.IconClose)
 			</button>

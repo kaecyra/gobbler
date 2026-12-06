@@ -10,6 +10,10 @@
 .sharedby b { color: var(--ink); font-weight: 650; }
 .sharedby-av { display: block; flex: none; width: 32px; height: 32px; border-radius: var(--r); overflow: hidden; }
 
+/* The household's own sections are not the visitor's to wander from here: the
+   mockup keeps the nav's place and hides it. */
+body:has(.sharedby) .tabs { visibility: hidden; }
+
 /* A shared recipe has no rating to show, and "New" would say it was never
    rated: the household's rating is its own. */
 body:has(.sharedby) [data-testid="rating-new"] { display: none; }
@@ -31,6 +35,7 @@ body:has(.sg-dialog[open]) :is(header.top, main > :not(.sg-dialog)) {
   box-shadow: var(--shadow), 0 0 0 100vmax color-mix(in srgb, var(--paper) 45%, transparent);
 }
 .sg-dialog::backdrop { background: transparent; }
+.sg-dialog:focus { outline: none; }
 .sg-x {
   position: absolute; top: 8px; right: 8px; width: var(--tap); height: var(--tap);
   display: grid; place-items: center; border: 0; background: none; border-radius: var(--r);

@@ -203,7 +203,7 @@ func dialog(p Page) templ.Component {
 			return templ_7745c5c3_Err
 		}
 		if p.Viewer == stranger {
-			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 12, "<dialog class=\"sg-dialog\" id=\"shared-gate\" aria-labelledby=\"shared-gate-h\" data-testid=\"shared-gate\"><button type=\"button\" class=\"sg-x\" data-gate-close aria-label=\"Close\" data-testid=\"shared-gate-close\">")
+			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 12, "<dialog class=\"sg-dialog\" id=\"shared-gate\" aria-labelledby=\"shared-gate-h\" tabindex=\"-1\" data-testid=\"shared-gate\"><button type=\"button\" class=\"sg-x\" data-gate-close aria-label=\"Close\" data-testid=\"shared-gate-close\">")
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}

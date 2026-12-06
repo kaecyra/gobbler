@@ -14,6 +14,9 @@
   var gate = document.getElementById('shared-gate');
   if (gate && typeof gate.showModal === 'function') {
     gate.showModal();
+    // Focus the dialog itself, not its first control, so no ring is drawn on the
+    // close button before anyone has pressed a key; Tab still reaches the controls.
+    gate.focus();
     gate.addEventListener('click', function (e) {
       if (e.target.closest && e.target.closest('[data-gate-close]')) gate.close();
     });
