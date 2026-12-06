@@ -223,6 +223,7 @@ export interface Ids {
   operatorInvitation: string;
   promotion: number;
   share: number;
+  link: number;
   /** The id of DEV's household API key. */
   key: number;
   /** DEV's profile address, and the id of DEV's personal API key on it. */
@@ -311,10 +312,12 @@ export async function populate(dev: APIRequestContext, op: APIRequestContext, re
   await ok(dev, 'POST', `/recipes/${recipe}/journal/made`, { comment: 'tenancy made-it' });
   await ok(dev, 'POST', `/recipes/${recipe}/journal/rating`, { rating: '4' });
   await ok(dev, 'POST', `/shares/new/${recipe}`, { email: shareTo });
+  await ok(dev, 'POST', `/shares/links/new/${recipe}`);
+  const link = lastId(await page(dev, `/shares/links/${recipe}`), /\/shares\/links\/(\d+)\/revoke/g, 'share link');
   await ok(dev, 'POST', '/household/keys', { name: KEY_NAME, lifetime: '30d' });
   await ok(dev, 'POST', '/household/style', { style: HOUSE_STYLE });
   const key = lastId(await page(dev, '/household'), /\/household\/keys\/(\d+)\/revoke/g, 'household key');
-  return { recipe, list, entry, manual, ingredient, token, joinInvitation, operatorInvitation, promotion, share: 0, key, profile: '', personalKey: 0, otherProfile: '' };
+  return { recipe, list, entry, manual, ingredient, token, joinInvitation, operatorInvitation, promotion, share: 0, link, key, profile: '', personalKey: 0, otherProfile: '' };
 }
 
 /**
@@ -401,6 +404,10 @@ export async function expectUntouched(ids: Ids, who: { dev: APIRequestContext; o
   expect(await page(op, '/operator/promotions')).toContain(`/operator/promotions/${ids.promotion}`);
   // The share is still pending for the household it was sent to.
   expect(await page(third, '/shares')).toContain(`/shares/${ids.share}/accept`);
+  // The share link is still live, and nobody made a second one on DEV's recipe.
+  const recipePage = await page(dev, `/shares/links/${ids.recipe}`);
+  expect(recipePage).toContain(`/shares/links/${ids.link}/revoke`);
+  expect(new Set(recipePage.match(/\/shares\/links\/\d+\/revoke/g))).toEqual(new Set([`/shares/links/${ids.link}/revoke`]));
   // And the other household's own data is its own.
   const others = await page(other, '/shopping');
   expect(others).toContain('Other weekly list');
@@ -460,9 +467,6 @@ export const UNPOPULATED: Record<string, string> = {
   recipe_special_times:
     'no web form creates special times: the editor only preserves them and an LLM draft is the only source, which e2e never runs. ' +
     'Deleting a recipe empties the table (internal/store/recipe_test.go), and household deletion reaches it through the same cascade from recipes.',
-  share_links:
-    'no page makes a share link yet: the store and service exist (ADR-00060) and the recipe page that makes them comes in a later node, which removes this entry. ' +
-    'Household deletion reaches it through the household_id cascade (TestDeletingAHouseholdDeletesItsShareLinks in internal/store/sharelink_test.go).',
 };
 
 /**

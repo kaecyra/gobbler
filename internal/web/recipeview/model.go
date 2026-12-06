@@ -87,6 +87,10 @@ type view struct {
 	// arrive by a share (ADR-00060).
 	Shared *sharedView
 
+	// Share shows the Share button and its empty dialog, whose body the button
+	// fetches when pressed (ADR-00060); false when share links are not wired.
+	Share bool
+
 	// Proposal is the recipe's pending proposed edit, marked on the page; nil
 	// when it has none (ADR-00035).
 	Proposal *proposalView

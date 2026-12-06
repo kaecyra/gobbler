@@ -114,11 +114,11 @@ test('the Edit link opens the editor form for that recipe', async ({ page }) => 
   await expect(page.locator('form#editor')).toBeVisible();
 });
 
-test('the Share link opens the send form for that recipe', async ({ page }) => {
+test('the Share button opens the Share dialog for that recipe, and the menu has no Share entry', async ({ page }) => {
   await page.goto(`/recipes/${id}`);
-  await page.getByTestId('share-link').click();
-  await expect(page).toHaveURL(new RegExp(`/shares/new/${id}$`));
-  await expect(page.getByTestId('recipe-name')).toBeVisible();
+  await expect(page.locator('aside a', { hasText: /^Share$/ })).toHaveCount(0);
+  await page.getByTestId('share-open').click();
+  await expect(page.getByTestId('share-links-dialog').getByRole('heading', { name: 'Share', exact: true })).toBeVisible();
 });
 
 test('a passive step shows the work that can be done meanwhile', async ({ page }) => {

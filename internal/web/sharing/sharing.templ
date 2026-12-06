@@ -36,34 +36,3 @@ templ inboxPage(v inboxView) {
 		</div>
 	}
 }
-
-templ sendPage(v sendView) {
-	@layout.Page("Share a recipe") {
-		<div class="pg">
-			<div class="screen-h">
-				<div>
-					<h1>Share <span data-testid="recipe-name">{ v.RecipeName }</span></h1>
-					<p>Name a member of the household to send it to. They get a copy to accept or decline; later edits on either side stay on that side. Your notes, history and rating are not sent.</p>
-				</div>
-			</div>
-			<section class="panel">
-				<form class="fields" method="post" action={ templ.SafeURL(v.Action()) }>
-					<label>Email address <input type="email" name="email" required/></label>
-					<button type="submit" class="btn accent">Send a copy</button>
-				</form>
-			</section>
-		</div>
-	}
-}
-
-templ sentPage() {
-	@layout.Page("Recipe sent") {
-		<div class="pg">
-			<div class="screen-h"><h1>Sent</h1></div>
-			<section class="panel">
-				<p data-testid="sent">If that address belongs to a member of a household, the recipe is now waiting for them to accept it.</p>
-				<p><a class="link" href="/recipes">Back to recipes</a></p>
-			</section>
-		</div>
-	}
-}

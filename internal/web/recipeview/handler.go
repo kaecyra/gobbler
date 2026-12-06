@@ -67,6 +67,9 @@ type Deps struct {
 	// Pictures gives the address of the recipe's picture. Nil shows the
 	// placeholder band for every recipe.
 	Pictures Pictures
+	// ShareLinks shows the Share button and its dialog on the recipe page
+	// (ADR-00060). The dialog's body is not read here: the button fetches it.
+	ShareLinks bool
 }
 
 // Pictures finds the picture of a recipe (ADR-00039). The picture package's
@@ -234,6 +237,7 @@ func handle(d Deps) http.HandlerFunc {
 			layout.WriteError(w, r, err)
 			return
 		}
+		v.Share = d.ShareLinks
 		layout.Render(w, r, http.StatusOK, recipePage(v))
 	}
 }

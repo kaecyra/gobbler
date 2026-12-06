@@ -123,17 +123,17 @@ test('an import carries no re-import callout and no Keep current picture; its re
   await openSaved(p);
   await expect(p).toHaveURL(/\/recipes\/\d+(?:-[a-z0-9-]*)?$/);
   recipeId = p.url().match(/\/recipes\/(\d+)(?:-[a-z0-9-]*)?$/)![1]!;
-  // ADR-00042 obligation 9: the button is among the action links, after Share and above Delete.
+  // ADR-00042 obligation 9: the button is among the action links, after Edit and above Delete.
   const button = p.getByTestId('reimport-button');
   await expect(button).toHaveText('Re-import from source');
   await expect(p.getByTestId('reimport-banner')).toHaveCount(0);
   const links = await p.locator('aside .tool-links li').allInnerTexts();
-  expect(links.map((l) => l.trim())).toEqual(['History', 'Edit', 'Share', 'Re-import from source']);
+  expect(links.map((l) => l.trim())).toEqual(['History', 'Edit', 'Re-import from source']);
   const order = await p.locator('aside').evaluate((aside) => {
-    const all = [...aside.querySelectorAll('[data-testid=share-link], [data-testid=reimport-button], [data-testid=delete-link]')];
+    const all = [...aside.querySelectorAll('[data-testid=edit-link], [data-testid=reimport-button], [data-testid=delete-link]')];
     return all.map((e) => e.getAttribute('data-testid'));
   });
-  expect(order).toEqual(['share-link', 'reimport-button', 'delete-link']);
+  expect(order).toEqual(['edit-link', 'reimport-button', 'delete-link']);
   expect(await button.evaluate((b) => b.closest('form')?.method)).toBe('post');
   expect((await button.boundingBox())!.height).toBeGreaterThanOrEqual(44);
 });

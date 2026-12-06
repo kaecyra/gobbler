@@ -1,0 +1,43 @@
+/* The share links dialog on the recipe page (ADR-00060), after
+   docs/ui/share-mockup.html, state "Sender's links". Colours, radii and fonts
+   are the tokens. */
+.sl-dialog {
+  width: min(520px, calc(100vw - 32px)); max-width: none; max-height: calc(100vh - 32px); overflow: auto;
+  padding: 22px 26px 24px; background: var(--card); color: var(--ink);
+  border: 0; border-radius: var(--r); text-align: left;
+  /* ::backdrop does not reliably inherit the page's custom properties, so the
+     dim is a shadow of the dialog itself, which does (profile.css). */
+  box-shadow: var(--shadow), 0 0 0 100vmax color-mix(in srgb, var(--paper) 45%, transparent);
+}
+.sl-dialog::backdrop { background: transparent; }
+.sl-dialog h2 { font-family: var(--f-display); font-size: 23px; line-height: 1.25; margin: 4px 0 8px; color: var(--ink); }
+.sl-x {
+  position: absolute; top: 8px; right: 8px; width: var(--tap); height: var(--tap);
+  display: grid; place-items: center; border: 0; background: none; border-radius: var(--r);
+  color: var(--ink-3); cursor: pointer;
+}
+.sl-x:hover { background: var(--sunk); color: var(--ink); }
+.sl-x svg { width: 20px; height: 20px; }
+.sl-sec { display: block; margin: 14px 0 8px; }
+.sl-send { display: flex; gap: 8px; margin: 0 0 4px; }
+.sl-send input {
+  flex: 1; min-width: 0; min-height: var(--tap); padding: 8px 12px; font: inherit; font-size: 16px;
+  color: var(--ink); background: var(--card); border: 1px solid var(--line); border-radius: var(--r);
+}
+.sl-sent { margin: 6px 0 0; font-size: 14.5px; color: var(--ink-2); }
+.sl-list { list-style: none; margin: 6px 0 14px; padding: 0; }
+.sl-list li { display: flex; align-items: center; gap: 12px; padding: 12px 0; border-top: 1px solid var(--line); }
+.sl-list li:last-child { border-bottom: 1px solid var(--line); }
+.sl-list form { margin: 0; }
+.sl-av { display: block; width: 30px; height: 30px; border-radius: var(--r); overflow: hidden; flex: none; }
+.sl-who { flex: 1; min-width: 0; font-size: 15px; color: var(--ink-2); line-height: 1.35; }
+.sl-who b { display: block; color: var(--ink); font-weight: 650; }
+.sl-cp { min-height: var(--tap); padding: 4px 12px; font-size: 14.5px; }
+.sl-rm {
+  border: 0; background: none; color: var(--wattle-ink); font: inherit; font-size: 15px; font-weight: 600;
+  cursor: pointer; min-height: var(--tap); padding: 0 6px;
+}
+.sl-acts { display: flex; flex-direction: column; margin: 0; }
+.sl-acts .btn { width: 100%; }
+.sl-problem { margin: 12px 0 0; color: var(--wattle-ink); font-weight: 600; }
+.sl-open svg, .sl-acts svg { flex: none; width: 18px; height: 18px; }

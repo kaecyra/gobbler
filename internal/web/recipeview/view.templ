@@ -9,6 +9,7 @@ import (
 	"github.com/kaecyra/gobbler/internal/video"
 	"github.com/kaecyra/gobbler/internal/web/layout"
 	"github.com/kaecyra/gobbler/internal/web/ribbon"
+	websharing "github.com/kaecyra/gobbler/internal/web/sharing"
 )
 
 // scalePresets are the one-tap multipliers; Param is the text sent as scale.
@@ -80,12 +81,6 @@ func editHref(id int64) string {
 	return recipepath.Base(id) + "/edit"
 }
 
-// shareHref is the form that sends a copy of this recipe to another household.
-// Sharing is its own feature package (ADR-00012), so only its URL is known here.
-func shareHref(id int64) string {
-	return "/shares/new/" + strconv.FormatInt(id, 10)
-}
-
 // stepNumber is the number printed in a step's marker.
 func stepNumber(first, i int) string { return strconv.Itoa(first + i) }
 
@@ -114,6 +109,9 @@ templ recipePage(v view) {
 			@reimportBanner(v)
 		}
 		@recipeBody(v)
+		if v.Share {
+			@websharing.LinksDialog()
+		}
 		@aside(v)
 		<script src={ ribbon.ScriptPath } defer></script>
 	}
@@ -386,7 +384,6 @@ templ aside(v view) {
 				<ul class="tool-links">
 					<li><a href={ templ.SafeURL(historyHref(v.ID)) } data-testid="history-link">History</a></li>
 					<li><a href={ templ.SafeURL(editHref(v.ID)) } data-testid="edit-link">Edit</a></li>
-					<li><a href={ templ.SafeURL(shareHref(v.ID)) } data-testid="share-link">Share</a></li>
 					if v.CanReimport {
 						@reimportButton(v)
 					}
@@ -481,6 +478,9 @@ templ controls(v view) {
 		</div>
 		<span class="grow"></span>
 		<div class="recipe-actions">
+			if v.Share {
+				@websharing.ShareButton(v.ID)
+			}
 			<form method="post" action={ templ.SafeURL(shoppingAddPath) } data-testid="shopping-add-form">
 				<input type="hidden" name="recipe" value={ strconv.FormatInt(v.ID, 10) }/>
 				<input type="hidden" name="multiplier" value={ v.Multiplier }/>

@@ -9,6 +9,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/go-chi/chi/v5"
+
 	"github.com/kaecyra/gobbler/internal/recipe/display"
 
 	apirecipes "github.com/kaecyra/gobbler/internal/api/recipes"
@@ -299,4 +301,38 @@ func TestSharedRecipeStatesWhoSentItAndAClonedOrOwnRecipeDoesNot(t *testing.T) {
 	body = page(t, cloned{fakeRecipes{7: testRecipe(t)}}, "/recipes/7")
 	mustContain(t, body, `data-testid="origin"`)
 	mustNotContain(t, body, `data-testid="shared-origin"`)
+}
+
+// sharePage serves recipe 7 with share links wired or not, following the
+// redirect to the canonical address.
+func sharePage(t *testing.T, share bool) string {
+	t.Helper()
+	r := chi.NewRouter()
+	r.Mount(Pattern, Routes(Deps{Recipes: fakeRecipes{7: testRecipe(t)}, Catalog: testCatalog(), ShareLinks: share}))
+	rec := httptest.NewRecorder()
+	r.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/recipes/7", nil))
+	if rec.Code == http.StatusFound {
+		next := httptest.NewRecorder()
+		r.ServeHTTP(next, httptest.NewRequest(http.MethodGet, rec.Header().Get("Location"), nil))
+		rec = next
+	}
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d\n%s", rec.Code, rec.Body.String())
+	}
+	return rec.Body.String()
+}
+
+// The recipe page holds an empty dialog and a button that fetches its body, so
+// the page reads no links and cannot fail because of them.
+func TestShareButtonFetchesAnEmptyDialogsBodyWhenPressed(t *testing.T) {
+	body := sharePage(t, true)
+	mustContain(t, body, `data-testid="share-open"`, `hx-get="/shares/links/7"`, `id="share-links-dialog"`)
+	mustNotContain(t, body, `data-testid="share-link-row"`, `data-testid="share-send"`)
+	// Served from /static like the video's, not written into the page.
+	mustContain(t, body, `href="/static/share-links.css"`, `src="/static/share-links.js"`)
+	mustNotContain(t, body, ".sl-dialog {", "htmx:responseError")
+}
+
+func TestNoShareButtonWhenShareLinksAreNotWired(t *testing.T) {
+	mustNotContain(t, sharePage(t, false), `data-testid="share-open"`, "share-links-dialog")
 }
