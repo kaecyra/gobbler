@@ -27,6 +27,7 @@ type LinkStore interface {
 	RevokeShareLink(ctx context.Context, id int64) error
 	ResolveShareLink(ctx context.Context, token string) (store.SharedRecipe, error)
 	ReadShared(ctx context.Context, token string) (store.SharedRead, error)
+	SharedThumbnail(ctx context.Context, token string) (store.Thumbnail, error)
 	AddSharedRecipe(ctx context.Context, token string, resolve store.ResolveIngredient) (int64, error)
 }
 
@@ -108,10 +109,11 @@ func (l *Links) Resolve(ctx context.Context, token string) (store.SharedRecipe, 
 // the household that shared it, and a catalog that answers for the ingredients
 // and equipment of that recipe and for nothing else.
 type Shared struct {
-	Link      store.SharedRecipe
-	Recipe    recipe.Recipe
-	Household string
-	Catalog   *SharedCatalog
+	Link         store.SharedRecipe
+	Recipe       recipe.Recipe
+	Household    string
+	HasThumbnail bool
+	Catalog      *SharedCatalog
 }
 
 // SharedCatalog reads the ingredients and equipment of one shared recipe, in the
@@ -163,7 +165,13 @@ func (l *Links) Read(ctx context.Context, token string) (Shared, error) {
 	for _, e := range got.Recipe.Equipment {
 		c.equipment[int64(e.Equipment)] = true
 	}
-	return Shared{Link: got.Link, Recipe: got.Recipe, Household: got.Household, Catalog: c}, nil
+	return Shared{Link: got.Link, Recipe: got.Recipe, Household: got.Household, HasThumbnail: got.HasThumbnail, Catalog: c}, nil
+}
+
+// Thumbnail returns the stored preview image of the video of the recipe a live
+// token names (store.SharedThumbnail).
+func (l *Links) Thumbnail(ctx context.Context, token string) (store.Thumbnail, error) {
+	return l.store.SharedThumbnail(ctx, token)
 }
 
 // Add copies the recipe a live token names into the request's household, as it
@@ -176,11 +184,19 @@ func (l *Links) Add(ctx context.Context, token string) (int64, error) {
 	if l.catalog == nil {
 		return 0, ErrNoCatalog
 	}
-	return l.store.AddSharedRecipe(ctx, token, func(ctx context.Context, tx *sql.Tx, name string) (int64, error) {
-		ing, err := l.catalog.ResolveInTx(ctx, tx, name, shopping.Uncategorised)
+	return l.store.AddSharedRecipe(ctx, token, resolveIn(l.catalog))
+}
+
+// resolveIn is the ResolveIngredient that matches a sender's own ingredient name
+// in the catalog of the household on the context, inside the transaction that
+// stores the copy: its own overlay first, the central layer second, and a name
+// that matches neither added to its overlay as unreviewed.
+func resolveIn(c Catalog) store.ResolveIngredient {
+	return func(ctx context.Context, tx *sql.Tx, name string) (int64, error) {
+		ing, err := c.ResolveInTx(ctx, tx, name, shopping.Uncategorised)
 		if err != nil {
 			return 0, err
 		}
 		return ing.ID, nil
-	})
+	}
 }

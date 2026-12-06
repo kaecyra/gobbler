@@ -61,7 +61,7 @@ type LinkDeps struct {
 // Make, List and Revoke follow the Service pattern: they refuse a Caller that
 // is not a member of the household with ErrNotMember, and act for that
 // household only, so a member of another household finds a recipe or a link
-// ErrNotFound. Resolve, Read and PictureKey take no Caller: the token is the
+// ErrNotFound. Resolve, Read, PictureKey and Thumbnail take no Caller: the token is the
 // credential of the public shared page, and they read the one recipe it names
 // and nothing else of its household. Add is for a Caller, who adds that recipe
 // to their own household. It is safe for concurrent use.
@@ -139,6 +139,17 @@ func (s *LinkService) PictureKey(ctx context.Context, token string) (string, boo
 	}
 	return s.pictures.Key(household.WithContext(ctx, household.Household{ID: link.HouseholdID}), link.RecipeID)
 }
+
+// Thumbnail is the stored preview image of the video of the recipe a live token
+// names (ADR-00021), served by the caller under the share's own path. A token
+// that is not live, a recipe with no video and a video with no stored image are
+// ErrNotFound alike.
+func (s *LinkService) Thumbnail(ctx context.Context, token string) (Thumbnail, error) {
+	return s.links.Thumbnail(ctx, token)
+}
+
+// Thumbnail is a stored video preview image (store.Thumbnail).
+type Thumbnail = store.Thumbnail
 
 // Add adds the recipe a live token names to the Caller's household, as it is now,
 // and returns the new recipe's id. It copies as accepting a household share does

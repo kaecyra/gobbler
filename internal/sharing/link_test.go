@@ -39,6 +39,9 @@ func (f *fakeLinks) ResolveShareLink(context.Context, string) (store.SharedRecip
 func (f *fakeLinks) ReadShared(context.Context, string) (store.SharedRead, error) {
 	return f.read, f.readErr
 }
+func (f *fakeLinks) SharedThumbnail(context.Context, string) (store.Thumbnail, error) {
+	return store.Thumbnail{}, store.ErrNoThumbnail
+}
 func (f *fakeLinks) AddSharedRecipe(context.Context, string, store.ResolveIngredient) (int64, error) {
 	return 0, errors.New("not used")
 }

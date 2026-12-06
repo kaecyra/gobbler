@@ -208,6 +208,9 @@ type SharedRead struct {
 	Link      SharedRecipe
 	Recipe    recipe.Recipe
 	Household string
+	// HasThumbnail says the preview image of the recipe's video is stored, so
+	// the page shows it from SharedThumbnail (ADR-00021).
+	HasThumbnail bool
 }
 
 // ReadShared reads the recipe a live token names, for a viewer with no identity
@@ -236,10 +239,42 @@ func (s *Store) ReadShared(ctx context.Context, token string) (SharedRead, error
 			return readErr("household of a share link", err)
 		}
 		out = SharedRead{Link: link, Recipe: r, Household: who.HouseholdName}
+		if r.VideoID != "" {
+			if out.HasThumbnail, err = q.HasVideoThumbnail(ctx, r.VideoID); err != nil {
+				return readErr(fmt.Sprintf("thumbnail of video %s", r.VideoID), err)
+			}
+		}
 		return nil
 	})
 	if err != nil {
 		return SharedRead{}, err
+	}
+	return out, nil
+}
+
+// SharedThumbnail returns the stored preview image of the video of the recipe a
+// live token names, as Thumbnail does for a household's own recipe: through the
+// recipe, never by video ID. A token that is not live, a recipe with no video and
+// a video with no stored image are all ErrNotFound.
+func (s *Store) SharedThumbnail(ctx context.Context, token string) (Thumbnail, error) {
+	var out Thumbnail
+	err := s.read(ctx, func(q *storedb.Queries) error {
+		link, err := s.liveLink(ctx, q, token)
+		if err != nil {
+			return err
+		}
+		row, err := q.GetRecipeThumbnail(ctx, storedb.GetRecipeThumbnailParams{ID: link.RecipeID, HouseholdID: link.HouseholdID})
+		if errors.Is(err, sql.ErrNoRows) {
+			return fmt.Errorf("%w: shared recipe", ErrNoThumbnail)
+		}
+		if err != nil {
+			return readErr("thumbnail of a shared recipe", err)
+		}
+		out = Thumbnail{Content: row.Content, ContentType: row.ContentType}
+		return nil
+	})
+	if err != nil {
+		return Thumbnail{}, err
 	}
 	return out, nil
 }

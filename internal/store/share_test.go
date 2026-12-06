@@ -726,3 +726,44 @@ func TestFailedAddSharedRecipeLeavesNoRecipeAndNoCatalogEntry(t *testing.T) {
 		t.Errorf("recipient's recipes = %d (%v), want none", len(all), err)
 	}
 }
+
+// A shared recipe's video preview is read through the token, as the household's
+// own is through its recipe (ADR-00021, ADR-00060).
+func TestSharedThumbnailIsReachedByTheTokenAloneAndOnlyWhileTheLinkIsLive(t *testing.T) {
+	f := newShareFixture(t)
+	r, err := f.s.Get(f.a, f.recipe)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.VideoID = "dQw4w9WgXcQ"
+	if err := f.s.Update(f.a, f.recipe, r); err != nil {
+		t.Fatal(err)
+	}
+	l, err := f.s.MakeShareLink(f.a, f.recipe, tokA)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+	if _, err := f.s.SharedThumbnail(ctx, tokA); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("a video with no stored image = %v, want ErrNotFound", err)
+	}
+	if got, err := f.s.ReadShared(ctx, tokA); err != nil || got.HasThumbnail {
+		t.Fatalf("ReadShared before the image is stored = %v (%v), want HasThumbnail false", got.HasThumbnail, err)
+	}
+	if err := f.s.SaveThumbnail(f.a, "dQw4w9WgXcQ", []byte("PNG"), "image/png"); err != nil {
+		t.Fatal(err)
+	}
+	got, err := f.s.SharedThumbnail(ctx, tokA)
+	if err != nil || string(got.Content) != "PNG" || got.ContentType != "image/png" {
+		t.Fatalf("SharedThumbnail = %+v (%v)", got, err)
+	}
+	if read, err := f.s.ReadShared(ctx, tokA); err != nil || !read.HasThumbnail {
+		t.Fatalf("ReadShared after = %v (%v), want HasThumbnail true", read.HasThumbnail, err)
+	}
+	if err := f.s.RevokeShareLink(f.a, l.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.s.SharedThumbnail(ctx, tokA); !errors.Is(err, ErrNotFound) {
+		t.Errorf("revoked = %v, want ErrNotFound", err)
+	}
+}
