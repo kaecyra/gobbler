@@ -5147,7 +5147,17 @@
         "internal/api/profile/**",
         "e2e/shared/**",
         "docs/design.md",
-        "docs/ui/design.md"
+        "docs/ui/design.md",
+        "internal/store/share.go",
+        "internal/store/share_test.go",
+        "internal/store/sharelink.go",
+        "internal/store/sharelink_test.go",
+        "internal/sharing/link.go",
+        "internal/sharing/link_test.go",
+        "internal/api/sharing/links.go",
+        "internal/api/sharing/links_test.go",
+        "internal/web/static/shared.js",
+        "internal/web/static/shared.css"
       ],
       "needs_migration": null,
       "adrs": [],
