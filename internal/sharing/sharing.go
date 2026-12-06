@@ -19,7 +19,6 @@ import (
 
 	"github.com/kaecyra/gobbler/internal/catalog"
 	"github.com/kaecyra/gobbler/internal/household"
-	"github.com/kaecyra/gobbler/internal/shopping"
 	"github.com/kaecyra/gobbler/internal/store"
 )
 
@@ -104,13 +103,7 @@ func (s *Service) Inbox(ctx context.Context) ([]store.ShareOffer, error) {
 // that claims the share and stores the recipe, so a share that was declined, or
 // an accept that fails, leaves the catalog as it was.
 func (s *Service) Accept(ctx context.Context, id int64) (int64, error) {
-	return s.recipes.AcceptShare(ctx, id, func(ctx context.Context, tx *sql.Tx, name string) (int64, error) {
-		ing, err := s.catalog.ResolveInTx(ctx, tx, name, shopping.Uncategorised)
-		if err != nil {
-			return 0, err
-		}
-		return ing.ID, nil
-	})
+	return s.recipes.AcceptShare(ctx, id, resolveIn(s.catalog))
 }
 
 // Decline declines share id; nothing enters the household's recipes.
