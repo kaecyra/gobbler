@@ -5130,7 +5130,7 @@
       "wave": 14,
       "track": null,
       "issue": 651,
-      "status": "todo",
+      "status": "merged",
       "depends_on": [
         "s-share-origin",
         "s-share-link-store",
@@ -6818,6 +6818,12 @@
       "title": "Share links dialog on the recipe page",
       "merged": "049d6551",
       "note": "Mockup docs/ui/share-mockup.html state 'Sender's links', approved 2026-12-05. Screenshot side by side with the mockup in the PR."
+    },
+    {
+      "id": "s-share-public-page",
+      "title": "Public shared-recipe page",
+      "merged": "454d2e28",
+      "note": "ADR-00060 'The shared page' and 'Who sees what'; mockup states 1-3. /shared/ prefix on the public list; anonymous relation in profile visibility; picture under the share's path; add-to-library writes origin columns. routes.go is append-only shared. Also correct two claims s-share-links-ui (#650) made false: docs/design.md's web/sharing line ('the share inbox and send form' is now the Share dialog plus the inbox) and internal/web/layout/layout_test.go's /shares/new/7 nav case (that page is gone)."
     }
   ],
   "adr_sequence": {
