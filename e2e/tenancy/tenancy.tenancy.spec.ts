@@ -292,6 +292,13 @@ const PROBES: Probe[] = [
   unaddressed('POST', () => `/profile/${GUESSED_PROFILE}/avatar/crop`),
   unaddressed('GET', () => `/profile/${GUESSED_PROFILE}/avatar/preview/${GUESSED_PROFILE}`),
   unaddressed('GET', () => `/profile/${GUESSED_PROFILE}/avatar/status`),
+  // A shared recipe's page and what it draws (ADR-00060) are public and read by token alone: a
+  // token nobody holds finds nothing, for a non-member and for another household's member alike.
+  // A live token is covered in e2e/shared.
+  unaddressed('GET', () => `/shared/${GUESSED_PROFILE}`),
+  unaddressed('GET', () => `/shared/${GUESSED_PROFILE}/picture`),
+  unaddressed('GET', () => `/shared/${GUESSED_PROFILE}/avatar`),
+  unaddressed('POST', () => `/shared/${GUESSED_PROFILE}/add`),
 ];
 
 let work: Workdir | undefined;
