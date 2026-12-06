@@ -4,17 +4,40 @@ This file holds the volatile state the graph does not. The durable record is `do
 
 **Keep this file current.** Update it at every task start and stop, and commit it straight to `main` as bookkeeping. Every session ends on a handoff.
 
-## Wave 14 planned (2026-12-05): recipe share links
+## Wave 14 rounds 1-2 (2026-12-05/06): share links, four of six nodes merged
 
-The owner asked for external recipe sharing. Nothing is in flight. Branch `docs/link-sharing-adr` holds ADR-00060 (accepted), its amendment notes on ADR-00018, ADR-00029 and ADR-00032, the approved mockup `docs/ui/share-mockup.html` with `docs/ui/share-shots/`, a new lesson in `.claude/rules/lessons.md`, and five wave-14 nodes.
+Nothing is in flight, no worktrees are on disk, and no worker PRs are open. `VERSION` on main is 0.155.0. Handed off at 409k context, before dispatching the largest node.
 
-**Nodes, re-planned for parallel work:** round 1 runs s-share-origin (#648, migration 00044), s-share-link-store (#649, migration 00045) and s-share-signup-setting (#654) together; whichever of the first two merges second rebases and reruns `make generate`. Then s-share-links-ui (#650), then s-share-public-page (#651), then s-share-signup-dialog (#652).
+**Merged:**
 
-**Owner decisions (don't re-ask):** the link shows the live recipe; several links per recipe, each revocable; links expire 30 days after they are made and the dialog shows the date; the "shared by" box is on the shared page only; a sharer with no display name shows the household name; origin goes into columns for both kinds of share, existing notes moved; creating a household from a shared page only while an operator setting is on (off by default). The mockup was approved 2026-12-05 as the visual target.
+| Node | Issue | PR | SHA |
+|---|---|---|---|
+| s-share-signup-setting | #654 | #656 | cb2e23a0 |
+| s-share-origin | #648 | #658 | 09335c3d |
+| s-share-link-store | #649 | #660 | ff5976f8 |
+| s-share-links-ui | #650 | #665 | 049d6551 |
 
-**Numbers:** ADRs last used 00060. Schema migrations last used 00045 (00044 and 00045 handed out to the round-1 nodes).
+Dispatcher PRs merged on validate alone: #655 (three-wide re-plan), #657 (llmusagedb shared; link-store owns the code generator), #659 (httperr_test.go shared, append-only), #661, #662, #664, #666 (s-share-links-ui lane widenings), #663 (mockup: one Share dialog).
 
-**Still open from round 4:** whether MCP agent imports get the LLM fallback provider.
+**Next to dispatch:** s-share-public-page (#651), then s-share-signup-dialog (#652), which also needs s-share-signup-setting (merged). #651's graph note lists two now-false claims it must fix: `docs/design.md`'s web/sharing line and `layout_test.go`'s `/shares/new/7` case.
+
+**Owner decisions this round (don't re-ask):**
+- One Share button and one dialog do both: "Send to a friend" (email, the ADR-00018 copy) and the links. The recipe menu's separate Share entry and the `/shares/new` page are gone. The owner dislikes "household" in that dialog's words; mockup state "Sender's Share" in `docs/ui/share-mockup.html` is the target (#663).
+- Copy is 44px (docs/ui/design.md wins over the mockup); the dialog shadow stays `var(--shadow)` (tokens only).
+- The #648 migration's residual (a hand-typed share-form note by the recipe's creator on the share's exact day) is accepted: never deployed, no real data.
+
+**What exists for #651 to build on:** `apisharing.LinkService` with `Resolve(token)` (no identity; unknown, revoked and expired answer the same `ErrNotFound`); `households.Service.Signup` (setting `households/signup_from_shares`); origin columns written by `AcceptShare`; `layout.IconLink`; `internal/randcode`.
+
+**Notes for the next dispatcher:**
+- Host plugin mirror is overseer 0.18.2 and 0.12.0, not 0.20.1, so `render.ts --refresh-state` cannot run host-side; boards were rendered `--local` in the container.
+- Screenshots for a PR go on the `pr-assets` branch (temp worktree, commit under a folder, push, link `blob/<sha>/...?raw=true`), as #389 and #665 did.
+- Unquoted globs in `node.ts owns` are expanded by the shell; quote them. `pgrep -f <pattern>` in a wait loop matches its own shell.
+- A force-push lease must name the remote's current head, not an older one.
+- Merges still need the owner's go per PR; the dispatcher asked with the question tool each time.
+
+**Numbers:** ADRs last used 00060. Schema migrations last used 00045.
+
+**Still open:** whether MCP agent imports get the LLM fallback provider. Blocked or parked: l-meal-planning (#38), i-site-extractors (#193), o-demo-reseed (#432).
 
 ## Wave 13 round 4 (2026-11-11): #642 and #645 landed
 
