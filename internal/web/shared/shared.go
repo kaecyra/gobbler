@@ -48,6 +48,7 @@ type Links interface {
 	Read(ctx context.Context, token string) (apisharing.Shared, error)
 	Resolve(ctx context.Context, token string) (apisharing.SharedRecipe, error)
 	PictureKey(ctx context.Context, token string) (string, bool, error)
+	Thumbnail(ctx context.Context, token string) (apisharing.Thumbnail, error)
 	Add(ctx context.Context, c apisharing.Caller, token string) (int64, error)
 }
 
@@ -76,6 +77,8 @@ type Deps struct {
 //	GET  /{token}          the recipe, or the recipe page of its own household's member
 //	GET  /{token}/picture  the recipe's picture, under the share's own path
 //	GET  /{token}/avatar   the sharer's uploaded avatar, as an anonymous viewer sees it
+//	GET  /{token}/thumbnail the preview image of the recipe's video, if one is stored
+//	GET  /{token}/signin   mark the add as pending, then sign in and return to the page
 //	POST /{token}/add      add the recipe to the signed-in member's household
 func Routes(d Deps) chi.Router {
 	h := &handler{Deps: d}
@@ -83,6 +86,8 @@ func Routes(d Deps) chi.Router {
 	r.Get("/{token}", h.page)
 	r.Get("/{token}/picture", h.picture)
 	r.Get("/{token}/avatar", h.avatar)
+	r.Get("/{token}/thumbnail", h.thumbnail)
+	r.Get("/{token}/signin", h.signin)
 	r.Post("/{token}/add", h.add)
 	return r
 }
@@ -133,6 +138,7 @@ func (h *handler) page(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, recipepath.View(sh.Link.RecipeID, sh.Recipe.Name), http.StatusFound)
 		return
 	}
+	addNow := consumePending(w, r, token)
 	by, err := h.Profiles.SharedBy(r.Context(), sh.Link.CreatedBy, sh.Household)
 	if err != nil {
 		layout.WriteError(w, r, fmt.Errorf("name who shared: %w", err))
@@ -146,10 +152,10 @@ func (h *handler) page(w http.ResponseWriter, r *http.Request) {
 	}
 	page := Page{
 		Token: token, Base: base, RecipeName: sh.Recipe.Name, Expires: sh.Link.ExpiresAt,
-		By: by, ByAvatar: avatarSrc(base, by.Avatar), Viewer: who,
+		By: by, ByAvatar: avatarSrc(base, by.Avatar), Viewer: who, AddNow: addNow && who == member,
 	}
 	recipeview.RenderPublic(w, r, recipeview.Public{
-		LinkID: sh.Link.LinkID, Base: base, Recipe: sh.Recipe, Catalog: sh.Catalog, Picture: pic,
+		LinkID: sh.Link.LinkID, Base: base, Recipe: sh.Recipe, Catalog: sh.Catalog, Picture: pic, HasThumbnail: sh.HasThumbnail,
 		Banner: banner(page), Actions: actions(page), Dialog: dialog(page),
 	})
 }
@@ -163,25 +169,72 @@ type Page struct {
 	By       apiprofile.Shown
 	ByAvatar string
 	Viewer   viewer
+	// AddNow says the visitor followed this page's sign-in and has come back, so
+	// the page presses Add once (see pendingCookie).
+	AddNow bool
 }
 
 // ExpiresText is the day the link stops working: "4 January", in UTC so the
 // page does not depend on the server's zone.
 func (p Page) ExpiresText() string { return p.Expires.UTC().Format("2 January") }
 
-// SignInHref is sign-in with the return to this page and the add pending: the
-// page adds the recipe once, then goes to it (ADR-00030, the same-site return
-// rule is signin.LocalPath's).
-func (p Page) SignInHref() string {
-	return layout.SignInPath + "?next=" + url.QueryEscape(p.Base+"?"+addParam+"=1")
-}
+// SignInHref is the page's own sign-in route, which marks the add as pending
+// and sends the visitor on to sign in and back to this page (signIn).
+func (p Page) SignInHref() string { return p.Base + signInRoute }
+
+const signInRoute = "/signin"
 
 // AddPath is where the add form posts.
 func (p Page) AddPath() string { return p.Base + "/add" }
 
-// addParam, set on the return from sign-in, tells the page to press its own Add
-// button once.
-const addParam = "add"
+// pendingCookie marks an add as pending for one share across the sign-in round
+// trip (ADR-00060). The dialog's sign-in route sets it, for a visitor with no
+// identity only, with the token as its value; the page they come back to
+// presses Add once and clears it. A link alone, such as a cross-site one that
+// carries a query parameter, sets nothing, so it cannot make a signed-in member
+// add a recipe. It is HttpOnly, SameSite=Lax (sent on the top-level return from
+// the issuer) and short-lived, like the sign-in's own pending cookie.
+const (
+	pendingCookie   = "gobbler_share_add"
+	pendingLifetime = 15 * time.Minute
+)
+
+func pendingCookieFor(value string, maxAge int) *http.Cookie {
+	return &http.Cookie{
+		Name: pendingCookie, Value: value, Path: Pattern + "/", MaxAge: maxAge,
+		HttpOnly: true, Secure: true, SameSite: http.SameSiteLaxMode,
+	}
+}
+
+// consumePending reports whether the request carries the pending add of this
+// token, and clears it: a pending add is used once, whoever the visitor is.
+func consumePending(w http.ResponseWriter, r *http.Request, token string) bool {
+	c, err := r.Cookie(pendingCookie)
+	if err != nil {
+		return false
+	}
+	http.SetCookie(w, pendingCookieFor("", -1))
+	return c.Value == token
+}
+
+// signin marks the add as pending for a visitor with no identity and sends them
+// to sign in, to return to this page. Someone already signed in has nothing to
+// sign in for and goes to the page, with nothing pending.
+func (h *handler) signin(w http.ResponseWriter, r *http.Request) {
+	token := chi.URLParam(r, "token")
+	sh, err := h.Links.Resolve(r.Context(), token)
+	if err != nil {
+		layout.WriteError(w, r, fmt.Errorf("sign in to add shared recipe: %w", err))
+		return
+	}
+	base := Pattern + "/" + token
+	if viewerOf(r.Context(), sh) != stranger {
+		http.Redirect(w, r, base, http.StatusSeeOther)
+		return
+	}
+	http.SetCookie(w, pendingCookieFor(token, int(pendingLifetime/time.Second)))
+	http.Redirect(w, r, layout.SignInPath+"?next="+url.QueryEscape(base), http.StatusSeeOther)
+}
 
 // pictureSrc is the address of the recipe's picture under the share's path,
 // empty when it has none. The version goes in the query so a new picture is a new
@@ -223,6 +276,23 @@ func (h *handler) picture(w http.ResponseWriter, r *http.Request) {
 	h.serve(w, r, key, "shared recipe picture")
 }
 
+func (h *handler) thumbnail(w http.ResponseWriter, r *http.Request) {
+	t, err := h.Links.Thumbnail(r.Context(), chi.URLParam(r, "token"))
+	if err != nil {
+		layout.WriteError(w, r, fmt.Errorf("thumbnail of shared recipe: %w", err))
+		return
+	}
+	hd := w.Header()
+	hd.Set("Content-Type", t.ContentType)
+	hd.Set("X-Content-Type-Options", "nosniff")
+	// Revalidated each time, not kept for a day as the household's own is: the
+	// address is the share's, which can be revoked.
+	hd.Set("Cache-Control", "private, no-cache")
+	if _, err := w.Write(t.Content); err != nil {
+		slog.Warn("write shared thumbnail", "error", err.Error())
+	}
+}
+
 func (h *handler) avatar(w http.ResponseWriter, r *http.Request) {
 	sh, err := h.Links.Resolve(r.Context(), chi.URLParam(r, "token"))
 	if err != nil {
@@ -241,7 +311,8 @@ func (h *handler) avatar(w http.ResponseWriter, r *http.Request) {
 // the address is the share's, which can be revoked, so the browser asks each
 // time and the handler checks the token again.
 func (h *handler) serve(w http.ResponseWriter, r *http.Request, key, what string) {
-	etag := `"` + key + `"`
+	// The tag is the picture's version alone: the key names the recipe's id.
+	etag := `"` + version(key) + `"`
 	w.Header().Set("ETag", etag)
 	w.Header().Set("Cache-Control", "private, no-cache")
 	if r.Header.Get("If-None-Match") == etag {

@@ -14,10 +14,6 @@
    mockup keeps the nav's place and hides it. */
 body:has(.sharedby) .tabs { visibility: hidden; }
 
-/* A shared recipe has no rating to show, and "New" would say it was never
-   rated: the household's rating is its own. */
-body:has(.sharedby) [data-testid="rating-new"] { display: none; }
-
 .recipe-actions form { margin: 0; }
 .recipe-actions .btn svg { width: 18px; height: 18px; }
 

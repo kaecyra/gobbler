@@ -88,7 +88,7 @@ func newFixture(t *testing.T) *fixture {
 	}
 	ann := f.asHousehold(f.smiths, annEmail)
 	r := recipe.Recipe{
-		Name: "Red wine braised short ribs", Description: privateOldDesc, Rating: ptr(5),
+		Name: "Red wine braised short ribs", Description: privateOldDesc, Rating: ptr(5), VideoID: "dQw4w9WgXcQ",
 		Components: []recipe.Component{{
 			Lines: []recipe.IngredientLine{{Amount: quantity.Amount{Qty: qty(t, "2"), Unit: quantity.MustUnit("tsp")}, Ingredient: recipe.IngredientID(salt.ID), Rule: quantity.RuleLinear, Raw: "2 tsp salt"}},
 			Steps: []recipe.Step{{ID: "s1", Text: "Brown the ribs."}},
@@ -275,7 +275,7 @@ func TestUnknownRevokedAndExpiredTokensAnswerOneNotFound(t *testing.T) {
 		h := f.handler(t, viewer)
 		var bodies []string
 		for name, tok := range tokens {
-			for _, path := range []string{"/shared/" + tok, "/shared/" + tok + "/picture", "/shared/" + tok + "/avatar"} {
+			for _, path := range []string{"/shared/" + tok, "/shared/" + tok + "/picture", "/shared/" + tok + "/avatar", "/shared/" + tok + "/thumbnail", "/shared/" + tok + "/signin"} {
 				got := do(h, http.MethodGet, path, nil)
 				if got.code != http.StatusNotFound {
 					t.Errorf("%s token %s as %q = %d, want 404", name, path, viewer, got.code)
@@ -318,7 +318,7 @@ func TestSharedPageHoldsNoneOfTheHouseholdsPrivateData(t *testing.T) {
 		content = styleBlocks.ReplaceAllString(content, "")
 		lacks(t, "the page as "+viewer, content,
 			privateNote, privateMade, privateOldDesc, // notes, made-it log, revisions
-			"From your notes", `data-testid="tip"`, `data-testid="rating"`, "made-count",
+			"From your notes", `data-testid="tip"`, `data-testid="rating"`, `data-testid="rating-new"`, "made-count",
 			"/recipes/", "/journal", "/history", "/edit", "/shopping", "/shares", "/cook", "/household", "proposal", "Re-import",
 			joEmail, annEmail, // no email
 			"hx-get=\"/recipes",
@@ -337,7 +337,7 @@ func TestStrangerSeesTheRecipeBehindADialogThatNamesTheExpiry(t *testing.T) {
 	contains(t, "the stranger's page", got.body,
 		`data-testid="shared-gate"`, "Keep this recipe", "Smiths shared Red wine braised short ribs with you.",
 		"This link works until "+until, "Sign in with Google", "Just read it", `data-gate-close`,
-		`href="/login?next=%2Fshared%2F`+f.token+`%3Fadd%3D1"`, "/static/shared.js", "/static/shared.css")
+		`href="/shared/`+f.token+`/signin"`, "/static/shared.js", "/static/shared.css")
 	lacks(t, "the stranger's page", got.body, `data-testid="shared-add"`)
 }
 
@@ -395,8 +395,8 @@ func TestAddCopiesTheRecipeIntoTheMembersHouseholdAndGoesToIt(t *testing.T) {
 func TestAddNeedsASignedInMemberOfAnotherHousehold(t *testing.T) {
 	f := newFixture(t)
 	path := "/shared/" + f.token + "/add"
-	if got := do(f.handler(t, ""), http.MethodPost, path, url.Values{}); got.code != http.StatusSeeOther || !strings.HasPrefix(got.location, "/login?next=") {
-		t.Errorf("a stranger = %d to %q, want 303 to sign-in", got.code, got.location)
+	if got := do(f.handler(t, ""), http.MethodPost, path, url.Values{}); got.code != http.StatusSeeOther || got.location != "/shared/"+f.token+"/signin" {
+		t.Errorf("a stranger = %d to %q, want 303 to the page's sign-in", got.code, got.location)
 	}
 	if got := do(f.handler(t, loneEmail), http.MethodPost, path, url.Values{}); got.code != http.StatusForbidden {
 		t.Errorf("a person in no household = %d, want 403", got.code)
@@ -490,5 +490,98 @@ func TestSharedByAvatarIsServedUnderTheSharesOwnPath(t *testing.T) {
 	got := do(f.handler(t, ""), http.MethodGet, "/shared/"+f.token+"/avatar", nil)
 	if got.code != http.StatusOK || got.body != "AVATAR" {
 		t.Errorf("avatar = %d %q", got.code, got.body)
+	}
+}
+
+func (f *fixture) get(t *testing.T, viewer, path string, cookies ...*http.Cookie) (response, []*http.Cookie) {
+	t.Helper()
+	req := httptest.NewRequest(http.MethodGet, path, nil)
+	for _, c := range cookies {
+		req.AddCookie(c)
+	}
+	rec := httptest.NewRecorder()
+	f.handler(t, viewer).ServeHTTP(rec, req)
+	return response{rec.Code, rec.Body.String(), rec.Header().Get("Location")}, rec.Result().Cookies()
+}
+
+func cookieNamed(cs []*http.Cookie, name string) *http.Cookie {
+	for _, c := range cs {
+		if c.Name == name {
+			return c
+		}
+	}
+	return nil
+}
+
+// The add that follows sign-in is pending only when the dialog's own sign-in
+// route marked it: an address alone, such as a cross-site link to ?add=1, must
+// not make a signed-in member add a recipe.
+func TestPendingAddNeedsTheMarkTheSignInRouteSets(t *testing.T) {
+	f := newFixture(t)
+	page := "/shared/" + f.token
+
+	// An address that asks for an add, with no mark, adds nothing.
+	got, set := f.get(t, joEmail, page+"?add=1")
+	lacks(t, "the page opened with ?add=1", got.body, "data-add-now")
+	contains(t, "the page opened with ?add=1", got.body, `data-testid="shared-add"`)
+	if cookieNamed(set, "gobbler_share_add") != nil {
+		t.Error("a page view set the pending mark")
+	}
+
+	// The sign-in route marks it, for a visitor with no identity only.
+	got, set = f.get(t, "", page+"/signin")
+	mark := cookieNamed(set, "gobbler_share_add")
+	if got.code != http.StatusSeeOther || got.location != "/login?next="+url.QueryEscape(page) || mark == nil {
+		t.Fatalf("sign-in = %d to %q with mark %v, want 303 to /login and a mark", got.code, got.location, mark)
+	}
+	if mark.Value != f.token || !mark.HttpOnly || mark.SameSite != http.SameSiteLaxMode || mark.MaxAge <= 0 || mark.Path != "/shared/" {
+		t.Errorf("mark = %+v, want the token, HttpOnly, SameSite=Lax, short-lived, under /shared/", mark)
+	}
+	if got, set := f.get(t, joEmail, page+"/signin"); got.location != page || cookieNamed(set, "gobbler_share_add") != nil {
+		t.Errorf("sign-in as a member = %q with a mark %v, want the page and none", got.location, cookieNamed(set, "gobbler_share_add"))
+	}
+
+	// Back from sign-in with the mark, the page presses Add once and clears it.
+	got, set = f.get(t, joEmail, page, &http.Cookie{Name: "gobbler_share_add", Value: f.token})
+	contains(t, "the page with the mark", got.body, "data-add-now")
+	if c := cookieNamed(set, "gobbler_share_add"); c == nil || c.MaxAge >= 0 {
+		t.Errorf("the mark was not cleared: %+v", c)
+	}
+	// A mark for another token is not this page's, and is cleared too.
+	got, _ = f.get(t, joEmail, page, &http.Cookie{Name: "gobbler_share_add", Value: "some-other-token"})
+	lacks(t, "the page with another share's mark", got.body, "data-add-now")
+}
+
+// The preview of a shared recipe's video is served under the share's own path,
+// and the player draws it from there, not from the recipe's private route.
+func TestSharedVideoThumbnailIsServedUnderTheSharesPath(t *testing.T) {
+	f := newFixture(t)
+	page := f.page(t, "")
+	lacks(t, "the page before an image is stored", page.body, `data-testid="video-thumbnail"`)
+	contains(t, "the page", page.body, `data-testid="video"`)
+
+	if err := f.st.SaveThumbnail(f.asHousehold(f.smiths, annEmail), "dQw4w9WgXcQ", []byte("PNG"), "image/png"); err != nil {
+		t.Fatal(err)
+	}
+	page = f.page(t, "")
+	contains(t, "the page", page.body, `src="/shared/`+f.token+`/thumbnail"`)
+	lacks(t, "the page", page.body, "/video/thumbnail", "/recipes/")
+	got := do(f.handler(t, ""), http.MethodGet, "/shared/"+f.token+"/thumbnail", nil)
+	if got.code != http.StatusOK || got.body != "PNG" {
+		t.Errorf("thumbnail = %d %q", got.code, got.body)
+	}
+}
+
+// The ETag names the picture's version only: the media key holds the recipe's id.
+func TestPictureETagHoldsNoRecipeId(t *testing.T) {
+	f := newFixture(t)
+	if err := f.media.Put(context.Background(), "recipes/1/v7.webp", []byte("PICTURE"), "image/webp"); err != nil {
+		t.Fatal(err)
+	}
+	req := httptest.NewRequest(http.MethodGet, "/shared/"+f.token+"/picture", nil)
+	rec := httptest.NewRecorder()
+	f.handler(t, "").ServeHTTP(rec, req)
+	if tag := rec.Header().Get("ETag"); tag != `"v7"` {
+		t.Errorf("ETag = %s, want only the version", tag)
 	}
 }

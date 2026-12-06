@@ -10,6 +10,10 @@ import (
 	"github.com/kaecyra/gobbler/internal/web/layout"
 )
 
+// SharedThumbnailRoute is the video preview's path below a shared page's own
+// (Public.Base), which the package that serves the link answers.
+const SharedThumbnailRoute = "/thumbnail"
+
 // publicView is what makes the recipe page the page of a share link
 // (ADR-00060), which a visitor with no identity may open.
 type publicView struct {
@@ -29,7 +33,8 @@ type publicView struct {
 // it, so the page has none to show.
 type Public struct {
 	// LinkID names the page where the recipe's own id would be. The visitor is
-	// not given the id, and the picture band's variant follows this one.
+	// not given the id, and the picture band's variant follows this one. No
+	// address on the page holds the recipe's id.
 	LinkID int64
 	// Base is the path of the page, /shared/{token}.
 	Base   string
@@ -40,6 +45,9 @@ type Public struct {
 	// Picture is the address of the recipe's picture under the share's own
 	// path, empty for none, which shows the placeholder band.
 	Picture string
+	// HasThumbnail says the preview image of the recipe's video is stored, and
+	// is then served at Base + SharedThumbnailRoute (ADR-00021).
+	HasThumbnail bool
 	// Banner, Actions and Dialog are the parts the page adds to the recipe
 	// (publicView).
 	Banner, Actions, Dialog templ.Component
@@ -58,7 +66,7 @@ func RenderPublic(w http.ResponseWriter, r *http.Request, p Public) {
 		return
 	}
 	v.Notice = notice
-	v.Picture = p.Picture
+	v.Picture, v.HasThumbnail = p.Picture, p.HasThumbnail
 	v.Public = &publicView{Base: p.Base, Banner: p.Banner, Actions: p.Actions, Dialog: p.Dialog}
 	layout.Render(w, r, http.StatusOK, sharedPage(v))
 }

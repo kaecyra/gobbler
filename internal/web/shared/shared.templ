@@ -33,8 +33,15 @@ templ banner(p Page) {
 templ actions(p Page) {
 	if p.Viewer == member {
 		<form method="post" action={ templ.SafeURL(p.AddPath()) } data-testid="shared-add-form">
-			<button type="submit" class="btn accent" data-testid="shared-add" data-add-pending-target>
-				@layout.Icon(layout.IconPlus)
+			<button
+				type="submit"
+				class="btn accent"
+				data-testid="shared-add"
+				if p.AddNow {
+					data-add-now
+				}
+			>
+				@layout.Icon(layout.IconPlusBare)
 				Add to my recipes
 			</button>
 		</form>

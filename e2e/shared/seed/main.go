@@ -7,6 +7,7 @@
 package main
 
 import (
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -71,6 +72,7 @@ func run(dir string) error {
 		Name:        "Red wine braised short ribs",
 		Description: "e2e older description that only a revision holds",
 		Rating:      ptr(5),
+		VideoID:     "dQw4w9WgXcQ",
 		Servings:    exact("4"),
 		Components: []recipe.Component{{
 			Lines: []recipe.IngredientLine{
@@ -97,6 +99,13 @@ func run(dir string) error {
 		return err
 	}
 
+	png, err := base64.StdEncoding.DecodeString("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGP4z8DwHwAFAAH/iZk9HQAAAABJRU5ErkJggg==")
+	if err != nil {
+		return err
+	}
+	if err := rs.SaveThumbnail(ctx, "dQw4w9WgXcQ", png, "image/png"); err != nil {
+		return err
+	}
 	live, err := rs.MakeShareLink(ctx, id, liveToken)
 	if err != nil {
 		return err

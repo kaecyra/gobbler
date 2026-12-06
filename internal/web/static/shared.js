@@ -5,9 +5,10 @@
 // and "Just read it" buttons close it. Closed, the recipe is readable. Without
 // scripts the dialog stays closed and the recipe is readable the same way.
 //
-// Signing in returns to the page with ?add=1, the add pending. A member of
-// another household then presses the page's own Add button once; the parameter
-// is dropped from the address first, so Back and a reload never add it again.
+// The dialog's sign-in route marks the add as pending in a cookie the server
+// sets and clears. When the page comes back with it, the server marks the Add
+// button data-add-now and this presses it once. Nothing in the address can ask
+// for an add, and a reload or Back finds no mark left.
 (function () {
   'use strict';
 
@@ -22,12 +23,6 @@
     });
   }
 
-  var params = new URLSearchParams(window.location.search);
-  if (params.get('add') === '1') {
-    var button = document.querySelector('[data-add-pending-target]');
-    params.delete('add');
-    var query = params.toString();
-    window.history.replaceState(null, '', window.location.pathname + (query ? '?' + query : ''));
-    if (button && button.form) button.form.requestSubmit(button);
-  }
+  var button = document.querySelector('[data-add-now]');
+  if (button && button.form) button.form.requestSubmit(button);
 })();

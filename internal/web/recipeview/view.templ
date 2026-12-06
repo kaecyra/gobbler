@@ -37,8 +37,14 @@ const (
 )
 
 // thumbnailHref is the stored preview of the recipe's video, reached through
-// the recipe so the household check applies.
-func thumbnailHref(id int64) string { return recipepath.Base(id) + thumbnailRoute }
+// the recipe so the household check applies, or under the share's own path on a
+// shared page, where the token is the check.
+func (v view) thumbnailHref() string {
+	if v.Public != nil {
+		return v.Public.Base + SharedThumbnailRoute
+	}
+	return recipepath.Base(v.ID) + thumbnailRoute
+}
 
 // videoWatchURL is where the play control goes without scripts. It is only
 // followed when someone presses it.
@@ -172,7 +178,7 @@ templ videoPlayer(v view) {
 			data-testid="video-play"
 		>
 			if v.HasThumbnail {
-				<img src={ thumbnailHref(v.ID) } alt="" loading="lazy" data-testid="video-thumbnail"/>
+				<img src={ v.thumbnailHref() } alt="" loading="lazy" data-testid="video-thumbnail"/>
 			}
 			<span class="recipe-video-button">Play video</span>
 		</a>
@@ -224,7 +230,7 @@ templ recipeBody(v view) {
 				if v.Proposal.marked() && len(v.Proposal.Fields) > 0 {
 					@fieldMarks(v.Proposal.Fields)
 				}
-				@layout.RecipeMetaRow(v.Meta)
+				@layout.RecipeMetaRowWith(v.Meta, v.Public == nil)
 				if len(v.Tags) > 0 {
 					<ul class="recipe-tags">
 						for _, t := range v.Tags {

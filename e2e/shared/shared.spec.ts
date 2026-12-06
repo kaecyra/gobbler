@@ -125,7 +125,7 @@ test.describe('someone with no identity', () => {
     await expect(page.getByRole('heading', { name: TITLE, level: 1 })).toBeAttached();
     expect(await filterOf(page)).toContain('blur');
     // Signing in returns to this page with the add pending (ADR-00030).
-    await expect(page.getByTestId('shared-signin')).toHaveAttribute('href', `/login?next=%2Fshared%2F${seeded.token}%3Fadd%3D1`);
+    await expect(page.getByTestId('shared-signin')).toHaveAttribute('href', `/shared/${seeded.token}/signin`);
     await expect(page.getByRole('link', { name: 'Sign in with Google' })).toBeVisible();
     await page.context().close();
   });
@@ -210,6 +210,15 @@ test.describe('someone with no identity', () => {
     await ctx.dispose();
   });
 
+  test('is sent to sign in by the dialog, with the add marked as pending for that sign-in only', async ({ playwright }) => {
+    const ctx = await playwright.request.newContext({ baseURL: anonOrigin, maxRedirects: 0 });
+    const res = await ctx.get(`/shared/${seeded.token}/signin`);
+    expect(res.status()).toBe(303);
+    expect(res.headers().location).toBe(`/login?next=${encodeURIComponent(`/shared/${seeded.token}`)}`);
+    expect(res.headers()['set-cookie']).toMatch(/gobbler_share_add=E2ESharedLiveToken0001;.*HttpOnly.*SameSite=Lax/i);
+    await ctx.dispose();
+  });
+
   test('is sent to sign in, not given an add, by the add route', async ({ playwright }) => {
     const ctx = await playwright.request.newContext({ baseURL: anonOrigin, maxRedirects: 0 });
     const res = await ctx.post(`/shared/${seeded.token}/add`, { headers: { Origin: anonOrigin } });
@@ -237,18 +246,27 @@ test.describe('a member of another household', () => {
     await page.context().close();
   });
 
-  test('presses the pending add once after signing in', async ({ browser }) => {
+  test('presses the pending add once after signing in, and never again', async ({ browser }) => {
     const page = await open(browser, OTHER);
     const copies = async () => {
       await page.goto('/recipes');
       return page.getByRole('link', { name: TITLE }).count();
     };
     const before = await copies();
+    // An address that asks for an add, with no mark from the sign-in route, adds nothing.
     await page.goto(`/shared/${seeded.token}?add=1`);
+    await expect(page.getByTestId('shared-add')).toBeVisible();
+    expect(await copies()).toBe(before);
+
+    // Back from sign-in with the mark the route sets, the page presses Add once.
+    await page.context().addCookies([{ name: 'gobbler_share_add', value: seeded.token, domain: '127.0.0.1', path: '/shared/', secure: true, httpOnly: true, sameSite: 'Lax' }]);
+    await page.goto(`/shared/${seeded.token}`);
     await expect(page).toHaveURL(/\/recipes\/\d+-red-wine-braised-short-ribs$/);
     expect(await copies()).toBe(before + 1);
-    // Opening the page without the pending add adds nothing.
-    await page.goto(`/shared/${seeded.token}`);
+    // Back and a reload find the mark used up.
+    for (let i = 0; i < 4 && !page.url().includes(`/shared/${seeded.token}`); i++) await page.goBack();
+    await expect(page).toHaveURL(new RegExp(`/shared/${seeded.token}(\\?add=1)?$`));
+    await page.reload();
     await expect(page.getByTestId('shared-add')).toBeVisible();
     expect(await copies()).toBe(before + 1);
     await page.context().close();
@@ -293,12 +311,24 @@ test.describe('a link that is not live', () => {
         const res = await ctx.get(`/shared/${token}`);
         expect(res.status(), `${who}: ${token}`).toBe(404);
         bodies.push((await res.text()).split(token).join('TOKEN'));
-        for (const sub of ['picture', 'avatar']) expect((await ctx.get(`/shared/${token}/${sub}`)).status()).toBe(404);
+        for (const sub of ['picture', 'avatar', 'thumbnail', 'signin']) expect((await ctx.get(`/shared/${token}/${sub}`)).status()).toBe(404);
       }
       expect(bodies[1]).toBe(bodies[0]);
       expect(bodies[2]).toBe(bodies[0]);
       await ctx.dispose();
     }
+  });
+
+  test('a live link serves its video preview under the share, and the page draws it from there', async ({ playwright }) => {
+    const ctx = await playwright.request.newContext({ baseURL: anonOrigin });
+    const res = await ctx.get(`/shared/${seeded.token}/thumbnail`);
+    expect(res.status()).toBe(200);
+    expect(res.headers()['content-type']).toBe('image/png');
+    const page = await ctx.get(`/shared/${seeded.token}`);
+    const html = await page.text();
+    expect(html).toContain(`src="/shared/${seeded.token}/thumbnail"`);
+    expect(html).not.toContain('/video/thumbnail');
+    await ctx.dispose();
   });
 
   test('a live link whose recipe has no picture or uploaded avatar answers 404 for both, which leaves the placeholder', async ({ playwright }) => {
