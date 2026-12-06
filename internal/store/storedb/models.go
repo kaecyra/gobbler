@@ -79,10 +79,12 @@ type EquipmentAlias struct {
 }
 
 type Household struct {
-	ID         int64
-	Name       string
-	CreatedAt  string
-	HouseStyle string
+	ID           int64
+	Name         string
+	CreatedAt    string
+	HouseStyle   string
+	SuspendedAt  sql.NullString
+	OperatorNote string
 }
 
 type HouseholdMember struct {
@@ -90,6 +92,7 @@ type HouseholdMember struct {
 	HouseholdID int64
 	Email       string
 	JoinedAt    string
+	LastSeenAt  sql.NullString
 }
 
 type Ingredient struct {

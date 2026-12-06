@@ -7,4 +7,9 @@
 // (ADR-00014). It also carries the request's household on the context, which
 // the web layer sets once the request's identity is verified and handlers
 // read.
+//
+// The operator's household list and its actions (ADR-00062) are here too:
+// ListForOperator, Rename, Suspend, Unsuspend, SetOperatorNote, IsSuspended
+// and RecordSeen. Only ListForOperator reads the operator's note; Household,
+// the type members are shown, has no field for it.
 package household
