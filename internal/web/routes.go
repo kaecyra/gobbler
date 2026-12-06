@@ -36,6 +36,7 @@ import (
 	"github.com/kaecyra/gobbler/internal/web/recipes"
 	"github.com/kaecyra/gobbler/internal/web/recipeview"
 	"github.com/kaecyra/gobbler/internal/web/settings"
+	"github.com/kaecyra/gobbler/internal/web/shared"
 	websharing "github.com/kaecyra/gobbler/internal/web/sharing"
 	webshopping "github.com/kaecyra/gobbler/internal/web/shopping"
 )
@@ -83,6 +84,7 @@ func mountFeatures(r chi.Router, d Deps) {
 	mountMCP(r, d)
 	mountOAuth(r, d)
 	mountPictures(r, d)
+	mountShared(r, d)
 }
 
 // mountJournal mounts the recipe journal over the journal service. A service
@@ -419,4 +421,28 @@ func (k sessionPictureKeys) Key(ctx context.Context, id int64) (string, bool, er
 // recipe's picture.
 func recipePictures(d Deps) pictures.Srcs {
 	return pictures.Srcs{Pictures: sessionPictureKeys{svc: d.Recipes}}
+}
+
+// mountShared mounts the public page of a share link and what it draws
+// (ADR-00060). Its path is public (layout.SharedPrefix), so every handler reads
+// by token through the link service and never from the request's household. A
+// service that cannot be built leaves the routes answering 500 with the cause,
+// as the other pages do.
+func mountShared(r chi.Router, d Deps) {
+	svc, err := apisharing.NewLinks(apisharing.LinkDeps{
+		Store: apirecipes.NewStore(d.DB), Members: apihouseholds.NewStore(d.DB),
+		Catalog: apicatalog.NewStore(d.DB), Pictures: d.Pictures,
+	})
+	if err != nil {
+		log := d.Logger
+		if log == nil {
+			log = slog.Default()
+		}
+		log.Error("shared recipes unavailable", "error", err.Error())
+		r.Mount(shared.Pattern, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			http.Error(w, "shared recipes are not available: "+err.Error(), http.StatusInternalServerError)
+		}))
+		return
+	}
+	r.Mount(shared.Pattern, shared.Routes(shared.Deps{Links: svc, Profiles: d.Profile, Media: d.Media}))
 }

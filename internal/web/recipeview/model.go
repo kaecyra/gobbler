@@ -91,6 +91,11 @@ type view struct {
 	// fetches when pressed (ADR-00060); false when share links are not wired.
 	Share bool
 
+	// Public is set on the page of a share link, shown to someone who may not
+	// belong to the household (ADR-00060); nil on the household's own page. On
+	// it ID is not the recipe's, which a visitor has no use for.
+	Public *publicView
+
 	// Proposal is the recipe's pending proposed edit, marked on the page; nil
 	// when it has none (ADR-00035).
 	Proposal *proposalView

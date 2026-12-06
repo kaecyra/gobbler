@@ -47,10 +47,19 @@ func videoWatchURL(videoID string) string { return "https://www.youtube.com/watc
 // videoEmbedURL is the privacy-enhanced player that video.js loads on Play.
 func videoEmbedURL(videoID string) string { return video.EmbedURL(videoID) }
 
-// href is the URL of this recipe with the given state. Empty values are left
-// out so the default view keeps the bare URL.
-func href(id int64, name, scale, servings, units string) string {
-	return display.StateURL(recipepath.View(id, name), scale, servings, units, nil)
+// href is the URL of this recipe's page with the given state. Empty values are
+// left out so the default view keeps the bare URL.
+func (v view) href(scale, servings, units string) string {
+	return display.StateURL(v.base(), scale, servings, units, nil)
+}
+
+// base is the path of the page: the recipe's own, or under the share's path on a
+// shared page, so a scaled view stays on the address the visitor opened.
+func (v view) base() string {
+	if v.Public != nil {
+		return v.Public.Base
+	}
+	return recipepath.View(v.ID, v.Name)
 }
 
 // cookHref is the cook-mode page of this recipe with the same state. Cook mode
@@ -117,6 +126,25 @@ templ recipePage(v view) {
 	}
 }
 
+// sharedPage is the recipe as someone who opened a share link sees it
+// (ADR-00060): the same body the recipe page draws, with the sharer's box where
+// the breadcrumb is, the viewer's action where the household's controls are, and
+// none of the household's own tools. The dialog and its assets come from the
+// package that serves the link.
+templ sharedPage(v view) {
+	@layout.Page(v.Name) {
+		<link rel="stylesheet" href={ ribbon.StylesheetPath }/>
+		@layout.RecipeStyles()
+		@authorNoteStyles()
+		if v.VideoID != "" {
+			@videoAssets()
+		}
+		@recipeBody(v)
+		@v.Public.Dialog
+		<script src={ ribbon.ScriptPath } defer></script>
+	}
+}
+
 // videoAssets are the video's stylesheet and script. They sit on the page, not
 // in #recipe, so a scale swap does not run the script a second time.
 templ videoAssets() {
@@ -163,15 +191,19 @@ templ pictureHeader(v view) {
 
 templ recipeBody(v view) {
 	<article id="recipe" class="recipe">
-		<nav class="crumbs" aria-label="Breadcrumb">
-			<a href={ templ.SafeURL(libraryPath) }>Library</a>
-			<span aria-hidden="true">/</span>
-			if v.Meta.Meal != "" {
-				<span>{ v.Meta.Meal }</span>
-			} else {
-				<span aria-current="page">{ v.Name }</span>
-			}
-		</nav>
+		if v.Public != nil {
+			@v.Public.Banner
+		} else {
+			<nav class="crumbs" aria-label="Breadcrumb">
+				<a href={ templ.SafeURL(libraryPath) }>Library</a>
+				<span aria-hidden="true">/</span>
+				if v.Meta.Meal != "" {
+					<span>{ v.Meta.Meal }</span>
+				} else {
+					<span aria-current="page">{ v.Name }</span>
+				}
+			</nav>
+		}
 		@pictureHeader(v)
 		<div class="rhead">
 			<div>
@@ -439,8 +471,8 @@ templ controls(v view) {
 		<div class="seg" role="group" aria-label="Scale">
 			for _, p := range scalePresets {
 				<a
-					href={ templ.SafeURL(href(v.ID, v.Name, p.Param, "", v.Opts.Units)) }
-					hx-get={ href(v.ID, v.Name, p.Param, "", v.Opts.Units) }
+					href={ templ.SafeURL(v.href(p.Param, "", v.Opts.Units)) }
+					hx-get={ v.href(p.Param, "", v.Opts.Units) }
 					hx-target="#recipe"
 					hx-select="#recipe"
 					hx-swap="outerHTML"
@@ -451,7 +483,7 @@ templ controls(v view) {
 				>{ p.Label }</a>
 			}
 		</div>
-		<form class="servings" method="get" action={ templ.SafeURL(href(v.ID, v.Name, "", "", "")) } hx-get={ href(v.ID, v.Name, "", "", "") } hx-target="#recipe" hx-select="#recipe" hx-swap="outerHTML" hx-push-url="true">
+		<form class="servings" method="get" action={ templ.SafeURL(v.href("", "", "")) } hx-get={ v.href("", "", "") } hx-target="#recipe" hx-select="#recipe" hx-swap="outerHTML" hx-push-url="true">
 			<label>
 				Servings
 				<input type="text" name="servings" inputmode="decimal" value={ v.Opts.Servings } size="4"/>
@@ -464,8 +496,8 @@ templ controls(v view) {
 		<div class="seg" role="group" aria-label="Units">
 			for _, m := range unitModes {
 				<a
-					href={ templ.SafeURL(href(v.ID, v.Name, v.Opts.Scale, v.Opts.Servings, m.Param)) }
-					hx-get={ href(v.ID, v.Name, v.Opts.Scale, v.Opts.Servings, m.Param) }
+					href={ templ.SafeURL(v.href(v.Opts.Scale, v.Opts.Servings, m.Param)) }
+					hx-get={ v.href(v.Opts.Scale, v.Opts.Servings, m.Param) }
 					hx-target="#recipe"
 					hx-select="#recipe"
 					hx-swap="outerHTML"
@@ -478,19 +510,23 @@ templ controls(v view) {
 		</div>
 		<span class="grow"></span>
 		<div class="recipe-actions">
-			if v.Share {
-				@websharing.ShareButton(v.ID)
+			if v.Public != nil {
+				@v.Public.Actions
+			} else {
+				if v.Share {
+					@websharing.ShareButton(v.ID)
+				}
+				<form method="post" action={ templ.SafeURL(shoppingAddPath) } data-testid="shopping-add-form">
+					<input type="hidden" name="recipe" value={ strconv.FormatInt(v.ID, 10) }/>
+					<input type="hidden" name="multiplier" value={ v.Multiplier }/>
+					<button type="submit" class="btn iconbtn" aria-label="Add to shopping list" title="Add to shopping list" data-testid="shopping-add">
+						@layout.Icon(layout.IconCart)
+					</button>
+				</form>
+				<a class="btn accent iconbtn cookbtn" href={ templ.SafeURL(cookHref(v.ID, v.Opts)) } aria-label="Cook mode" title="Cook mode" data-testid="cook-link">
+					@layout.Icon(layout.IconPot)
+				</a>
 			}
-			<form method="post" action={ templ.SafeURL(shoppingAddPath) } data-testid="shopping-add-form">
-				<input type="hidden" name="recipe" value={ strconv.FormatInt(v.ID, 10) }/>
-				<input type="hidden" name="multiplier" value={ v.Multiplier }/>
-				<button type="submit" class="btn iconbtn" aria-label="Add to shopping list" title="Add to shopping list" data-testid="shopping-add">
-					@layout.Icon(layout.IconCart)
-				</button>
-			</form>
-			<a class="btn accent iconbtn cookbtn" href={ templ.SafeURL(cookHref(v.ID, v.Opts)) } aria-label="Cook mode" title="Cook mode" data-testid="cook-link">
-				@layout.Icon(layout.IconPot)
-			</a>
 		</div>
 	</div>
 }
