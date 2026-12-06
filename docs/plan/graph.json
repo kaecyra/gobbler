@@ -5224,7 +5224,8 @@
         "internal/web/layout/recipe.css",
         "internal/web/static/share-links.css",
         "e2e/recipeview/**",
-        "docs/ui/design.md"
+        "docs/ui/design.md",
+        "internal/web/sharing/button_test.go"
       ],
       "needs_migration": null,
       "adrs": []
