@@ -5157,7 +5157,9 @@
         "internal/api/sharing/links.go",
         "internal/api/sharing/links_test.go",
         "internal/web/static/shared.js",
-        "internal/web/static/shared.css"
+        "internal/web/static/shared.css",
+        "internal/web/layout/icon.go",
+        "internal/web/layout/recipe_parts.templ"
       ],
       "needs_migration": null,
       "adrs": [],
