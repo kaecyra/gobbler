@@ -49,5 +49,6 @@ body:has(.sg-dialog[open]) :is(header.top, main > :not(.sg-dialog)) {
 }
 .sg-exp svg { flex: none; width: 15px; height: 15px; }
 .sg-acts { display: flex; flex-direction: column; gap: 8px; }
+.sg-acts form { margin: 0; }
 .sg-acts .btn { width: 100%; }
 .sg-google svg { flex: none; }

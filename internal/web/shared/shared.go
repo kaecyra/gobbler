@@ -78,7 +78,7 @@ type Deps struct {
 //	GET  /{token}/picture  the recipe's picture, under the share's own path
 //	GET  /{token}/avatar   the sharer's uploaded avatar, as an anonymous viewer sees it
 //	GET  /{token}/thumbnail the preview image of the recipe's video, if one is stored
-//	GET  /{token}/signin   mark the add as pending, then sign in and return to the page
+//	POST /{token}/signin   mark the add as pending, then sign in and return to the page
 //	POST /{token}/add      add the recipe to the signed-in member's household
 func Routes(d Deps) chi.Router {
 	h := &handler{Deps: d}
@@ -87,7 +87,7 @@ func Routes(d Deps) chi.Router {
 	r.Get("/{token}/picture", h.picture)
 	r.Get("/{token}/avatar", h.avatar)
 	r.Get("/{token}/thumbnail", h.thumbnail)
-	r.Get("/{token}/signin", h.signin)
+	r.Post("/{token}/signin", h.signin)
 	r.Post("/{token}/add", h.add)
 	return r
 }
@@ -178,9 +178,11 @@ type Page struct {
 // page does not depend on the server's zone.
 func (p Page) ExpiresText() string { return p.Expires.UTC().Format("2 January") }
 
-// SignInHref is the page's own sign-in route, which marks the add as pending
-// and sends the visitor on to sign in and back to this page (signIn).
-func (p Page) SignInHref() string { return p.Base + signInRoute }
+// SignInPath is where the dialog's sign-in form posts: the page's own sign-in
+// route, which marks the add as pending and sends the visitor on to sign in and
+// back to this page (signin). It is a POST so that a request from another site
+// is refused before it sets anything.
+func (p Page) SignInPath() string { return p.Base + signInRoute }
 
 const signInRoute = "/signin"
 
@@ -218,8 +220,10 @@ func consumePending(w http.ResponseWriter, r *http.Request, token string) bool {
 }
 
 // signin marks the add as pending for a visitor with no identity and sends them
-// to sign in, to return to this page. Someone already signed in has nothing to
-// sign in for and goes to the page, with nothing pending.
+// to sign in, to return to this page. It answers POST only, which the router's
+// cross-origin protection checks: a link or a form on another site cannot set the
+// mark. Someone already signed in has nothing to sign in for and goes to the
+// page, with nothing pending.
 func (h *handler) signin(w http.ResponseWriter, r *http.Request) {
 	token := chi.URLParam(r, "token")
 	sh, err := h.Links.Resolve(r.Context(), token)
@@ -351,7 +355,9 @@ func (h *handler) add(w http.ResponseWriter, r *http.Request) {
 	}
 	switch viewerOf(r.Context(), sh) {
 	case stranger:
-		http.Redirect(w, r, Page{Base: Pattern + "/" + token}.SignInHref(), http.StatusSeeOther)
+		// Signing in is the dialog's, which marks the add as pending; here the
+		// visitor has pressed nothing that may.
+		http.Redirect(w, r, Pattern+"/"+token, http.StatusSeeOther)
 		return
 	case ownMember:
 		http.Redirect(w, r, recipepath.View(sh.RecipeID, ""), http.StatusSeeOther)

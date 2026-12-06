@@ -69,10 +69,12 @@ templ dialog(p Page) {
 				This link works until { p.ExpiresText() }
 			</div>
 			<div class="sg-acts">
-				<a class="btn accent sg-google" href={ templ.SafeURL(p.SignInHref()) } data-testid="shared-signin">
-					@googleMark()
-					Sign in with Google
-				</a>
+				<form method="post" action={ templ.SafeURL(p.SignInPath()) }>
+					<button type="submit" class="btn accent sg-google" data-testid="shared-signin">
+						@googleMark()
+						Sign in with Google
+					</button>
+				</form>
 				<button type="button" class="btn" data-gate-close data-testid="shared-read">Just read it</button>
 			</div>
 		</dialog>

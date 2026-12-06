@@ -125,8 +125,8 @@ test.describe('someone with no identity', () => {
     await expect(page.getByRole('heading', { name: TITLE, level: 1 })).toBeAttached();
     expect(await filterOf(page)).toContain('blur');
     // Signing in returns to this page with the add pending (ADR-00030).
-    await expect(page.getByTestId('shared-signin')).toHaveAttribute('href', `/shared/${seeded.token}/signin`);
-    await expect(page.getByRole('link', { name: 'Sign in with Google' })).toBeVisible();
+    await expect(page.locator('form:has([data-testid="shared-signin"])')).toHaveAttribute('action', `/shared/${seeded.token}/signin`);
+    await expect(page.getByRole('button', { name: 'Sign in with Google' })).toBeVisible();
     await page.context().close();
   });
 
@@ -212,10 +212,17 @@ test.describe('someone with no identity', () => {
 
   test('is sent to sign in by the dialog, with the add marked as pending for that sign-in only', async ({ playwright }) => {
     const ctx = await playwright.request.newContext({ baseURL: anonOrigin, maxRedirects: 0 });
-    const res = await ctx.get(`/shared/${seeded.token}/signin`);
+    const res = await ctx.post(`/shared/${seeded.token}/signin`, { headers: { Origin: anonOrigin } });
     expect(res.status()).toBe(303);
     expect(res.headers().location).toBe(`/login?next=${encodeURIComponent(`/shared/${seeded.token}`)}`);
     expect(res.headers()['set-cookie']).toMatch(/gobbler_share_add=E2ESharedLiveToken0001;.*HttpOnly.*SameSite=Lax/i);
+    // Another site cannot mark an add as pending: a cross-site POST is refused and a GET has no route.
+    const cross = await ctx.post(`/shared/${seeded.token}/signin`, { headers: { Origin: 'https://attacker.example' } });
+    expect(cross.status()).toBe(403);
+    expect(cross.headers()['set-cookie'] ?? '').not.toContain('gobbler_share_add');
+    const get = await ctx.get(`/shared/${seeded.token}/signin`);
+    expect(get.status()).toBe(405);
+    expect(get.headers()['set-cookie'] ?? '').not.toContain('gobbler_share_add');
     await ctx.dispose();
   });
 
@@ -311,7 +318,8 @@ test.describe('a link that is not live', () => {
         const res = await ctx.get(`/shared/${token}`);
         expect(res.status(), `${who}: ${token}`).toBe(404);
         bodies.push((await res.text()).split(token).join('TOKEN'));
-        for (const sub of ['picture', 'avatar', 'thumbnail', 'signin']) expect((await ctx.get(`/shared/${token}/${sub}`)).status()).toBe(404);
+        for (const sub of ['picture', 'avatar', 'thumbnail']) expect((await ctx.get(`/shared/${token}/${sub}`)).status()).toBe(404);
+        expect((await ctx.post(`/shared/${token}/signin`, { headers: { Origin: who === null ? anonOrigin : origin } })).status()).toBe(404);
       }
       expect(bodies[1]).toBe(bodies[0]);
       expect(bodies[2]).toBe(bodies[0]);

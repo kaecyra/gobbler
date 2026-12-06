@@ -182,6 +182,8 @@ func (f *fixture) identity(t *testing.T, email string) context.Context {
 func (f *fixture) handler(t *testing.T, viewer string) http.Handler {
 	t.Helper()
 	r := chi.NewRouter()
+	// The real router puts cross-origin protection in front of every handler.
+	r.Use(http.NewCrossOriginProtection().Handler)
 	hs := household.New(f.db)
 	a, err := auth.New(config.Config{Server: config.Server{ListenAddr: "127.0.0.1:8080", DevAuthBypass: true}})
 	if err != nil {
@@ -275,7 +277,7 @@ func TestUnknownRevokedAndExpiredTokensAnswerOneNotFound(t *testing.T) {
 		h := f.handler(t, viewer)
 		var bodies []string
 		for name, tok := range tokens {
-			for _, path := range []string{"/shared/" + tok, "/shared/" + tok + "/picture", "/shared/" + tok + "/avatar", "/shared/" + tok + "/thumbnail", "/shared/" + tok + "/signin"} {
+			for _, path := range []string{"/shared/" + tok, "/shared/" + tok + "/picture", "/shared/" + tok + "/avatar", "/shared/" + tok + "/thumbnail"} {
 				got := do(h, http.MethodGet, path, nil)
 				if got.code != http.StatusNotFound {
 					t.Errorf("%s token %s as %q = %d, want 404", name, path, viewer, got.code)
@@ -283,6 +285,9 @@ func TestUnknownRevokedAndExpiredTokensAnswerOneNotFound(t *testing.T) {
 				if strings.HasSuffix(path, tok) {
 					bodies = append(bodies, strings.ReplaceAll(got.body, tok, "TOKEN"))
 				}
+			}
+			if got := do(h, http.MethodPost, "/shared/"+tok+"/signin", url.Values{}); got.code != http.StatusNotFound {
+				t.Errorf("sign-in with a %s token as %q = %d, want 404", name, viewer, got.code)
 			}
 			if got := do(h, http.MethodPost, "/shared/"+tok+"/add", url.Values{}); got.code != http.StatusNotFound {
 				t.Errorf("add with a %s token as %q = %d, want 404", name, viewer, got.code)
@@ -337,7 +342,7 @@ func TestStrangerSeesTheRecipeBehindADialogThatNamesTheExpiry(t *testing.T) {
 	contains(t, "the stranger's page", got.body,
 		`data-testid="shared-gate"`, "Keep this recipe", "Smiths shared Red wine braised short ribs with you.",
 		"This link works until "+until, "Sign in with Google", "Just read it", `data-gate-close`,
-		`href="/shared/`+f.token+`/signin"`, "/static/shared.js", "/static/shared.css")
+		`action="/shared/`+f.token+`/signin"`, "/static/shared.js", "/static/shared.css")
 	lacks(t, "the stranger's page", got.body, `data-testid="shared-add"`)
 }
 
@@ -395,8 +400,8 @@ func TestAddCopiesTheRecipeIntoTheMembersHouseholdAndGoesToIt(t *testing.T) {
 func TestAddNeedsASignedInMemberOfAnotherHousehold(t *testing.T) {
 	f := newFixture(t)
 	path := "/shared/" + f.token + "/add"
-	if got := do(f.handler(t, ""), http.MethodPost, path, url.Values{}); got.code != http.StatusSeeOther || got.location != "/shared/"+f.token+"/signin" {
-		t.Errorf("a stranger = %d to %q, want 303 to the page's sign-in", got.code, got.location)
+	if got := do(f.handler(t, ""), http.MethodPost, path, url.Values{}); got.code != http.StatusSeeOther || got.location != "/shared/"+f.token {
+		t.Errorf("a stranger = %d to %q, want 303 to the page, which marks nothing", got.code, got.location)
 	}
 	if got := do(f.handler(t, loneEmail), http.MethodPost, path, url.Values{}); got.code != http.StatusForbidden {
 		t.Errorf("a person in no household = %d, want 403", got.code)
@@ -504,6 +509,17 @@ func (f *fixture) get(t *testing.T, viewer, path string, cookies ...*http.Cookie
 	return response{rec.Code, rec.Body.String(), rec.Header().Get("Location")}, rec.Result().Cookies()
 }
 
+func (f *fixture) post(t *testing.T, viewer, path string, hdr ...string) (response, []*http.Cookie) {
+	t.Helper()
+	req := httptest.NewRequest(http.MethodPost, path, nil)
+	for i := 0; i+1 < len(hdr); i += 2 {
+		req.Header.Set(hdr[i], hdr[i+1])
+	}
+	rec := httptest.NewRecorder()
+	f.handler(t, viewer).ServeHTTP(rec, req)
+	return response{rec.Code, rec.Body.String(), rec.Header().Get("Location")}, rec.Result().Cookies()
+}
+
 func cookieNamed(cs []*http.Cookie, name string) *http.Cookie {
 	for _, c := range cs {
 		if c.Name == name {
@@ -529,7 +545,7 @@ func TestPendingAddNeedsTheMarkTheSignInRouteSets(t *testing.T) {
 	}
 
 	// The sign-in route marks it, for a visitor with no identity only.
-	got, set = f.get(t, "", page+"/signin")
+	got, set = f.post(t, "", page+"/signin")
 	mark := cookieNamed(set, "gobbler_share_add")
 	if got.code != http.StatusSeeOther || got.location != "/login?next="+url.QueryEscape(page) || mark == nil {
 		t.Fatalf("sign-in = %d to %q with mark %v, want 303 to /login and a mark", got.code, got.location, mark)
@@ -537,7 +553,7 @@ func TestPendingAddNeedsTheMarkTheSignInRouteSets(t *testing.T) {
 	if mark.Value != f.token || !mark.HttpOnly || mark.SameSite != http.SameSiteLaxMode || mark.MaxAge <= 0 || mark.Path != "/shared/" {
 		t.Errorf("mark = %+v, want the token, HttpOnly, SameSite=Lax, short-lived, under /shared/", mark)
 	}
-	if got, set := f.get(t, joEmail, page+"/signin"); got.location != page || cookieNamed(set, "gobbler_share_add") != nil {
+	if got, set := f.post(t, joEmail, page+"/signin"); got.location != page || cookieNamed(set, "gobbler_share_add") != nil {
 		t.Errorf("sign-in as a member = %q with a mark %v, want the page and none", got.location, cookieNamed(set, "gobbler_share_add"))
 	}
 
@@ -583,5 +599,29 @@ func TestPictureETagHoldsNoRecipeId(t *testing.T) {
 	f.handler(t, "").ServeHTTP(rec, req)
 	if tag := rec.Header().Get("ETag"); tag != `"v7"` {
 		t.Errorf("ETag = %s, want only the version", tag)
+	}
+}
+
+// The sign-in route marks the add as pending, so it must not be reachable from
+// another site: it answers POST only, behind the router's cross-origin
+// protection, and a GET or a cross-site POST sets no mark.
+func TestSignInSetsNoMarkForAGetOrACrossSitePost(t *testing.T) {
+	f := newFixture(t)
+	path := "/shared/" + f.token + "/signin"
+	for name, hdr := range map[string][]string{
+		"a cross-site POST":            {"Sec-Fetch-Site", "cross-site"},
+		"a POST from a foreign origin": {"Origin", "https://attacker.example"},
+	} {
+		got, set := f.post(t, "", path, hdr...)
+		if got.code != http.StatusForbidden || cookieNamed(set, "gobbler_share_add") != nil {
+			t.Errorf("%s = %d with a mark %v, want 403 and none", name, got.code, cookieNamed(set, "gobbler_share_add"))
+		}
+	}
+	got, set := f.get(t, "", path)
+	if got.code != http.StatusMethodNotAllowed || cookieNamed(set, "gobbler_share_add") != nil {
+		t.Errorf("a GET = %d with a mark %v, want 405 and none", got.code, cookieNamed(set, "gobbler_share_add"))
+	}
+	if got, set := f.post(t, "", path, "Sec-Fetch-Site", "same-origin"); got.code != http.StatusSeeOther || cookieNamed(set, "gobbler_share_add") == nil {
+		t.Errorf("a same-origin POST = %d with a mark %v, want 303 and one", got.code, cookieNamed(set, "gobbler_share_add"))
 	}
 }
