@@ -444,5 +444,22 @@ func mountShared(r chi.Router, d Deps) {
 		}))
 		return
 	}
-	r.Mount(shared.Pattern, shared.Routes(shared.Deps{Links: svc, Profiles: d.Profile, Media: d.Media}))
+	// Starting a household from the page goes through the household service,
+	// which refuses while the operator's sign-up setting is off. Without a
+	// settings store (a nil one would panic when read) the setting is off.
+	deps := shared.Deps{Links: svc, Profiles: d.Profile, Media: d.Media}
+	if d.Integrations.Store != nil {
+		households, err := apihouseholds.New(apihouseholds.Deps{Households: apihouseholds.NewStore(d.DB), Settings: d.Integrations.Store, Logger: d.Logger})
+		if err != nil {
+			// Unreachable while the store is non-nil; fail loud if that changes.
+			log := d.Logger
+			if log == nil {
+				log = slog.Default()
+			}
+			log.Error("starting a household from a shared recipe unavailable", "error", err.Error())
+		} else {
+			deps.Households, deps.Settings = households, d.Integrations.Store
+		}
+	}
+	r.Mount(shared.Pattern, shared.Routes(deps))
 }

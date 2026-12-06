@@ -3,6 +3,7 @@ package shared_test
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -29,6 +30,7 @@ import (
 	domainprofile "github.com/kaecyra/gobbler/internal/profile"
 	"github.com/kaecyra/gobbler/internal/quantity"
 	"github.com/kaecyra/gobbler/internal/recipe"
+	"github.com/kaecyra/gobbler/internal/settings"
 	"github.com/kaecyra/gobbler/internal/store"
 	"github.com/kaecyra/gobbler/internal/web/layout"
 	"github.com/kaecyra/gobbler/internal/web/shared"
@@ -55,6 +57,7 @@ type fixture struct {
 	st      *store.Store
 	links   *apisharing.LinkService
 	prof    *apiprofile.Service
+	setting *settings.Store
 	media   media.Store
 	smiths  household.Household
 	joneses household.Household
@@ -75,6 +78,9 @@ func newFixture(t *testing.T) *fixture {
 	}
 	hs := household.New(d)
 	f := &fixture{db: d, st: store.New(d), media: media.NewLocal(t.TempDir())}
+	if f.setting, err = settings.New(d, nil); err != nil {
+		t.Fatal(err)
+	}
 	if f.smiths, err = hs.Create(ctx, "Smiths", annEmail); err != nil {
 		t.Fatal(err)
 	}
@@ -181,10 +187,19 @@ func (f *fixture) identity(t *testing.T, email string) context.Context {
 // identity at all.
 func (f *fixture) handler(t *testing.T, viewer string) http.Handler {
 	t.Helper()
+	return f.handlerWith(t, viewer, f.links)
+}
+
+func (f *fixture) handlerWith(t *testing.T, viewer string, links shared.Links) http.Handler {
+	t.Helper()
 	r := chi.NewRouter()
 	// The real router puts cross-origin protection in front of every handler.
 	r.Use(http.NewCrossOriginProtection().Handler)
 	hs := household.New(f.db)
+	households, err := apihouseholds.New(apihouseholds.Deps{Households: hs, Settings: f.setting})
+	if err != nil {
+		t.Fatal(err)
+	}
 	a, err := auth.New(config.Config{Server: config.Server{ListenAddr: "127.0.0.1:8080", DevAuthBypass: true}})
 	if err != nil {
 		t.Fatal(err)
@@ -206,8 +221,31 @@ func (f *fixture) handler(t *testing.T, viewer string) http.Handler {
 			})
 		})
 	}
-	r.Mount(shared.Pattern, shared.Routes(shared.Deps{Links: f.links, Profiles: f.prof, Media: f.media}))
+	r.Mount(shared.Pattern, shared.Routes(shared.Deps{Links: links, Profiles: f.prof, Media: f.media, Households: households, Settings: f.setting}))
 	return r
+}
+
+// setSignup turns the operator's sign-up-from-shares setting on or off.
+func (f *fixture) setSignup(t *testing.T, on bool) {
+	t.Helper()
+	field := settings.Field{Integration: apihouseholds.SignupIntegration, Name: apihouseholds.SignupField}
+	var err error
+	if on {
+		err = f.setting.SetValue(context.Background(), field, apihouseholds.SignupOn)
+	} else {
+		err = f.setting.Clear(context.Background(), field)
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
+// failingAdd is the link service with an add that always fails, for the case
+// where a household was made and the copy then went wrong.
+type failingAdd struct{ shared.Links }
+
+func (failingAdd) Add(context.Context, apisharing.Caller, string) (int64, error) {
+	return 0, errors.New("the copy failed")
 }
 
 type response struct {
@@ -353,13 +391,164 @@ func TestMemberOfAnotherHouseholdIsOfferedAddAndNoDialog(t *testing.T) {
 	lacks(t, "the member's page", got.body, `data-testid="shared-gate"`, "Keep this recipe")
 }
 
-func TestPersonInNoHouseholdSeesTheRecipeAndNoControl(t *testing.T) {
+// ADR-00060, Who sees what: with the operator's setting on, a person in no
+// household is offered to start one and add the recipe (mockup state 4).
+func TestPersonInNoHouseholdIsOfferedToStartOneWhenSignupIsOn(t *testing.T) {
+	f := newFixture(t)
+	f.setSignup(t, true)
+	got := f.page(t, loneEmail)
+	if got.code != http.StatusOK {
+		t.Fatalf("status %d", got.code)
+	}
+	link, err := f.links.Resolve(context.Background(), f.token)
+	if err != nil {
+		t.Fatal(err)
+	}
+	contains(t, "the start dialog", got.body,
+		`data-testid="shared-gate"`, "Start your household", "This link works until "+link.ExpiresAt.UTC().Format("2 January"),
+		"Household name", `name="name"`, "Start household and add recipe", "Just read it",
+		`action="/shared/`+f.token+`/household"`, `data-gate-close`)
+	lacks(t, "the start dialog", got.body, "Sign in with Google", "You need an invitation", `data-testid="shared-add"`)
+}
+
+// With it off, the page says an invitation is needed and has no form that could
+// make a household (mockup state 5).
+func TestPersonInNoHouseholdIsToldToAskForAnInvitationWhenSignupIsOff(t *testing.T) {
 	f := newFixture(t)
 	got := f.page(t, loneEmail)
 	if got.code != http.StatusOK {
 		t.Fatalf("status %d", got.code)
 	}
-	lacks(t, "the page of a person in no household", got.body, `data-testid="shared-add"`, `data-testid="shared-gate"`)
+	contains(t, "the invitation dialog", got.body,
+		`data-testid="shared-gate"`, "You need an invitation", "Ask Smiths for one, and you can add this recipe once you have joined.",
+		"This link works until", "Just read it")
+	lacks(t, "the invitation dialog", got.body, "Start your household", `name="name"`, "/household", "Sign in with Google", `data-testid="shared-add"`)
+}
+
+func (f *fixture) householdOf(t *testing.T, email string) (household.Household, bool) {
+	t.Helper()
+	h, err := household.New(f.db).ForEmail(context.Background(), email)
+	if errors.Is(err, household.ErrNotFound) {
+		return household.Household{}, false
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	return h, true
+}
+
+func TestStartingAHouseholdMakesItAndAddsTheRecipeToIt(t *testing.T) {
+	f := newFixture(t)
+	f.setSignup(t, true)
+	got := do(f.handler(t, loneEmail), http.MethodPost, "/shared/"+f.token+"/household", url.Values{"name": {"  The Lones "}})
+	if got.code != http.StatusSeeOther || !strings.HasPrefix(got.location, "/recipes/") {
+		t.Fatalf("start = %d to %q, want 303 to the copy", got.code, got.location)
+	}
+	h, ok := f.householdOf(t, loneEmail)
+	if !ok || h.Name != "The Lones" {
+		t.Fatalf("household = %+v (%v), want one named The Lones", h, ok)
+	}
+	list, err := f.st.Search(f.asHousehold(h, loneEmail), store.SearchQuery{})
+	if err != nil || len(list) != 1 {
+		t.Fatalf("the new household's recipes = %v (%v), want the one copy", list, err)
+	}
+	copied, err := f.st.Get(f.asHousehold(h, loneEmail), list[0].ID)
+	if err != nil || copied.SharedFrom == nil || copied.SharedFrom.Household != "Smiths" || copied.Rating != nil {
+		t.Errorf("copy = %+v (%v), want an origin from the Smiths and no rating", copied.SharedFrom, err)
+	}
+	if !strings.HasPrefix(got.location, "/recipes/"+itoa(list[0].ID)) {
+		t.Errorf("went to %q, want the copy %d", got.location, list[0].ID)
+	}
+}
+
+// The server refuses a post while the setting is off; hiding the form is not
+// the lock.
+func TestStartingAHouseholdIsRefusedWhileSignupIsOff(t *testing.T) {
+	f := newFixture(t)
+	got := do(f.handler(t, loneEmail), http.MethodPost, "/shared/"+f.token+"/household", url.Values{"name": {"The Lones"}})
+	if got.code != http.StatusForbidden {
+		t.Errorf("start with the setting off = %d, want 403", got.code)
+	}
+	if _, ok := f.householdOf(t, loneEmail); ok {
+		t.Error("a household was made with the setting off")
+	}
+}
+
+func TestStartingAHouseholdNeedsAName(t *testing.T) {
+	f := newFixture(t)
+	f.setSignup(t, true)
+	got := do(f.handler(t, loneEmail), http.MethodPost, "/shared/"+f.token+"/household", url.Values{"name": {"   "}})
+	if got.code != http.StatusBadRequest {
+		t.Errorf("start with no name = %d, want 400", got.code)
+	}
+	if _, ok := f.householdOf(t, loneEmail); ok {
+		t.Error("a household was made with no name")
+	}
+}
+
+// Only a signed-in person in no household may start one; anyone else is sent
+// back to the page, and nothing is made.
+func TestStartingAHouseholdIsOnlyForSomeoneInNone(t *testing.T) {
+	f := newFixture(t)
+	f.setSignup(t, true)
+	path := "/shared/" + f.token + "/household"
+	form := url.Values{"name": {"Another"}}
+	if got := do(f.handler(t, ""), http.MethodPost, path, form); got.code != http.StatusSeeOther || got.location != "/shared/"+f.token {
+		t.Errorf("a stranger = %d to %q, want 303 to the page", got.code, got.location)
+	}
+	if got := do(f.handler(t, joEmail), http.MethodPost, path, form); got.code != http.StatusSeeOther || got.location != "/shared/"+f.token {
+		t.Errorf("a member of another household = %d to %q, want 303 to the page", got.code, got.location)
+	}
+	if got := do(f.handler(t, annEmail), http.MethodPost, path, form); got.code != http.StatusSeeOther || !strings.HasPrefix(got.location, "/recipes/"+itoa(f.recipe)) {
+		t.Errorf("the own household = %d to %q, want 303 to its recipe", got.code, got.location)
+	}
+	var n int
+	if err := f.db.QueryRow(`SELECT COUNT(*) FROM households`).Scan(&n); err != nil || n != 2 {
+		t.Errorf("households = %d (%v), want the two there were", n, err)
+	}
+}
+
+// A household that was made and a copy that then failed is a failure the person
+// sees, not a quiet redirect, and the household stays so they can add again.
+func TestFailedAddAfterStartingAHouseholdIsShown(t *testing.T) {
+	f := newFixture(t)
+	f.setSignup(t, true)
+	h := f.handlerWith(t, loneEmail, failingAdd{f.links})
+	got := do(h, http.MethodPost, "/shared/"+f.token+"/household", url.Values{"name": {"The Lones"}})
+	if got.code != http.StatusInternalServerError || got.location != "" {
+		t.Fatalf("a failed add = %d to %q, want a 500 error page", got.code, got.location)
+	}
+	if _, ok := f.householdOf(t, loneEmail); !ok {
+		t.Error("the household was rolled back; the error says it was made")
+	}
+}
+
+func TestStartingAHouseholdWithADeadTokenIsTheSame404(t *testing.T) {
+	f := newFixture(t)
+	f.setSignup(t, true)
+	ann := apisharing.Caller{Person: annEmail, Household: f.smiths}
+	revoked, err := f.links.Make(f.identity(t, annEmail), ann, f.recipe)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := f.links.Revoke(f.identity(t, annEmail), ann, revoked.ID); err != nil {
+		t.Fatal(err)
+	}
+	h := f.handler(t, loneEmail)
+	var bodies []string
+	for _, tok := range []string{strings.Repeat("z", 22), revoked.Token} {
+		got := do(h, http.MethodPost, "/shared/"+tok+"/household", url.Values{"name": {"The Lones"}})
+		if got.code != http.StatusNotFound {
+			t.Errorf("start with token %s = %d, want 404", tok, got.code)
+		}
+		bodies = append(bodies, strings.ReplaceAll(got.body, tok, "TOKEN"))
+	}
+	if bodies[0] != bodies[1] {
+		t.Errorf("the 404 bodies differ:\n%q\n%q", bodies[0], bodies[1])
+	}
+	if _, ok := f.householdOf(t, loneEmail); ok {
+		t.Error("a household was made from a dead link")
+	}
 }
 
 func TestMemberOfTheOwnHouseholdIsSentToTheRecipePage(t *testing.T) {

@@ -9,13 +9,15 @@
 // What the visitor sees depends on who they are (ADR-00060, Who sees what): with
 // no identity the recipe sits behind a dialog that offers to sign in and add it
 // or to just read it; a member of another household is offered "Add to my
-// recipes"; a member of the recipe's own household is sent to the recipe page.
-// The start-a-household dialog for a person in no household is its own part
-// (#652) and is not drawn here.
+// recipes"; a member of the recipe's own household is sent to the recipe page;
+// a person signed in with no household has a dialog that starts one and adds
+// the recipe, while the operator's sign-up setting is on, and otherwise one that
+// says an invitation is needed.
 package shared
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"net/http"
@@ -33,6 +35,7 @@ import (
 	apisharing "github.com/kaecyra/gobbler/internal/api/sharing"
 	"github.com/kaecyra/gobbler/internal/auth"
 	"github.com/kaecyra/gobbler/internal/recipepath"
+	"github.com/kaecyra/gobbler/internal/settings"
 	"github.com/kaecyra/gobbler/internal/web/layout"
 	"github.com/kaecyra/gobbler/internal/web/recipeview"
 )
@@ -60,6 +63,39 @@ type Profiles interface {
 	OpenSharedByAvatar(ctx context.Context, email string) ([]byte, error)
 }
 
+// Households is what the pages use from the household service
+// (*apihouseholds.Service satisfies it). Signup is the one door to a household
+// from a shared page: it refuses while the operator's setting is off, so the
+// page never has to be trusted to hide the form.
+type Households interface {
+	Signup(ctx context.Context, c apihouseholds.Caller, name string) (apihouseholds.Household, error)
+}
+
+// Settings reads the operator's plain settings (*settings.Store satisfies it).
+// The page reads the sign-up setting only to choose between its two dialogs;
+// whether a household may be made is Households.Signup's to decide.
+type Settings interface {
+	Value(ctx context.Context, f settings.Field) (string, error)
+}
+
+// signupOpen reports whether the operator has turned sign-up from shared
+// recipes on. A setting never saved is off, and a read that failed is an error.
+// It mirrors household.SignupEnabled, which the web may not import, for the
+// choice of dialog only.
+func signupOpen(ctx context.Context, s Settings) (bool, error) {
+	if s == nil {
+		return false, nil
+	}
+	v, err := s.Value(ctx, settings.Field{Integration: apihouseholds.SignupIntegration, Name: apihouseholds.SignupField})
+	if errors.Is(err, settings.ErrUnset) {
+		return false, nil
+	}
+	if err != nil {
+		return false, fmt.Errorf("read the sign-up setting: %w", err)
+	}
+	return v == apihouseholds.SignupOn, nil
+}
+
 // Media is the store the pictures are read from (media.Store satisfies it).
 type Media interface {
 	Get(ctx context.Context, key string) ([]byte, error)
@@ -70,6 +106,10 @@ type Deps struct {
 	Links    Links
 	Profiles Profiles
 	Media    Media
+	// Households and Settings are optional: without them the setting is off, and
+	// a person in no household is told an invitation is needed.
+	Households Households
+	Settings   Settings
 }
 
 // Routes returns the routes of the shared page, relative to Pattern.
@@ -80,6 +120,7 @@ type Deps struct {
 //	GET  /{token}/thumbnail the preview image of the recipe's video, if one is stored
 //	POST /{token}/signin   mark the add as pending, then sign in and return to the page
 //	POST /{token}/add      add the recipe to the signed-in member's household
+//	POST /{token}/household start a household for a person in none, then add the recipe to it
 func Routes(d Deps) chi.Router {
 	h := &handler{Deps: d}
 	r := chi.NewRouter()
@@ -89,6 +130,7 @@ func Routes(d Deps) chi.Router {
 	r.Get("/{token}/thumbnail", h.thumbnail)
 	r.Post("/{token}/signin", h.signin)
 	r.Post("/{token}/add", h.add)
+	r.Post("/{token}/household", h.start)
 	return r
 }
 
@@ -150,8 +192,16 @@ func (h *handler) page(w http.ResponseWriter, r *http.Request) {
 		layout.WriteError(w, r, err)
 		return
 	}
+	var open bool
+	if who == noHousehold {
+		if open, err = h.signupOpen(r.Context()); err != nil {
+			layout.WriteError(w, r, err)
+			return
+		}
+	}
 	page := Page{
-		Token: token, Base: base, RecipeName: sh.Recipe.Name, Expires: sh.Link.ExpiresAt,
+		SignupOpen: open,
+		Token:      token, Base: base, RecipeName: sh.Recipe.Name, Expires: sh.Link.ExpiresAt,
 		By: by, ByAvatar: avatarSrc(base, by.Avatar), Viewer: who, AddNow: addNow && who == member,
 	}
 	recipeview.RenderPublic(w, r, recipeview.Public{
@@ -172,6 +222,9 @@ type Page struct {
 	// AddNow says the visitor followed this page's sign-in and has come back, so
 	// the page presses Add once (see pendingCookie).
 	AddNow bool
+	// SignupOpen says the operator allows a household to be started from a
+	// shared page, which a person in no household is offered.
+	SignupOpen bool
 }
 
 // ExpiresText is the day the link stops working: "4 January", in UTC so the
@@ -188,6 +241,11 @@ const signInRoute = "/signin"
 
 // AddPath is where the add form posts.
 func (p Page) AddPath() string { return p.Base + "/add" }
+
+// HouseholdPath is where the start-a-household form posts.
+func (p Page) HouseholdPath() string { return p.Base + householdRoute }
+
+const householdRoute = "/household"
 
 // pendingCookie marks an add as pending for one share across the sign-in round
 // trip (ADR-00060). The dialog's sign-in route sets it, for a visitor with no
@@ -366,6 +424,58 @@ func (h *handler) add(w http.ResponseWriter, r *http.Request) {
 	id, err := h.Links.Add(r.Context(), caller.FromContext(r.Context()), token)
 	if err != nil {
 		layout.WriteError(w, r, fmt.Errorf("add shared recipe: %w", err))
+		return
+	}
+	http.Redirect(w, r, recipepath.View(id, ""), http.StatusSeeOther)
+}
+
+// signupOpen is the page's read of the sign-up setting; none wired is off.
+func (h *handler) signupOpen(ctx context.Context) (bool, error) {
+	if h.Households == nil {
+		return false, nil
+	}
+	return signupOpen(ctx, h.Settings)
+}
+
+// start makes a household named by the form for a signed-in person in none, then
+// adds the recipe to it and goes to the copy (ADR-00060, Creating a household
+// from a shared page). Household.Signup refuses while the operator's setting is
+// off, so a posted form cannot make one the page did not offer. Someone with no
+// identity is sent to the page, and someone with a household has no use for a
+// second one: they go to the page too, which offers them Add.
+//
+// The two steps are not one transaction: when the household was made and the add
+// failed, the person has a household and no recipe. The error says so, and the
+// page, which now offers them Add, is where they try again.
+func (h *handler) start(w http.ResponseWriter, r *http.Request) {
+	token := chi.URLParam(r, "token")
+	sh, err := h.Links.Resolve(r.Context(), token)
+	if err != nil {
+		layout.WriteError(w, r, fmt.Errorf("start a household from shared recipe: %w", err))
+		return
+	}
+	switch viewerOf(r.Context(), sh) {
+	case ownMember:
+		http.Redirect(w, r, recipepath.View(sh.RecipeID, ""), http.StatusSeeOther)
+		return
+	case stranger, member:
+		http.Redirect(w, r, Pattern+"/"+token, http.StatusSeeOther)
+		return
+	}
+	if h.Households == nil {
+		layout.WriteError(w, r, fmt.Errorf("start a household: %w", apihouseholds.ErrSignupClosed))
+		return
+	}
+	c := caller.FromContext(r.Context())
+	hh, err := h.Households.Signup(r.Context(), c, r.PostFormValue("name"))
+	if err != nil {
+		layout.WriteError(w, r, fmt.Errorf("start a household from shared recipe: %w", err))
+		return
+	}
+	c.Household = hh
+	id, err := h.Links.Add(r.Context(), c, token)
+	if err != nil {
+		layout.WriteError(w, r, fmt.Errorf("your household %q was made, but adding the recipe failed: %w", hh.Name, err))
 		return
 	}
 	http.Redirect(w, r, recipepath.View(id, ""), http.StatusSeeOther)

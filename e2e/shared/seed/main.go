@@ -3,7 +3,9 @@
 // rating and an older revision, a maker with a display name, and three links to
 // it, one live, one revoked and one expired. It prints the recipe id, the three
 // tokens and the live link's expiry as JSON. It is test tooling (ADR-00013): it
-// goes through the real store and profile packages. Usage: seed <data-dir>.
+// goes through the real store and profile packages. With "signup" after the
+// directory it also turns on the operator's sign-up-from-shared-recipes setting
+// (ADR-00060). Usage: seed <data-dir> [signup].
 package main
 
 import (
@@ -16,9 +18,11 @@ import (
 	"github.com/kaecyra/gobbler/e2e/seedutil"
 	"github.com/kaecyra/gobbler/internal/auth"
 	"github.com/kaecyra/gobbler/internal/catalog"
+	"github.com/kaecyra/gobbler/internal/household"
 	"github.com/kaecyra/gobbler/internal/profile"
 	"github.com/kaecyra/gobbler/internal/quantity"
 	"github.com/kaecyra/gobbler/internal/recipe"
+	"github.com/kaecyra/gobbler/internal/settings"
 	"github.com/kaecyra/gobbler/internal/store"
 )
 
@@ -30,22 +34,34 @@ const (
 )
 
 func main() {
-	if len(os.Args) != 2 {
-		fmt.Fprintln(os.Stderr, "usage: seed <data-dir>")
+	signup := len(os.Args) == 3 && os.Args[2] == "signup"
+	if len(os.Args) != 2 && !signup {
+		fmt.Fprintln(os.Stderr, "usage: seed <data-dir> [signup]")
 		os.Exit(2)
 	}
-	if err := run(os.Args[1]); err != nil {
+	if err := run(os.Args[1], signup); err != nil {
 		fmt.Fprintln(os.Stderr, "seed:", err)
 		os.Exit(1)
 	}
 }
 
-func run(dir string) error {
+func run(dir string, signup bool) error {
 	ctx, d, closeDB, err := seedutil.Open(dir)
 	if err != nil {
 		return err
 	}
 	defer closeDB()
+
+	if signup {
+		values, err := settings.New(d, nil)
+		if err != nil {
+			return err
+		}
+		field := settings.Field{Integration: household.SignupIntegration, Name: household.SignupField}
+		if err := values.SetValue(ctx, field, household.SignupOn); err != nil {
+			return fmt.Errorf("turn sign-up from shared recipes on: %w", err)
+		}
+	}
 
 	ps := profile.New(d)
 	if _, err := ps.Ensure(ctx, auth.DevEmail); err != nil {
