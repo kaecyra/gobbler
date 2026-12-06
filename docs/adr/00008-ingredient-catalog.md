@@ -1,6 +1,6 @@
 # ADR-00008: Canonical ingredient catalog: curated seed plus USDA FoodData Central
 
-**Status:** Accepted
+**Status:** Amended by [ADR-00061](00061-maintenance-tasks.md)
 
 **Date:** 2026-10-06
 
@@ -33,6 +33,10 @@ USDA FoodData Central ID, and a `reviewed` flag.
 - **USDA import:** a command imports from FoodData Central to fill densities
   and link IDs for seeded ingredients, and to offer matches for unknown ones.
   It never overwrites a curated value.
+
+> Amended by [ADR-00061](00061-maintenance-tasks.md): a `catalog-densities` maintenance task also runs this
+> import daily, inside the app, over a FoodData Central extract embedded in the
+> binary. The full download stays an offline, manual input.
 - **Auto-creation:** when ingestion meets an ingredient it cannot match, it
   proposes a new canonical ingredient on the review screen, which is saved with
   `reviewed = false`. The catalog page lists unreviewed ingredients for

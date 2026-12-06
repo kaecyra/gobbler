@@ -22,9 +22,9 @@ index below in the same commit.
 | [00005](00005-quantities-and-units.md) | Exact quantities, unit dimensions, density conversion, scaling rules | Accepted |
 | [00006](00006-rule-first-ingestion.md) | Rule-first ingestion with confidence-gated LLM fallback and mandatory review | Amended by [00020](00020-ingest-step-graph-gap-fill-review.md), [00034](00034-mcp-server.md), [00053](00053-photo-vision-transcription.md) |
 | [00007](00007-llm-provider-interface.md) | LLM provider interface with Claude and Gemini | Amended by [00056](00056-llm-provider-per-task.md), [00057](00057-integration-settings-in-the-database.md) |
-| [00008](00008-ingredient-catalog.md) | Canonical ingredient catalog: curated seed plus USDA FoodData Central | Accepted |
+| [00008](00008-ingredient-catalog.md) | Canonical ingredient catalog: curated seed plus USDA FoodData Central | Amended by [00061](00061-maintenance-tasks.md) |
 | [00009](00009-shopping-list.md) | Shopping list aggregation, pantry, live view, Todoist push | Amended by [00018](00018-households-as-tenants.md) |
-| [00010](00010-backups.md) | Nightly SQLite snapshot to S3-compatible storage | Amended by [00033](00033-media-object-storage.md) |
+| [00010](00010-backups.md) | Nightly SQLite snapshot to S3-compatible storage | Amended by [00033](00033-media-object-storage.md), [00061](00061-maintenance-tasks.md) |
 | [00011](00011-v1-scope-and-deferrals.md) | Scope and deferrals | Amended by [00018](00018-households-as-tenants.md), [00021](00021-youtube-video-on-a-recipe.md) |
 | [00012](00012-web-subpackage-per-feature.md) | Web layer as a server package plus one subpackage per feature area | Accepted |
 | [00013](00013-playwright-e2e-in-node.md) | End-to-end tests with Node Playwright under e2e/ | Accepted |
@@ -71,10 +71,11 @@ index below in the same commit.
 | [00054](00054-youtube-description-ingest.md) | A YouTube link is read from the video's description, or from the recipe page it links, through the YouTube Data API | Accepted |
 | [00055](00055-invitation-email.md) | Invitations are emailed over SMTP with TLS, as HTML with a plain-text part | Accepted |
 | [00056](00056-llm-provider-per-task.md) | Text and vision each name their own LLM provider, set on the operator's page and stored in the database | Accepted |
-| [00057](00057-integration-settings-in-the-database.md) | Integration settings live in the database, and their secrets are encrypted there under a key from the environment | Amended by [00054](00054-youtube-description-ingest.md) |
-| [00058](00058-llm-usage-and-cost.md) | Every LLM call is recorded with its cost, priced from a daily OpenRouter sync with operator overrides, and shown on an operator page | Amended by [00059](00059-llm-call-records-deleted-with-household.md) |
+| [00057](00057-integration-settings-in-the-database.md) | Integration settings live in the database, and their secrets are encrypted there under a key from the environment | Amended by [00054](00054-youtube-description-ingest.md), [00061](00061-maintenance-tasks.md) |
+| [00058](00058-llm-usage-and-cost.md) | Every LLM call is recorded with its cost, priced from a daily OpenRouter sync with operator overrides, and shown on an operator page | Amended by [00059](00059-llm-call-records-deleted-with-household.md), [00061](00061-maintenance-tasks.md) |
 | [00059](00059-llm-call-records-deleted-with-household.md) | A household's LLM call records are deleted with the household | Accepted |
 | [00060](00060-recipe-share-links.md) | A recipe can be shared by a link that anyone can open for 30 days | Accepted |
+| [00061](00061-maintenance-tasks.md) | Recurring maintenance runs as tasks in one in-app runner, and ingredient densities ship in the binary | Accepted |
 
 ## What needs one
 
