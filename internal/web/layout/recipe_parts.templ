@@ -11,6 +11,13 @@ import (
 // was made and where it came from. Unset fields show nothing; an unrated
 // recipe says "New".
 templ RecipeMetaRow(m RecipeMeta) {
+	@RecipeMetaRowWith(m, true)
+}
+
+// RecipeMetaRowWith is RecipeMetaRow with the rating optional. Without it the
+// row leaves out the spoons and the "New" chip, which a shared recipe has no
+// use for: the rating is its household's own (ADR-00060).
+templ RecipeMetaRowWith(m RecipeMeta, showRating bool) {
 	<div class="meta-row">
 		if m.Meal != "" {
 			<span class="mtype" data-testid="meal-type">
@@ -28,13 +35,13 @@ templ RecipeMetaRow(m RecipeMeta) {
 				}
 			</span>
 		}
-		if m.Spoons > 0 {
+		if showRating && m.Spoons > 0 {
 			<span class="spoons" role="img" aria-label={ Verdict(m.Spoons) } title={ Verdict(m.Spoons) } data-testid="rating">
 				for _, on := range SpoonsOn(m.Spoons) {
 					@Spoon(on)
 				}
 			</span>
-		} else {
+		} else if showRating {
 			<span data-testid="rating-new">New</span>
 		}
 		if m.Made > 0 {
