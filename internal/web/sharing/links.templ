@@ -11,7 +11,7 @@ import (
 // (links.js and htmx), so it does nothing without scripts. It sits in the recipe
 // page's controls row as a square icon button, named by aria-label and title.
 templ ShareButton(recipeID int64) {
-	<button type="button" class="btn iconbtn sl-open" data-share-open hx-get={ OpenPath(recipeID) } hx-target="#share-links-body" hx-swap="outerHTML" data-fail="Could not load the links." aria-label="Share" title="Share" data-testid="share-open">
+	<button type="button" class="btn iconbtn" data-share-open hx-get={ OpenPath(recipeID) } hx-target="#share-links-body" hx-swap="outerHTML" data-fail="Could not load the links." aria-label="Share" title="Share" data-testid="share-open">
 		@layout.Icon(layout.IconShare)
 	</button>
 }
