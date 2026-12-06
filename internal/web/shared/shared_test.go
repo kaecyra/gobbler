@@ -60,7 +60,6 @@ type fixture struct {
 	joneses household.Household
 	recipe  int64
 	token   string
-	pic     string
 }
 
 func newFixture(t *testing.T) *fixture {
