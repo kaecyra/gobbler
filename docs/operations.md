@@ -631,6 +631,7 @@ The page names each task by its label; the name in the first column is the
 | `backup` | Backup | Daily at `GOBBLER_BACKUP_SCHEDULE` | [Backups](#backups) | Snapshot, upload, retention | `size_bytes`, `uploaded` (1 or 0), `kept_local`, and `kept_remote` when S3 is configured |
 | `sweeps` | Draft and picture clean-up | Every hour | none | Expires old pending proposals and deletes finished ones with their unattached snapshots and picture candidates ([ADR-00035](./adr/00035-reviewing-agent-recipe-edits.md), [ADR-00039](./adr/00039-recipe-pictures.md)), then deletes offered pictures past their lifetime ([ADR-00051](./adr/00051-edit-page-picture-picker.md)) | `expired`, `deleted`, `pictures` |
 | `price-sync` | LLM price sync | Every 24 hours; an hour after a run that failed or had no model to price | `GOBBLER_OPENROUTER_URL` | Syncs model prices from OpenRouter ([LLM usage and cost](#llm-usage-and-cost)) | `wanted`, `listed`, `priced` |
+| `catalog-densities` | Ingredient densities | Every 24 hours | none | Fills missing densities and FDC ids from the FoodData Central extract in the binary ([Ingredient densities](#ingredient-densities)) | `densities_filled`, `ingredients_filled`, `ingredients_matched`, `foods_checked`, `foods_unmatched` |
 
 - One task runs at a time. A task that comes due while another runs waits its
   turn, and a task never runs twice at once.
@@ -676,6 +677,71 @@ request is a plain `GET` with a 10-second timeout, made from the container, so
 the monitor must be reachable from it. A failed push is logged at `WARN` as
 `uptime kuma push failed`, without the URL, and does not change the run's
 outcome.
+
+### Ingredient densities
+
+Weight mode turns a volume into grams only for an ingredient with a density
+([ADR-00005](./adr/00005-quantities-and-units.md)). Densities come from USDA
+FoodData Central ([ADR-00008](./adr/00008-ingredient-catalog.md)), and the
+binary carries what it needs
+([ADR-00061](./adr/00061-maintenance-tasks.md)).
+
+**The extract.** `internal/catalog/usda/extract/` holds one FoodData Central
+release reduced to the foods with at least one plain volume portion (a cup,
+tablespoon, fluid ounce and so on, with no further description) that gives a
+density. It keeps those portions, the measure units they use, and only the
+columns the import reads, in the import's layout: `food.csv`,
+`food_portion.csv` and `measure_unit.csv`. `RELEASE` beside them names the
+release, the page it was downloaded from, and the SHA-256 of the downloaded
+archive. The extract is embedded in the binary, so no deployment downloads
+anything.
+
+**The task.** `catalog-densities` runs the USDA import over the extract at
+start-up and then every 24 hours, so a new deployment fills its densities
+without a command, and an ingredient that ingestion creates later is filled
+at the next run. The import's rules hold: it fills only an empty density or
+an empty FDC id, never changes a value already set, and a second run over
+the same catalog changes nothing. It fills the central catalog's
+ingredients. The counts are the densities it filled, the ingredients it
+changed (a density, an FDC id or both), the ingredients a food matched, the
+foods it read, and the foods that matched no ingredient. It does not report
+offers or partial matches; run `import-usda` with `-offers` for those.
+
+A food fills an ingredient only when the food's whole description equals the
+ingredient's name or one of its aliases. FoodData Central names foods its own
+way ("Wheat flour, white, all-purpose, enriched, bleached", "Salt, table"), so
+an ingredient gets a density only when it carries such a description as an
+alias. To see which descriptions would match, run `import-usda -offers` and
+read `partial_matches`.
+
+**Regenerating the extract** from a newer release:
+
+1. Download the CSV archive of the release from
+   <https://fdc.nal.usda.gov/download-datasets> and unpack it.
+2. From the repository root, run the generator over the unpacked directory,
+   giving the directory's name as the release and the archive for its
+   digest:
+
+   ```sh
+   go run ./cmd/gobbler usda-extract \
+     -dir /path/to/FoodData_Central_sr_legacy_food_csv_2018-04 \
+     -release FoodData_Central_sr_legacy_food_csv_2018-04 \
+     -zip /path/to/the-downloaded-archive.zip \
+     -out internal/catalog/usda/extract
+   ```
+
+3. Check that the same command reproduces the committed files: with
+   `GOBBLER_FDC_RELEASE_DIR` set to the unpacked directory,
+   `go test ./internal/catalog/usda -run TestShippedExtractIsReproducedFromItsRelease`
+   fails on any byte that differs. Without the variable the test is skipped.
+4. Commit the extract and its `RELEASE`. The next deployment's task fills
+   whatever the new release adds; it never replaces a density already set.
+
+**A full download.** `gobbler import-usda -dir <unpacked directory>` remains
+for an operator who wants to import from a whole release rather than the
+extract. It also links FDC ids for foods with no usable density, and with
+`-offers <file>` writes the foods that matched no ingredient and the ones that
+matched only the start of an ingredient's name, as JSON.
 
 ## Logs
 

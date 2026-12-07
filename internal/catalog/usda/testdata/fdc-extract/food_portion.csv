@@ -1,0 +1,6 @@
+fdc_id,seq_num,amount,measure_unit_id,portion_description,modifier,gram_weight
+170001,2,1,9999,,tbsp,14.2
+170001,1,1,9999,,cup,227
+170002,1,1,1000,,,125
+170003,1,2,1001,,,42
+170004,1,1,1000,,,185

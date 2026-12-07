@@ -1,7 +1,10 @@
 // Package usda enriches the canonical ingredient catalog from a USDA FoodData
 // Central CSV download (ADR-00008). It fills a density and an FDC id on
 // ingredients that lack them, and offers a candidate for foods that match no
-// ingredient. It is an offline, operator-run import, never a start-up step.
+// ingredient. An operator runs it over a full download with `gobbler
+// import-usda`; the catalog-densities maintenance task runs it over the
+// extract embedded in the binary (Shipped, ADR-00061), which ExtractFiles
+// reduces from a download.
 //
 // These rules hold throughout:
 //
@@ -41,7 +44,6 @@ import (
 	"fmt"
 	"io/fs"
 	"log/slog"
-	"math"
 	"slices"
 	"strconv"
 	"strings"
@@ -110,6 +112,9 @@ type Report struct {
 	Matched int
 	// Filled is the number of ingredients that were updated.
 	Filled int
+	// Densities is the number of those updates that gave an ingredient a
+	// density it lacked; the rest only linked an FDC id.
+	Densities int
 	// SkippedCurated is the number of matched ingredients left untouched
 	// because every field the import could fill already held a value, or is
 	// linked to a different food.
@@ -161,7 +166,7 @@ func Import(ctx context.Context, cat Catalog, fsys fs.FS) (Report, error) {
 	chosen := map[int64]candidate{}
 	var partials []PartialMatch
 
-	err = readCSV(fsys, foodFile, []string{"fdc_id", "data_type", "description"}, func(r row) error {
+	err = readCSV(fsys, foodFile, foodColumns, func(r row) error {
 		if r.get("data_type") == brandedDataType {
 			return nil
 		}
@@ -223,6 +228,9 @@ func Import(ctx context.Context, cat Catalog, fsys fs.FS) (Report, error) {
 			return rep, fmt.Errorf("fill ingredient %q from FDC %d: %w", updated.Name, chosen[id].fdcID, err)
 		}
 		rep.Filled++
+		if current.DensityGPerML == nil && updated.DensityGPerML != nil {
+			rep.Densities++
+		}
 	}
 
 	slices.SortFunc(rep.Offers, func(a, b Offer) int {
@@ -234,7 +242,7 @@ func Import(ctx context.Context, cat Catalog, fsys fs.FS) (Report, error) {
 	rep.PartialMatches = partials
 
 	slog.InfoContext(ctx, "usda import finished",
-		"foods", rep.Foods, "matched", rep.Matched, "filled", rep.Filled,
+		"foods", rep.Foods, "matched", rep.Matched, "filled", rep.Filled, "densities", rep.Densities,
 		"skipped_curated", rep.SkippedCurated, "unmatched", rep.Unmatched,
 		"offers", len(rep.Offers), "partial_matches", len(rep.PartialMatches))
 	return rep, nil
@@ -318,14 +326,12 @@ func segments(desc string) []string {
 	return out
 }
 
-// readMeasureUnits returns measure_unit id to unit name. UNVERIFIED: "name" is
-// confirmed by a third-party catalogue of the download fields, but the "id"
-// column is assumed (that source omits it, though food_portion.measure_unit_id
-// must reference something). Neither was checked against the official Download
-// Field Descriptions PDF, which could not be read.
+// readMeasureUnits returns measure_unit id to unit name. The "id" and "name"
+// columns are the header of measure_unit.csv in the SR Legacy release the
+// shipped extract was made from (extract/RELEASE).
 func readMeasureUnits(fsys fs.FS) (map[string]string, error) {
 	units := map[string]string{}
-	err := readCSV(fsys, measureUnitFile, []string{"id", "name"}, func(r row) error {
+	err := readCSV(fsys, measureUnitFile, measureUnitColumns, func(r row) error {
 		units[r.get("id")] = r.get("name")
 		return nil
 	})
@@ -342,44 +348,13 @@ func readDensities(fsys fs.FS, units map[string]string) (map[int64]*float64, err
 		density float64
 	}
 	best := map[int64]pick{}
-	required := []string{"fdc_id", "seq_num", "amount", "measure_unit_id", "portion_description", "modifier", "gram_weight"}
-	err := readCSV(fsys, foodPortionFile, required, func(r row) error {
-		id, err := strconv.ParseInt(r.get("fdc_id"), 10, 64)
-		if err != nil || id <= 0 {
-			return r.errAt("fdc_id %q is not a positive integer", r.get("fdc_id"))
+	err := readCSV(fsys, foodPortionFile, foodPortionColumns, func(r row) error {
+		p, ok, err := portionDensity(r, units)
+		if err != nil || !ok {
+			return err
 		}
-		amount, haveAmount, err := parseNumber(r.get("amount"))
-		if err != nil {
-			return r.errAt("food %d amount: %w", id, err)
-		}
-		grams, haveGrams, err := parseNumber(r.get("gram_weight"))
-		if err != nil {
-			return r.errAt("food %d gram_weight: %w", id, err)
-		}
-		// A blank seq_num sorts after every numbered portion.
-		seq := math.MaxInt
-		if s := r.get("seq_num"); s != "" {
-			if seq, err = strconv.Atoi(s); err != nil {
-				return r.errAt("food %d seq_num %q is not an integer", id, s)
-			}
-		}
-		if !haveAmount || !haveGrams {
-			return nil
-		}
-		measure := units[r.get("measure_unit_id")]
-		if r.get("measure_unit_id") == undeterminedUnit {
-			measure = ""
-		}
-		unit, ok := portionUnit(measure, r.get("modifier"), r.get("portion_description"))
-		if !ok {
-			return nil
-		}
-		d, ok := densityGPerML(amount, unit, grams)
-		if !ok {
-			return nil
-		}
-		if prev, seen := best[id]; !seen || seq < prev.seq {
-			best[id] = pick{seq: seq, density: d}
+		if prev, seen := best[p.fdcID]; !seen || p.seq < prev.seq {
+			best[p.fdcID] = pick{seq: p.seq, density: p.density}
 		}
 		return nil
 	})
