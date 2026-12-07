@@ -1,0 +1,203 @@
+package operator
+
+import "github.com/kaecyra/gobbler/internal/web/layout"
+
+// householdsStyle is shared by the list and one household's page.
+templ householdsStyle() {
+	<style>
+		.pg .num { text-align: right; font-variant-numeric: tabular-nums; }
+		.pg .hh-table th { white-space: nowrap; }
+		.pg .hh-table td { vertical-align: top; padding-top: 10px; padding-bottom: 10px; }
+		.pg .hh-table td a { align-items: flex-start; font-weight: 600; }
+		.pg .hh-table .hint { font-size: 13px; }
+		.pg .hh-table .hh-note-row td { border-top: 0; padding-top: 0; }
+		.pg .hh-table .hh-note-row p { white-space: pre-line; overflow-wrap: anywhere; color: var(--ink-2); max-width: min(70ch, calc(100vw - 80px)); margin: 0; }
+		.pg .hh-name { min-width: 9rem; }
+		.pg .hh-name .hh-suspended { margin-top: 4px; }
+		.pg .hh-founder { overflow-wrap: anywhere; min-width: 12rem; }
+		.pg .hh-suspended { display: inline-block; padding: 1px 8px; border-radius: var(--r-sm); background: var(--maple-soft); color: var(--maple-ink); font-size: 13px; font-weight: 600; white-space: nowrap; }
+		.pg .hh-actions > .panel + .panel { margin-top: 16px; }
+		.pg .hh-actions form { margin: 0; }
+		.pg .hh-actions .fields label { max-width: 28rem; }
+		.pg .hh-actions textarea { min-height: 6rem; }
+		.pg .hh-actions .note-form { display: flex; flex-direction: column; align-items: flex-start; gap: 12px; }
+		.pg .hh-actions .note-form textarea { width: 100%; max-width: 40rem; }
+	</style>
+}
+
+// costCellOf is an LLM cost with its unpriced calls under it.
+templ costCellOf(c costView) {
+	{ c.Value }
+	if c.Note != "" {
+		<span class="hint" data-testid="cost-unpriced">{ c.Note }</span>
+	}
+}
+
+templ suspendedMark(row householdRow) {
+	if row.Suspended {
+		<span class="hh-suspended" data-testid="household-suspended">Suspended</span>
+	} else {
+		<span class="muted" data-testid="household-active">Active</span>
+	}
+}
+
+templ householdsPage(v householdsView) {
+	@layout.OperatorPage("Households", layout.OperatorHouseholds, "") {
+		@householdsStyle()
+		<div class="pg wide">
+			<div class="screen-h"><h1>Households</h1></div>
+			<section class="panel" data-testid="households">
+				if len(v.Rows) == 0 {
+					<p class="muted" data-testid="households-empty">No households yet.</p>
+				} else {
+					<div class="table-wrap">
+						<table class="hh-table">
+							<thead>
+								<tr>
+									<th scope="col">Household</th>
+									<th scope="col">Founder</th>
+									<th scope="col" class="num">Members</th>
+									<th scope="col" class="num">Recipes</th>
+									<th scope="col" class="num">LLM 30 days</th>
+									<th scope="col" class="num">LLM lifetime</th>
+									<th scope="col">Last active</th>
+								</tr>
+							</thead>
+							for _, row := range v.Rows {
+								<tbody data-testid="household-row">
+									<tr>
+										<td class="hh-name">
+											<a href={ templ.SafeURL(row.Path) } data-testid="household-name">{ row.Name }</a>
+											<span class="hint">Since { row.Created }</span>
+											if row.Suspended {
+												<span class="hh-suspended" data-testid="household-suspended">Suspended</span>
+											}
+										</td>
+										<td class="hh-founder" data-testid="household-founder">
+											if row.FounderAt != "" {
+												{ row.Founder }
+												<span class="hint">{ row.FounderAt }</span>
+											} else {
+												<span class="muted">No members</span>
+											}
+										</td>
+										<td class="num" data-testid="household-members">{ row.Members }</td>
+										<td class="num" data-testid="household-recipes">{ row.Recipes }</td>
+										<td class="num" data-testid="household-cost-recent">
+											@costCellOf(row.Recent)
+										</td>
+										<td class="num" data-testid="household-cost-lifetime">
+											@costCellOf(row.Lifetime)
+										</td>
+										<td class="hh-seen" data-testid="household-last-seen">
+											if row.LastSeenAt != "" {
+												<time title={ row.LastSeenAt }>{ row.LastSeen }</time>
+											} else {
+												<span class="muted">{ row.LastSeen }</span>
+											}
+										</td>
+									</tr>
+									if row.Note != "" {
+										<tr class="hh-note-row">
+											<td colspan="7"><p data-testid="household-note">{ row.Note }</p></td>
+										</tr>
+									}
+								</tbody>
+							}
+						</table>
+					</div>
+				}
+			</section>
+		</div>
+	}
+}
+
+templ householdPage(v householdView) {
+	@layout.OperatorPage(v.Row.Name, layout.OperatorHouseholds, v.Row.Name) {
+		@householdsStyle()
+		<div class="pg">
+			<div class="screen-h"><h1 data-testid="household-heading">{ v.Row.Name }</h1></div>
+			if v.Problem != "" {
+				<p class="alert" role="alert" data-testid="household-problem">{ v.Problem }</p>
+			}
+			<div class="hh-actions">
+				<section class="panel" data-testid="household-detail">
+					<dl>
+						<dt>Created</dt>
+						<dd>{ v.Row.Created }</dd>
+						<dt>Founder</dt>
+						<dd class="hh-founder" data-testid="household-founder">
+							if v.Row.FounderAt != "" {
+								{ v.Row.Founder }
+								<span class="hint">{ v.Row.FounderAt }</span>
+							} else {
+								<span class="muted">No members</span>
+							}
+						</dd>
+						<dt>Members</dt>
+						<dd>{ v.Row.Members }</dd>
+						<dt>Recipes</dt>
+						<dd>{ v.Row.Recipes }</dd>
+						<dt>LLM 30 days</dt>
+						<dd>
+							@costCellOf(v.Row.Recent)
+						</dd>
+						<dt>LLM lifetime</dt>
+						<dd>
+							@costCellOf(v.Row.Lifetime)
+						</dd>
+						<dt>Last active</dt>
+						<dd>
+							if v.Row.LastSeenAt != "" {
+								<time title={ v.Row.LastSeenAt }>{ v.Row.LastSeen }</time>
+							} else {
+								{ v.Row.LastSeen }
+							}
+						</dd>
+						<dt>Status</dt>
+						<dd>
+							@suspendedMark(v.Row)
+							if v.Row.Suspended {
+								<span class="muted">since { v.Row.SuspendedOn }</span>
+							}
+						</dd>
+					</dl>
+				</section>
+				<section class="panel" aria-labelledby="note-h">
+					<h2 id="note-h">Note</h2>
+					<form class="note-form" method="post" action={ templ.SafeURL(v.Row.Path + "/note") } data-testid="note-form">
+						<textarea name="note" class="wide" rows="4" aria-labelledby="note-h" data-testid="note-field">{ v.Note }</textarea>
+						<button type="submit" class="btn">Save note</button>
+					</form>
+				</section>
+				<section class="panel" aria-labelledby="rename-h">
+					<h2 id="rename-h">Rename</h2>
+					<form class="fields" method="post" action={ templ.SafeURL(v.Row.Path + "/rename") } data-testid="rename-form">
+						<label>Household name <input type="text" name="name" value={ v.Row.Name } required autocomplete="off"/></label>
+						<button type="submit" class="btn">Rename</button>
+					</form>
+				</section>
+				<section class="panel" aria-labelledby="suspend-h">
+					<h2 id="suspend-h">Suspension</h2>
+					if v.Row.Suspended {
+						<form method="post" action={ templ.SafeURL(v.Row.Path + "/unsuspend") }>
+							<button type="submit" class="btn" data-testid="unsuspend">Unsuspend</button>
+						</form>
+					} else {
+						<form method="post" action={ templ.SafeURL(v.Row.Path + "/suspend") }>
+							<button type="submit" class="btn" data-testid="suspend">Suspend</button>
+						</form>
+					}
+				</section>
+				<section class="panel" aria-labelledby="delete-h" data-testid="delete">
+					<h2 id="delete-h">Delete</h2>
+					<p>This removes all of the household's data, for good. Type the household's name, <strong>{ v.Row.Name }</strong>, to confirm.</p>
+					<form class="fields" method="post" action={ templ.SafeURL(v.Row.Path + "/delete") } data-testid="delete-form">
+						<label>Household name <input type="text" name="confirm" required autocomplete="off"/></label>
+						<button type="submit" class="btn danger">Delete the household and all its data</button>
+					</form>
+				</section>
+			</div>
+		</div>
+	}
+}

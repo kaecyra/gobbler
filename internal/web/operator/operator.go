@@ -51,6 +51,8 @@ type Deps struct {
 	// Usage and PriceSync serve the LLM usage page (ADR-00058).
 	Usage     Usage
 	PriceSync PriceSyncer
+	// Admin serves the households pages (ADR-00062).
+	Admin HouseholdAdmin
 }
 
 type handler struct{ Deps }
@@ -65,6 +67,7 @@ func Routes(d Deps) chi.Router {
 	r.Post("/invitations/{"+layout.InvitationCodeParam+"}/revoke", h.revoke)
 	r.Post("/invitations/{"+layout.InvitationCodeParam+"}/resend", h.resend)
 	h.usageRoutes(r)
+	h.householdRoutes(r)
 	return r
 }
 

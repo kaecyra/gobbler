@@ -19,6 +19,11 @@ templ overviewPage(v overviewView) {
 					<p>{ v.Pending }</p>
 					<a class="link" href={ templ.SafeURL(InvitationsPath) }>Invite a household</a>
 				</section>
+				<section class="panel" data-testid="overview-households">
+					<h2>@layout.Icon(layout.IconHome) Households</h2>
+					<p class="muted">Every household, who founded it and what its LLM calls cost.</p>
+					<a class="link" href={ templ.SafeURL(HouseholdsPath) }>View households</a>
+				</section>
 				<section class="panel" data-testid="overview-suggestions">
 					<h2>@layout.Icon(layout.IconBulb) Suggested ingredients</h2>
 					<p>{ v.Suggested }</p>

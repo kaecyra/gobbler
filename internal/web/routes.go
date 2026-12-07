@@ -163,7 +163,8 @@ func mountCatalog(r chi.Router, d Deps) {
 }
 
 // mountHouseholds mounts the members page, invitation acceptance (reachable by
-// a verified non-member) and the operator's invitation page (ADR-00018).
+// a verified non-member) and the operator's invitation and households pages
+// (ADR-00018, ADR-00062).
 //
 // It is the only household store that removes members, so it is the one that
 // ends a former member's sessions (ADR-00030).
@@ -182,8 +183,9 @@ func mountHouseholds(r chi.Router, d Deps) {
 	hs.OnMemberLeave(oauth.New(d.DB).RevokeForMember)
 	// Deleting a household also deletes its picture objects (ADR-00039), which
 	// the store the service calls does through pictures.Households.
+	reaper := apirecipes.NewReaper(d.Media, d.Logger)
 	svc, err := apihouseholds.New(apihouseholds.Deps{
-		Households: pictures.Households{Store: hs, Reaper: apirecipes.NewReaper(d.Media, d.Logger)},
+		Households: pictures.Households{Store: hs, Reaper: reaper},
 		Operators:  d.Config.Operator,
 		Mailer:     d.Mail,
 		Settings:   d.Integrations.Store,
@@ -206,13 +208,27 @@ func mountHouseholds(r chi.Router, d Deps) {
 	}
 	r.Mount(webhousehold.Pattern, webhousehold.MemberRoutes(webhousehold.Deps{Households: svc, Keys: keys}))
 	r.Mount(webhousehold.InvitationsPattern, webhousehold.InvitationRoutes(webhousehold.Deps{Households: svc}))
-	mountOperator(r, d, svc)
+	// The operator's household administration (ADR-00062) deletes through the
+	// same store and picture reaper as a member's delete. It is left nil if it
+	// cannot be built, so the households pages answer 500.
+	var admin operator.HouseholdAdmin
+	if a, err := svc.Admin(hs, reaper); err != nil {
+		// Unreachable while hs is non-nil; fail loud if that changes.
+		log := d.Logger
+		if log == nil {
+			log = slog.Default()
+		}
+		log.Error("operator households pages unavailable", "error", err.Error())
+	} else {
+		admin = a
+	}
+	mountOperator(r, d, svc, admin)
 }
 
-// mountOperator mounts the operator area's overview and invitation pages
-// (ADR-00018). The overview reads the pending invitations, the suggested
-// ingredients and the backup status.
-func mountOperator(r chi.Router, d Deps, households operator.Households) {
+// mountOperator mounts the operator area's overview, invitation and households
+// pages (ADR-00018, ADR-00062). The overview reads the pending invitations, the
+// suggested ingredients and the backup status.
+func mountOperator(r chi.Router, d Deps, households operator.Households, admin operator.HouseholdAdmin) {
 	cat, err := apicatalog.New(apicatalog.Deps{Catalog: apicatalog.NewStore(d.DB), Members: apihouseholds.NewStore(d.DB), Operators: d.Config.Operator})
 	if err == nil && d.Backup == nil {
 		err = errors.New("the backup job is required")
@@ -237,7 +253,7 @@ func mountOperator(r chi.Router, d Deps, households operator.Households) {
 	if sync == nil {
 		sync = llmusage.NewSyncer(usage, d.Config.LLMUsage.OpenRouterURL, d.Logger)
 	}
-	r.Mount(operator.Pattern, operator.Routes(operator.Deps{Households: households, Suggestions: cat.Bind(caller.FromContext), Backup: d.Backup, Usage: usage, PriceSync: sync}))
+	r.Mount(operator.Pattern, operator.Routes(operator.Deps{Households: households, Suggestions: cat.Bind(caller.FromContext), Backup: d.Backup, Usage: usage, PriceSync: sync, Admin: admin}))
 }
 
 // mountPromotion mounts the operator's review of overlay entries suggested for
