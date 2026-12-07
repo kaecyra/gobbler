@@ -21,7 +21,7 @@ test.describe('maintenance', () => {
     await expect(page.getByTestId('task-sweeps').getByTestId('task-schedule')).toHaveText('Every hour');
     await expect(page.getByTestId('task-price-sync').getByTestId('task-schedule')).toHaveText('Every 24 hours');
     // The start-up sweep is recorded with what it did.
-    await expect(page.getByTestId('task-sweeps').getByTestId('task-last-run')).toContainText('Proposals:');
+    await expect(page.getByTestId('task-sweeps').getByTestId('task-run').first()).toContainText('Proposals:');
   });
 
   test('Run now records a run of the backup', async ({ page }) => {
@@ -38,7 +38,7 @@ test.describe('maintenance', () => {
     }).toPass({ timeout: 20_000 });
     const lastRun = page.getByTestId('task-backup').getByTestId('task-last-run');
     await expect(lastRun.locator('.tag')).toHaveText('ok');
-    await expect(lastRun).toContainText('snapshot');
+    await expect(page.getByTestId('task-backup').getByTestId('task-run').first()).toContainText('snapshot');
     await expect(page.getByTestId('task-backup').getByTestId('task-last-success')).not.toHaveText('Never');
     await expect(page.getByTestId('backup-last-success')).toBeVisible();
   });
