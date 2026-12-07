@@ -15,9 +15,13 @@ import (
 
 var runStart = time.Date(2026, 6, 1, 3, 0, 0, 0, time.UTC)
 
+// noon is the fixture runner's stopped clock.
+var noon = time.Date(2026, 6, 1, 12, 0, 0, 0, time.UTC)
+
 // maintenanceFixture is the page over a real runner, store and database with
-// two tasks, "sweep" and "prices". The runner is started with a clock whose
-// schedule never comes due, so only Run now runs a task.
+// two tasks, "sweep" and "prices", both daily at 03:00. The runner's clock is
+// stopped at noon and its timer never fires, so the 03:00 runs never come due
+// and only Run now runs a task, whatever the time the test runs at.
 func maintenanceFixture(t *testing.T, key []byte, secrets ...string) (http.Handler, *maintenance.Runner, *maintenance.Store, *store.Store) {
 	t.Helper()
 	_, s, d := integrationsFixture(t, key)
@@ -32,7 +36,7 @@ func maintenanceFixture(t *testing.T, key []byte, secrets ...string) (http.Handl
 	r, err := maintenance.NewRunner(runs, []maintenance.Task{
 		{Name: "sweep", Schedule: daily, Run: ok},
 		{Name: "prices", Schedule: daily, Run: ok},
-	}, maintenance.WithClock(time.Now, func(time.Duration) <-chan time.Time { return nil }))
+	}, maintenance.WithClock(func() time.Time { return noon }, func(time.Duration) <-chan time.Time { return nil }))
 	if err != nil {
 		t.Fatal(err)
 	}

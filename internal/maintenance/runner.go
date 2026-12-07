@@ -189,6 +189,9 @@ func (r *Runner) loop(ctx context.Context) {
 				next[i] = r.tasks[i].Schedule.next(r.now())
 			}
 		}
+		if ctx.Err() != nil {
+			return
+		}
 		var timer <-chan time.Time
 		if len(next) > 0 {
 			timer = r.after(max(slices.MinFunc(next, func(a, b time.Time) int { return a.Compare(b) }).Sub(r.now()), 0))

@@ -304,6 +304,28 @@ func TestRunNowWhileRunningQueuesOneMoreRunAndNeverOverlaps(t *testing.T) {
 	}
 }
 
+// Stop cancels the run in progress, waits for it, and the run is recorded as
+// failed with the cancellation before Stop returns, so before serve closes the
+// database.
+func TestStopCancelsTheRunInProgressAndRecordsIt(t *testing.T) {
+	entered := make(chan struct{})
+	h := start(t, []Task{{Name: "long", Schedule: every(t, time.Hour), Run: func(ctx context.Context) (Result, error) {
+		close(entered)
+		<-ctx.Done()
+		return Result{}, ctx.Err()
+	}}})
+	<-entered
+	h.runner.Stop()
+	r := h.overview(t)["long"].Recent
+	if len(r) != 1 || r[0].Outcome != OutcomeFailed || r[0].Error != context.Canceled.Error() {
+		t.Fatalf("runs after Stop = %+v, want one failed run with %q", r, context.Canceled)
+	}
+	failed := h.log.find(t, "maintenance run failed", "long")
+	if failed["error"] != context.Canceled.Error() {
+		t.Errorf("failed line = %v", failed)
+	}
+}
+
 func TestPanickingTaskIsRecordedAsFailed(t *testing.T) {
 	h := start(t, []Task{
 		{Name: "broken", Schedule: every(t, time.Hour), Run: func(context.Context) (Result, error) { panic("oops") }},
