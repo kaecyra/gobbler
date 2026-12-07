@@ -46,21 +46,15 @@ func TestPageStates(t *testing.T) {
 		notWant []string
 	}{
 		{
-			name:    "never backed up",
-			status:  backup.Status{Destination: backup.DestinationRemote},
-			want:    []string{"No backup has completed yet.", "uploaded to S3"},
-			notWant: []string{"Last successful backup", "Last backup failed"},
-		},
-		{
-			name:    "healthy",
+			name:    "uploaded, latest run ok",
 			status:  backup.Status{LastSuccess: lastOK, Destination: backup.DestinationRemote},
-			want:    []string{"Last successful backup", "2026-03-09 02:30 UTC", "uploaded to S3"},
-			notWant: []string{"No backup has completed", "Last backup failed", "Local only"},
+			want:    []string{"uploaded to S3"},
+			notWant: []string{"Last backup failed", "Local only", "Back up now", "Last successful backup"},
 		},
 		{
-			name:   "last run failed",
+			name:   "latest run failed",
 			status: backup.Status{LastSuccess: lastOK, LastError: "upload: access denied", Destination: backup.DestinationRemote},
-			want:   []string{"Last backup failed: upload: access denied", "2026-03-09 02:30 UTC"},
+			want:   []string{"Last backup failed: upload: access denied"},
 		},
 		{
 			name:    "local only",
@@ -71,7 +65,7 @@ func TestPageStates(t *testing.T) {
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			got := render(t, newBackupView(tc.status, outcomeNone))
+			got := render(t, newBackupView(tc.status))
 			for _, w := range tc.want {
 				if !strings.Contains(got, w) {
 					t.Errorf("page lacks %q:\n%s", w, got)
@@ -104,11 +98,12 @@ func TestShowRendersPage(t *testing.T) {
 	}
 }
 
-// backupFixture is the page over a real runner, store and database whose
-// backup task runs run, with the backup's status read from the task's runs as
-// serve wires it. As in maintenanceFixture, the runner's clock is stopped at
-// noon, so only Back up now or Run now runs the task.
-func backupFixture(t *testing.T, run func(context.Context) (maintenance.Result, error), secrets ...string) (http.Handler, *maintenance.Store) {
+// backupFixture is the page over a real runner, store and database with the
+// backup task, whose run fails with failure when it is set, and the backup's
+// status read from the task's runs as serve wires it. As in
+// maintenanceFixture, the runner's clock is stopped at noon, so only Run now
+// runs the task.
+func backupFixture(t *testing.T, failure error, secrets ...string) (http.Handler, *maintenance.Runner) {
 	t.Helper()
 	_, _, d := integrationsFixture(t, bytes.Repeat([]byte{1}, store.KeyBytes))
 	runs := maintenance.NewStore(d)
@@ -116,8 +111,14 @@ func backupFixture(t *testing.T, run func(context.Context) (maintenance.Result, 
 	if err != nil {
 		t.Fatal(err)
 	}
-	r, err := maintenance.NewRunner(runs, []maintenance.Task{{Name: backup.TaskName, Schedule: daily, Run: run}},
-		maintenance.WithLogger(slog.New(slog.NewTextHandler(io.Discard, nil))),
+	run := func(context.Context) (maintenance.Result, error) {
+		if failure != nil {
+			return maintenance.Result{}, failure
+		}
+		return maintenance.Result{Summary: "1.0 MiB snapshot; 1 kept here"}, nil
+	}
+	r, err := maintenance.NewRunner(runs, []maintenance.Task{{Name: backup.TaskName, Label: "Backup", Schedule: daily, Run: run}},
+		maintenance.WithLogger(quietLog()),
 		maintenance.WithClock(func() time.Time { return noon }, func(time.Duration) <-chan time.Time { return nil }))
 	if err != nil {
 		t.Fatal(err)
@@ -125,103 +126,32 @@ func backupFixture(t *testing.T, run func(context.Context) (maintenance.Result, 
 	r.Start(context.Background())
 	t.Cleanup(r.Stop)
 	statuses := backup.Statuses{Runs: runs, Remote: true}
-	return Routes(Deps{Backup: statuses, Secrets: secrets, Integrations: Integrations{Maintenance: r}}), runs
+	return Routes(Deps{Backup: statuses, Secrets: secrets, Integrations: Integrations{Maintenance: r}}), r
 }
 
-func backedUp(context.Context) (maintenance.Result, error) {
-	return maintenance.Result{Summary: "1.0 MiB snapshot; 1 kept here"}, nil
-}
-
-// backupRuns is how many runs of the backup task are recorded.
-func backupRuns(t *testing.T, runs *maintenance.Store) int {
-	t.Helper()
-	h, err := runs.History(context.Background(), backup.TaskName, 10)
-	if err != nil {
+// The backup section has no last success and no button of its own: the
+// backup task's entry in the Maintenance section has both, and its Run now
+// runs the backup (ADR-00061). After a run the section shows its error, if
+// any, and the task's entry its last success.
+func TestTheBackupIsRunAndReportedThroughItsTask(t *testing.T) {
+	h, r := backupFixture(t, nil)
+	body := page(h)
+	if strings.Contains(body, "Back up now") || strings.Contains(body, "Last successful backup") || strings.Contains(body, `action="/operator/settings/backup"`) {
+		t.Fatalf("the backup section still has its own last success or button:\n%s", body)
+	}
+	if !strings.Contains(body, `action="/operator/settings/maintenance/backup/run"`) {
+		t.Fatalf("the backup task has no Run now:\n%s", body)
+	}
+	if _, err := r.RunWait(context.Background(), backup.TaskName); err != nil {
 		t.Fatal(err)
 	}
-	return len(h.Recent)
-}
-
-func TestBackupNowHTMXShowsOutcome(t *testing.T) {
-	t.Run("success", func(t *testing.T) {
-		h, runs := backupFixture(t, backedUp)
-		rec := serve(h, http.MethodPost, "/backup", true)
-		body := rec.Body.String()
-		if rec.Code != http.StatusOK || backupRuns(t, runs) != 1 {
-			t.Fatalf("status %d runs %d", rec.Code, backupRuns(t, runs))
-		}
-		if !strings.Contains(body, outcomeOK) || !strings.Contains(body, "2026-06-01 12:00 UTC") || strings.Contains(body, "<html") {
-			t.Fatalf("want a fragment with the new status, got %s", body)
-		}
-	})
-	t.Run("failure is a swappable 200 showing the error", func(t *testing.T) {
-		h, _ := backupFixture(t, func(context.Context) (maintenance.Result, error) {
-			return maintenance.Result{}, errors.New("upload: access denied")
-		})
-		rec := serve(h, http.MethodPost, "/backup", true)
-		body := rec.Body.String()
-		if rec.Code != http.StatusOK || !strings.Contains(body, outcomeFailed) || !strings.Contains(body, "upload: access denied") {
-			t.Fatalf("status %d body %s", rec.Code, body)
-		}
-	})
-}
-
-func TestBackupNowWithoutHTMXRedirects(t *testing.T) {
-	h, runs := backupFixture(t, backedUp)
-	rec := serve(h, http.MethodPost, "/backup", false)
-	if rec.Code != http.StatusSeeOther || rec.Header().Get("Location") != Pattern || backupRuns(t, runs) != 1 {
-		t.Fatalf("status %d location %q runs %d", rec.Code, rec.Header().Get("Location"), backupRuns(t, runs))
+	entry := section(t, page(h), backup.TaskName)
+	lastSuccess := entry[strings.Index(entry, `data-testid="task-last-success"`):]
+	if !strings.Contains(lastSuccess[:strings.Index(lastSuccess, "</dd>")], "2026-06-01 12:00 UTC") {
+		t.Errorf("the backup task's last success is not the run:\n%s", entry)
 	}
-}
-
-// With no backup task registered there is nothing for Back up now to run.
-func TestBackupNowWithoutTheBackupTaskIsNotFound(t *testing.T) {
-	for name, deps := range map[string]Deps{
-		"no runner":       {Backup: &fakeBackup{}},
-		"no backup task":  {Backup: &fakeBackup{}, Integrations: Integrations{Maintenance: fixedOverview{{Name: "sweep"}}}},
-		"an empty runner": {Backup: &fakeBackup{}, Integrations: Integrations{Maintenance: fixedOverview{}}},
-	} {
-		t.Run(name, func(t *testing.T) {
-			if rec := serve(Routes(deps), http.MethodPost, "/backup", true); rec.Code != http.StatusNotFound {
-				t.Fatalf("status %d, want 404", rec.Code)
-			}
-		})
-	}
-}
-
-func TestDoubleSubmitStartsOneRun(t *testing.T) {
-	entered, gate := make(chan struct{}, 1), make(chan struct{})
-	h, runs := backupFixture(t, func(ctx context.Context) (maintenance.Result, error) {
-		entered <- struct{}{}
-		<-gate
-		return backedUp(ctx)
-	})
-	first := make(chan *httptest.ResponseRecorder)
-	go func() { first <- serve(h, http.MethodPost, "/backup", true) }()
-	<-entered
-
-	secondDone := make(chan *httptest.ResponseRecorder, 1)
-	go func() { secondDone <- serve(h, http.MethodPost, "/backup", true) }()
-	select {
-	case second := <-secondDone:
-		if !strings.Contains(second.Body.String(), outcomeRunning) {
-			t.Fatalf("second submit should report a running backup, got %s", second.Body)
-		}
-	case <-time.After(2 * time.Second):
-		close(gate) // do not leave the first run blocked
-		t.Fatal("second submit waited for the running backup instead of being refused")
-	}
-	close(gate)
-	if rec := <-first; !strings.Contains(rec.Body.String(), outcomeOK) {
-		t.Fatalf("first submit: %s", rec.Body)
-	}
-	if n := backupRuns(t, runs); n != 1 {
-		t.Fatalf("runs = %d, want 1", n)
-	}
-	// The guard is released: a later submit runs again.
-	serve(h, http.MethodPost, "/backup", true)
-	if n := backupRuns(t, runs); n != 2 {
-		t.Fatalf("runs after release = %d, want 2", n)
+	if rec := serve(h, http.MethodPost, "/backup", true); rec.Code != http.StatusNotFound && rec.Code != http.StatusMethodNotAllowed {
+		t.Errorf("the old back up now route answers %d", rec.Code)
 	}
 }
 
@@ -316,20 +246,21 @@ func TestHealthDetailsLeakNothing(t *testing.T) {
 func TestErrorShownWithSecretsRedacted(t *testing.T) {
 	const keyID, secret = "AKIAE2EKEYID", "s3cr3t/Value+xyz"
 	msg := `upload "snap.db": Put "http://s3.local/b/snap.db": 403 InvalidAccessKeyId ` + keyID + ` signature ` + secret + ` for ` + keyID
-	// A run that fails with msg leaves it in the status the fragment shows.
-	h, _ := backupFixture(t, func(context.Context) (maintenance.Result, error) { return maintenance.Result{}, errors.New(msg) }, keyID, "", secret)
-	for _, tc := range []struct {
-		name, method, target string
-		htmx                 bool
-	}{{"fragment", http.MethodPost, "/backup", true}, {"page", http.MethodGet, "/", false}} {
-		t.Run(tc.name, func(t *testing.T) {
-			body := serve(h, tc.method, tc.target, tc.htmx).Body.String()
-			if strings.Contains(body, keyID) || strings.Contains(body, secret) {
-				t.Fatalf("response contains a secret:\n%s", body)
-			}
-			if !strings.Contains(body, "upload &#34;snap.db&#34;") || !strings.Contains(body, "[redacted]") {
-				t.Fatalf("the rest of the error should remain, with [redacted] in place of secrets:\n%s", body)
-			}
-		})
+	// A run that fails with msg leaves it in the backup section and the
+	// task's runs table.
+	h, r := backupFixture(t, errors.New(msg), keyID, "", secret)
+	if _, err := r.RunWait(context.Background(), backup.TaskName); err != nil {
+		t.Fatal(err)
+	}
+	body := page(h)
+	if strings.Contains(body, keyID) || strings.Contains(body, secret) {
+		t.Fatalf("response contains a secret:\n%s", body)
+	}
+	backupSection := body[strings.Index(body, `data-testid="backup"`):]
+	backupSection = backupSection[:strings.Index(backupSection, "</section>")]
+	for name, part := range map[string]string{"backup section": backupSection, "runs table": section(t, body, backup.TaskName)} {
+		if !strings.Contains(part, "upload &#34;snap.db&#34;") || !strings.Contains(part, "[redacted]") {
+			t.Errorf("the %s should keep the rest of the error, with [redacted] in place of secrets:\n%s", name, part)
+		}
 	}
 }

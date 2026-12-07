@@ -31,6 +31,19 @@ templ settingsPage(v backupView, iv integrationsView, mv maintenanceView) {
 			/* The schedule sits below the task's name in weight. */
 			#maintenance .task-h .muted { font-size: 14px; }
 			#maintenance .table-wrap { margin-bottom: 16px; }
+			/* Every task's runs table has the same columns, so the tables line up. */
+			#maintenance table.runs { table-layout: fixed; }
+			#maintenance .runs th:nth-child(1) { width: 28%; }
+			#maintenance .runs th:nth-child(2) { width: 12%; }
+			#maintenance .runs th:nth-child(3) { width: 9%; }
+			@media (max-width: 560px) {
+				#maintenance .runs td { font-size: 14px; }
+				#maintenance .runs th:nth-child(1) { width: 32%; }
+				#maintenance .runs th:nth-child(2) { width: 22%; }
+				#maintenance .runs th:nth-child(3) { width: 13%; }
+			}
+			/* The push URL and its Save on one line. */
+			#maintenance form.push { display: grid; grid-template-columns: minmax(0, 28rem) auto; justify-content: start; align-items: end; gap: 8px 12px; }
 		</style>
 		<div class="pg">
 			<div class="screen-h"><h1>Deployment</h1></div>
@@ -41,19 +54,12 @@ templ settingsPage(v backupView, iv integrationsView, mv maintenanceView) {
 	}
 }
 
-// backupSection is the swap target of "back up now"; it is also the whole
-// response to an HTMX request.
+// backupSection is where snapshots go and, when the latest run failed, its
+// error. The last success and Run now are the backup task's, in the
+// Maintenance section (ADR-00061).
 templ backupSection(v backupView) {
 	<section id="backup" class="panel" aria-labelledby="backup-h" data-testid="backup">
 		<h2 id="backup-h">Backup</h2>
-		if v.Outcome != "" {
-			<p role="status" data-testid="backup-outcome">{ v.Outcome }</p>
-		}
-		if v.LastSuccess != "" {
-			<p data-testid="backup-last-success">Last successful backup: <time>{ v.LastSuccess }</time></p>
-		} else {
-			<p data-testid="backup-never">No backup has completed yet.</p>
-		}
 		if v.LastError != "" {
 			<p class="alert" role="alert" data-testid="backup-error">Last backup failed: { v.LastError }</p>
 		}
@@ -62,9 +68,6 @@ templ backupSection(v backupView) {
 		} else {
 			<p class="muted" data-testid="backup-destination">Local only: no S3 endpoint is configured, so snapshots stay on this machine.</p>
 		}
-		<form method="post" action={ templ.SafeURL(backupPath) } hx-post={ backupPath } hx-target="#backup" hx-swap="outerHTML" hx-disabled-elt="find button">
-			<button type="submit" class="btn primary">Back up now</button>
-		</form>
 	</section>
 }
 
@@ -186,26 +189,16 @@ templ maintenanceSection(v maintenanceView) {
 			for _, t := range v.Tasks {
 				<div class="task" data-testid={ "task-" + t.Name }>
 					<div class="task-h">
-						<h3>{ t.Name }</h3>
+						<h3>{ t.Label }</h3>
 						<span class="muted" data-testid="task-schedule">{ t.Schedule }</span>
 						if t.State != "" {
 							<span class="tag unset" data-testid="task-state">{ t.State }</span>
 						}
 						<form method="post" action={ templ.SafeURL(t.RunAction) } hx-post={ t.RunAction } hx-target="#maintenance" hx-swap="outerHTML" hx-disabled-elt="find button">
-							<button type="submit" class="btn primary" aria-label={ "Run " + t.Name + " now" }>Run now</button>
+							<button type="submit" class="btn primary" aria-label={ "Run " + t.Label + " now" }>Run now</button>
 						</form>
 					</div>
 					<dl>
-						<dt>Last run</dt>
-						<dd data-testid="task-last-run">
-							if len(t.Recent) > 0 {
-								<time>{ t.Recent[0].Started }</time>
-								{ " " }
-								<span class={ "tag", t.Recent[0].Outcome }>{ t.Recent[0].Outcome }</span>
-							} else {
-								Never
-							}
-						</dd>
 						<dt>Last success</dt>
 						<dd data-testid="task-last-success">
 							if t.LastSuccess != "" {
@@ -217,7 +210,7 @@ templ maintenanceSection(v maintenanceView) {
 					</dl>
 					if len(t.Recent) > 0 {
 						<div class="table-wrap">
-							<table data-testid="task-runs">
+							<table class="runs" data-testid="task-runs">
 								<thead>
 									<tr>
 										<th scope="col">Started</th>
@@ -240,9 +233,9 @@ templ maintenanceSection(v maintenanceView) {
 						</div>
 					}
 					if t.Push != nil {
-						<form class="stack" method="post" action={ templ.SafeURL(t.PushAction) } hx-post={ t.PushAction } hx-target="#maintenance" hx-swap="outerHTML" hx-disabled-elt="find button" data-testid={ "push-" + t.Name }>
+						<form class="push" method="post" action={ templ.SafeURL(t.PushAction) } hx-post={ t.PushAction } hx-target="#maintenance" hx-swap="outerHTML" hx-disabled-elt="find button" data-testid={ "push-" + t.Name }>
 							@secretInput(t.Name, pushURLField, *t.Push)
-							<button type="submit" class="btn accent">Save</button>
+							<button type="submit" class="btn">Save</button>
 						</form>
 						if t.Push.Stored {
 							<form id={ t.Push.ClearForm } method="post" action={ templ.SafeURL(t.Push.ClearAction) } hx-post={ t.Push.ClearAction } hx-target="#maintenance" hx-swap="outerHTML" hx-disabled-elt={ "[form=" + t.Push.ClearForm + "]" }></form>

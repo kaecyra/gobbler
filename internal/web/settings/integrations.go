@@ -201,7 +201,7 @@ func (h *handler) renderIntegrations(w http.ResponseWriter, r *http.Request, sta
 		layout.WriteError(w, r, err)
 		return
 	}
-	bv, err := h.view(r.Context(), outcomeNone)
+	bv, err := h.view(r.Context())
 	if err != nil {
 		layout.WriteError(w, r, err)
 		return

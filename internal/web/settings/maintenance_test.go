@@ -82,11 +82,16 @@ func TestMaintenanceListsTasksWithLastRunAndLastSuccess(t *testing.T) {
 		t.Fatalf("no maintenance section:\n%s", body)
 	}
 	sweep := section(t, body, "sweep")
-	lastRun := sweep[strings.Index(sweep, `data-testid="task-last-run"`):]
-	lastRun = lastRun[:strings.Index(lastRun, "</dd>")]
-	for _, want := range []string{"2026-06-01 04:00 UTC", `class="tag failed"`} {
+	// The last run is the first row of the runs table, newest first; there is
+	// no separate last-run line repeating it.
+	if strings.Contains(sweep, `data-testid="task-last-run"`) {
+		t.Errorf("the task has a last-run line beside its runs table:\n%s", sweep)
+	}
+	lastRun := sweep[strings.Index(sweep, `data-testid="task-run"`):]
+	lastRun = lastRun[:strings.Index(lastRun, "</tr>")]
+	for _, want := range []string{"2026-06-01 04:00 UTC", `class="tag failed"`, "upload with [redacted] refused"} {
 		if !strings.Contains(lastRun, want) {
-			t.Errorf("last run should show %q:\n%s", want, lastRun)
+			t.Errorf("the first run row should show %q:\n%s", want, lastRun)
 		}
 	}
 	lastSuccess := sweep[strings.Index(sweep, `data-testid="task-last-success"`):]
@@ -96,11 +101,6 @@ func TestMaintenanceListsTasksWithLastRunAndLastSuccess(t *testing.T) {
 	}
 	if n := strings.Count(sweep, `data-testid="task-run"`); n != 2 {
 		t.Errorf("sweep lists %d runs, want 2", n)
-	}
-	// The runs table carries each run's summary or its error; the last run line
-	// does not repeat it.
-	if strings.Count(sweep, "upload with [redacted] refused") != 1 {
-		t.Errorf("the failed run's error should show once, in the runs table:\n%s", sweep)
 	}
 	for _, want := range []string{"Daily at 03:00", "swept 4", "3s", `action="/operator/settings/maintenance/sweep/run"`} {
 		if !strings.Contains(sweep, want) {
@@ -112,7 +112,7 @@ func TestMaintenanceListsTasksWithLastRunAndLastSuccess(t *testing.T) {
 	}
 
 	prices := section(t, body, "prices")
-	for _, want := range []string{`data-testid="task-last-run">Never`, `data-testid="task-last-success">Never`} {
+	for _, want := range []string{`data-testid="task-last-success">Never`} {
 		if !strings.Contains(strings.Join(strings.Fields(prices), ""), strings.ReplaceAll(want, " ", "")) {
 			t.Errorf("a task that never ran should show %s:\n%s", want, prices)
 		}
@@ -318,4 +318,13 @@ func (f fixedOverview) Overview(context.Context, int) ([]maintenance.Status, err
 func (f fixedOverview) RunNow(string) error { return nil }
 func (f fixedOverview) RunWait(context.Context, string) (maintenance.Run, error) {
 	return maintenance.Run{}, nil
+}
+
+// A run under a second shows as "<1s", not the "0s" rounding gives.
+func TestTookText(t *testing.T) {
+	for d, want := range map[time.Duration]string{0: "<1s", 400 * time.Millisecond: "<1s", time.Second: "1s", 2600 * time.Millisecond: "3s", 90 * time.Second: "1m30s"} {
+		if got := tookText(d); got != want {
+			t.Errorf("tookText(%s) = %q, want %q", d, got, want)
+		}
+	}
 }

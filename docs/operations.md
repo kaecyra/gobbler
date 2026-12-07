@@ -608,8 +608,8 @@ The sync is the `price-sync` task of the [maintenance runner](#maintenance): it
 runs at start-up and then 24 hours after each run ends. **Sync now** and **Use
 synced price** run the same task and wait for it, so every sync, failed or not,
 is a recorded run, and the page's last success and last failure are read from
-those runs. A failed sync is tried again at the next run, a day later; press
-**Sync now** to retry sooner. A run with no model to price succeeds without
+those runs. A failed sync, scheduled or asked for, is tried again an hour
+later, and a success puts the task back on its daily interval. A run with no model to price succeeds without
 fetching, so a model chosen after it is priced by the next run or by **Sync
 now**.
 
@@ -623,11 +623,14 @@ the container's time zone (UTC under Compose); an interval schedule runs at
 start-up and then that long after each run ends. The tasks are registered in
 `cmd/gobbler/tasks.go`, and no other recurring loop runs in `gobbler serve`:
 
-| Task | Schedule | Setting | What a run does | Counts |
-|---|---|---|---|---|
-| `backup` | Daily at `GOBBLER_BACKUP_SCHEDULE` | [Backups](#backups) | Snapshot, upload, retention | `size_bytes`, `uploaded` (1 or 0), `kept_local`, and `kept_remote` when S3 is configured |
-| `sweeps` | Every hour | none | Expires old pending proposals and deletes finished ones with their unattached snapshots and picture candidates ([ADR-00035](./adr/00035-reviewing-agent-recipe-edits.md), [ADR-00039](./adr/00039-recipe-pictures.md)), then deletes offered pictures past their lifetime ([ADR-00051](./adr/00051-edit-page-picture-picker.md)) | `expired`, `deleted`, `pictures` |
-| `price-sync` | Every 24 hours | `GOBBLER_OPENROUTER_URL` | Syncs model prices from OpenRouter ([LLM usage and cost](#llm-usage-and-cost)) | `wanted`, `listed`, `priced` |
+The page names each task by its label; the name in the first column is the
+`task` in the logs, the table and the push URL field.
+
+| Task | Label | Schedule | Setting | What a run does | Counts |
+|---|---|---|---|---|---|
+| `backup` | Backup | Daily at `GOBBLER_BACKUP_SCHEDULE` | [Backups](#backups) | Snapshot, upload, retention | `size_bytes`, `uploaded` (1 or 0), `kept_local`, and `kept_remote` when S3 is configured |
+| `sweeps` | Draft and picture clean-up | Every hour | none | Expires old pending proposals and deletes finished ones with their unattached snapshots and picture candidates ([ADR-00035](./adr/00035-reviewing-agent-recipe-edits.md), [ADR-00039](./adr/00039-recipe-pictures.md)), then deletes offered pictures past their lifetime ([ADR-00051](./adr/00051-edit-page-picture-picker.md)) | `expired`, `deleted`, `pictures` |
+| `price-sync` | LLM price sync | Every 24 hours, and an hour after a failed run | `GOBBLER_OPENROUTER_URL` | Syncs model prices from OpenRouter ([LLM usage and cost](#llm-usage-and-cost)) | `wanted`, `listed`, `priced` |
 
 - One task runs at a time. A task that comes due while another runs waits its
   turn, and a task never runs twice at once.
@@ -643,8 +646,8 @@ start-up and then that long after each run ends. The tasks are registered in
   recorded as failed with the context's error.
 
 The **Maintenance** section of the Deployment page, `/operator/settings`, lists
-each task with its schedule, its last run, its last success and its five most
-recent runs. It is absent while no task is registered. **Run now** queues a run
+each task with its schedule, its last success and its five most recent runs,
+newest first, so the first row is its last run. It is absent while no task is registered. **Run now** queues a run
 of the task: it runs as soon as the task running now, if any, ends, and is
 recorded like a scheduled run. Pressing it again before the run starts queues
 nothing more. A run error on the page has the configured S3 credentials
@@ -723,17 +726,19 @@ Design and reasoning: [ADR-00010](./adr/00010-backups.md).
 - A failed run, including a failed upload, is recorded and logged as a failed
   run of the task, `maintenance run failed`, and does not stop the app or the
   schedule.
-- **Back up now** on the Deployment page, `/operator/settings`, runs the task
-  through the runner and waits for it, as the task's **Run now** does. From a
-  shell, this runs the same job once and records the run (unverified):
+- Run a backup now with the backup task's **Run now** in the Maintenance
+  section of the Deployment page, `/operator/settings`. From a shell, this runs
+  the same job once and records the run (unverified):
 
   ```sh
   docker compose exec gobbler gobbler backup
   ```
 
 - The last success and whether the latest run failed are read from the
-  task's runs in `maintenance_runs`. The Deployment page shows them, and
-  `/healthz` reports them under `details`. A `status.json` left in the backup
+  task's runs in `maintenance_runs`. The backup task's entry in the
+  Maintenance section shows its last success and runs; the Backup section
+  shows where snapshots go and the latest run's error when it failed; and
+  `/healthz` reports both under `details`. A `status.json` left in the backup
   directory by an earlier version is no longer read and can be deleted.
 
 ## Media
@@ -826,7 +831,8 @@ Keep it set to the version you are running.
 ### 1. Choose a snapshot
 
 Names are UTC timestamps; the newest is normally right. The Deployment page's
-Backup section shows when the last successful run started. If you are restoring because
+backup task's entry in the Maintenance section shows when the last successful
+run started. If you are restoring because
 of a bad change rather than a lost disk, pick the newest snapshot from before
 the change.
 

@@ -1,4 +1,4 @@
-import { test, expect } from '@playwright/test';
+import { test, expect, type Page } from '@playwright/test';
 import { spawn, type ChildProcess } from 'node:child_process';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -6,8 +6,9 @@ import { join } from 'node:path';
 import { portFromEnv } from '../fixtures/ports.mjs';
 import { expectTapTargets } from '../fixtures/tap';
 
-// The settings page shows the live backup job, whose state depends on how the
-// server is configured, so this spec starts its own gobbler per state on a
+// The settings page shows the backup's destination and, in the Maintenance
+// section, the backup task's runs, whose outcome depends on how the server is
+// configured, so this spec starts its own gobbler per state on a
 // throwaway data directory in dev-auth mode (loopback only): one with no S3
 // endpoint (snapshots stay local) and one whose S3 endpoint refuses
 // connections (every upload fails). Both listen on the same port, one after
@@ -65,6 +66,18 @@ async function stop() {
   dataDir = '';
 }
 
+// runBackup presses the backup task's Run now and waits until its run is on
+// the page. Run now queues the run, so the page shows it once it has ended.
+async function runBackup(page: Page) {
+  await page.goto('/operator/settings');
+  const before = await page.getByTestId('task-backup').getByTestId('task-run').count();
+  await page.getByRole('button', { name: 'Run Backup now' }).click();
+  await expect(async () => {
+    await page.reload();
+    await expect(page.getByTestId('task-backup').getByTestId('task-run')).toHaveCount(before + 1, { timeout: 1000 });
+  }).toPass({ timeout: 60_000 });
+}
+
 async function health(): Promise<Record<string, string>> {
   const res = await fetch(`${origin}/healthz`);
   return (await res.json()).details;
@@ -78,29 +91,23 @@ test.describe('local only', () => {
     const res = await page.goto('/operator/settings');
     expect(res?.status()).toBe(200);
     await expect(page.getByRole('heading', { name: 'Deployment', level: 1 })).toBeVisible();
-    await expect(page.getByTestId('backup-never')).toBeVisible();
+    await expect(page.getByTestId('task-backup').getByTestId('task-last-success')).toHaveText('Never');
     await expect(page.getByTestId('backup-destination')).toContainText('Local only');
     await expect(page.getByTestId('backup-error')).toHaveCount(0);
+    // The backup task's Run now is the one control that runs the backup.
+    await expect(page.getByRole('button', { name: 'Back up now' })).toHaveCount(0);
     expect((await health()).backup).toBe('never');
   });
 
-  test('back up now succeeds without a full reload and shows the time', async ({ page }) => {
-    await page.goto('/operator/settings');
-    await page.evaluate(() => ((window as unknown as { marker: string }).marker = 'same-document'));
-    const done = page.waitForResponse((r) => r.url().endsWith('/operator/settings/backup') && r.request().method() === 'POST');
-    await page.getByRole('button', { name: 'Back up now' }).click();
-    expect((await done).status()).toBe(200);
-    await expect(page.getByTestId('backup-outcome')).toHaveText('Backup finished.');
-    await expect(page.getByTestId('backup-last-success')).toBeVisible();
-    await expect(page.getByTestId('backup-never')).toHaveCount(0);
-    expect(await page.evaluate(() => (window as unknown as { marker: string }).marker)).toBe('same-document');
+  test('Run now on the backup task backs up and shows the time', async ({ page }) => {
+    await runBackup(page);
+    const backup = page.getByTestId('task-backup');
+    await expect(backup.getByTestId('task-run').first().locator('.tag')).toHaveText('ok');
+    await expect(backup.getByTestId('task-last-success')).not.toHaveText('Never');
 
     const details = await health();
     expect(details.backup).toBe('ok');
     expect(details.backup_last_success).toMatch(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/);
-    // The page and the health check agree after a reload.
-    await page.reload();
-    await expect(page.getByTestId('backup-last-success')).toBeVisible();
   });
 });
 
@@ -130,10 +137,9 @@ test.describe('failing upload', () => {
     }
   });
 
-  test('back up now reports the failure and the health check says only failed', async ({ page }) => {
-    await page.goto('/operator/settings');
-    await page.getByRole('button', { name: 'Back up now' }).click();
-    await expect(page.getByTestId('backup-outcome')).toHaveText('Backup failed.', { timeout: 60_000 });
+  test('a failed backup run is shown, redacted, and the health check says only failed', async ({ page }) => {
+    await runBackup(page);
+    await expect(page.getByTestId('task-backup').getByTestId('task-run').first().locator('.tag')).toHaveText('failed');
     await expect(page.getByTestId('backup-error')).toContainText('Last backup failed');
     const html = await page.content();
     for (const secret of ['e2e-key-id', 'e2e-secret-key']) {

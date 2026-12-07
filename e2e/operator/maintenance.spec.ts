@@ -11,12 +11,12 @@ import { OPERATOR, asIdentity } from '../fixtures/identity';
 test.describe('maintenance', () => {
   test.use(asIdentity(OPERATOR));
 
-  test('lists the backup, the sweeps and the price sync with their schedules', async ({ page }) => {
+  test('lists the backup, the sweeps and the price sync by name with their schedules', async ({ page }) => {
     const res = await page.goto('/operator/settings');
     expect(res?.status()).toBe(200);
     const section = page.getByTestId('maintenance');
     await expect(section.getByRole('heading', { name: 'Maintenance', level: 2 })).toBeVisible();
-    await expect(section.getByRole('heading', { level: 3 })).toHaveText(['backup', 'sweeps', 'price-sync']);
+    await expect(section.getByRole('heading', { level: 3 })).toHaveText(['Backup', 'Draft and picture clean-up', 'LLM price sync']);
     await expect(page.getByTestId('task-backup').getByTestId('task-schedule')).toHaveText(/^Daily at \d{2}:\d{2}$/);
     await expect(page.getByTestId('task-sweeps').getByTestId('task-schedule')).toHaveText('Every hour');
     await expect(page.getByTestId('task-price-sync').getByTestId('task-schedule')).toHaveText('Every 24 hours');
@@ -29,18 +29,18 @@ test.describe('maintenance', () => {
     const backup = page.getByTestId('task-backup');
     const runsBefore = await backup.getByTestId('task-run').count();
     const answered = page.waitForResponse((r) => r.url().endsWith('/operator/settings/maintenance/backup/run') && r.request().method() === 'POST');
-    await backup.getByRole('button', { name: 'Run backup now' }).click();
+    await backup.getByRole('button', { name: 'Run Backup now' }).click();
     expect((await answered).status()).toBe(200);
     // Run now queues the run; the page shows it once it has ended.
     await expect(async () => {
       await page.reload();
       await expect(page.getByTestId('task-backup').getByTestId('task-run')).toHaveCount(runsBefore + 1, { timeout: 1000 });
     }).toPass({ timeout: 20_000 });
-    const lastRun = page.getByTestId('task-backup').getByTestId('task-last-run');
+    // The newest run is the first row of the task's runs table.
+    const lastRun = page.getByTestId('task-backup').getByTestId('task-run').first();
     await expect(lastRun.locator('.tag')).toHaveText('ok');
-    await expect(page.getByTestId('task-backup').getByTestId('task-run').first()).toContainText('snapshot');
+    await expect(lastRun).toContainText('snapshot');
     await expect(page.getByTestId('task-backup').getByTestId('task-last-success')).not.toHaveText('Never');
-    await expect(page.getByTestId('backup-last-success')).toBeVisible();
   });
 
   test('Run now and the push URL refuse a task that is not registered', async ({ request }) => {
