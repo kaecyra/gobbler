@@ -131,7 +131,9 @@ func TestSettingsIsOperatorOnly(t *testing.T) {
 		{"non-operator member, action", auth.DevEmail, http.MethodPost, "/operator/settings/backup", http.StatusForbidden},
 		{"operator who is a member", auth.DevOtherEmail, http.MethodGet, "/operator/settings", http.StatusOK},
 		{"operator with no household", operatorEmail, http.MethodGet, "/operator/settings", http.StatusOK},
-		{"operator with no household, action", operatorEmail, http.MethodPost, "/operator/settings/backup", http.StatusSeeOther},
+		// Past the gate: this router has no maintenance runner, so there is no
+		// backup task for Back up now to run (ADR-00061), and it answers 404.
+		{"operator with no household, action", operatorEmail, http.MethodPost, "/operator/settings/backup", http.StatusNotFound},
 		{"non-member non-operator", strangerEmail, http.MethodGet, "/operator/settings", http.StatusForbidden},
 		// The rule is applied to the escaped path as well as the decoded one.
 		{"non-operator member, encoded", auth.DevEmail, http.MethodGet, "/%6Fperator/settings", http.StatusForbidden},
