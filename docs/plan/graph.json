@@ -5355,7 +5355,7 @@
       "wave": 15,
       "track": null,
       "issue": 685,
-      "status": "in_flight",
+      "status": "merged",
       "depends_on": [
         "h-household-store"
       ],
@@ -7027,6 +7027,12 @@
       "title": "Maintenance runner: tasks, run log, Deployment page, Uptime Kuma heartbeat",
       "merged": "5684c211",
       "note": "ADR-00061. Creates cmd/gobbler/tasks.go as the one place tasks are registered; later nodes append to it."
+    },
+    {
+      "id": "h-suspension",
+      "title": "Enforce household suspension",
+      "merged": "23ab34d0",
+      "note": "ADR-00062. Check suspension with household.Store.IsSuspended (one primary-key read); the membership lookup ForEmail does not carry it. Also record last_seen_at for MCP and API requests in middleware_household_bearer.go, since ADR-00062 counts any request from a member."
     }
   ],
   "adr_sequence": {
