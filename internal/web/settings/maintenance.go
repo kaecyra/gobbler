@@ -34,8 +34,6 @@ type Maintenance interface {
 	Tasks() []string
 	Overview(ctx context.Context, recent int) ([]maintenance.Status, error)
 	RunNow(task string) error
-	// RunWait queues a run as RunNow does and waits for it to end.
-	RunWait(ctx context.Context, task string) (maintenance.Run, error)
 }
 
 type maintenanceView struct {

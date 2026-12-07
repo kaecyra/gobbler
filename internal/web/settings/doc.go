@@ -3,7 +3,7 @@
 // the unauthenticated health check reports about the backup (ADR-00010); the
 // integration settings (ADR-00057); and the maintenance tasks with their runs,
 // Run now and Uptime Kuma push URLs (ADR-00061), the backup's among them. It
-// reads the backup's status through the small Backup interface and the
+// reads the backup's status through the small BackupReader interface and the
 // maintenance runner through Maintenance, and imports no other web feature
 // package (ADR-00012). It is mounted from internal/web.
 package settings

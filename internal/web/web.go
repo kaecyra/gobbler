@@ -71,7 +71,7 @@ type Deps struct {
 	// Backup reads the backup's status, from the backup task's runs
 	// (ADR-00061), for the deployment page and the operator overview.
 	// Without it the operator pages answer 500.
-	Backup settings.Backup
+	Backup settings.BackupReader
 	// BackupSecrets are the credential values redacted from the backup error
 	// the settings page shows.
 	BackupSecrets []string

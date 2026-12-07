@@ -277,9 +277,6 @@ func (overviewFailing) Overview(context.Context, int) ([]maintenance.Status, err
 	return nil, errors.New("database is locked")
 }
 func (overviewFailing) RunNow(string) error { return nil }
-func (overviewFailing) RunWait(context.Context, string) (maintenance.Run, error) {
-	return maintenance.Run{}, nil
-}
 
 func TestFailedOverviewFailsThePage(t *testing.T) {
 	h := Routes(Deps{Backup: &fakeBackup{}, Integrations: Integrations{Maintenance: overviewFailing{}}})
@@ -316,9 +313,6 @@ func (f fixedOverview) Overview(context.Context, int) ([]maintenance.Status, err
 	return f, nil
 }
 func (f fixedOverview) RunNow(string) error { return nil }
-func (f fixedOverview) RunWait(context.Context, string) (maintenance.Run, error) {
-	return maintenance.Run{}, nil
-}
 
 // A run under a second shows as "<1s", not the "0s" rounding gives.
 func TestTookText(t *testing.T) {

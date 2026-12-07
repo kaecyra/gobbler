@@ -19,17 +19,12 @@ const Pattern = layout.OperatorPath + "/settings"
 // with a permanent redirect to Pattern, so old bookmarks still arrive.
 const LegacyPattern = "/settings"
 
-// Backup is what the page reads of the backup: its status, which
-// backup.Statuses reads from the backup task's runs (ADR-00061). The backup
-// is run from its task's Run now in the Maintenance section, the same job as
-// the schedule.
-type Backup interface {
-	BackupReader
-}
-
 // Deps is what the routes need.
 type Deps struct {
-	Backup Backup
+	// Backup reads the backup's status, which backup.Statuses reads from the
+	// backup task's runs (ADR-00061). The backup is run from its task's Run
+	// now in the Maintenance section, the same job as the schedule.
+	Backup BackupReader
 	// Secrets are the configured credential values (S3 access key id and
 	// secret access key). Each occurrence in the backup's last error and in a
 	// maintenance run's error is replaced before the page shows it, so the

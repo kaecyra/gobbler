@@ -213,6 +213,21 @@ func TestHealthDetailsReadTheBackupTasksRuns(t *testing.T) {
 	}
 }
 
+// When the backup task's runs cannot be read, the health check says
+// "unknown" with no time, rather than guessing ok or failed.
+func TestHealthDetailsSayUnknownWhenTheRunsCannotBeRead(t *testing.T) {
+	_, _, d := integrationsFixture(t, bytes.Repeat([]byte{1}, store.KeyBytes))
+	runs := maintenance.NewStore(d)
+	recordRun(t, runs, maintenance.Run{ID: "b1", Task: backup.TaskName, Started: lastOK, Outcome: maintenance.OutcomeOK})
+	if _, err := d.Exec(`DROP TABLE maintenance_runs`); err != nil {
+		t.Fatal(err)
+	}
+	got := HealthDetails(backup.Statuses{Runs: runs}, quietLog())(context.Background())
+	if len(got) != 1 || got[HealthBackupKey] != BackupUnknown {
+		t.Fatalf("details = %v, want only backup=unknown", got)
+	}
+}
+
 // The health route is unauthenticated (ADR-00029): whatever the job recorded,
 // only a status word and a timestamp may come out.
 func TestHealthDetailsLeakNothing(t *testing.T) {
