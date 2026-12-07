@@ -25,7 +25,7 @@
   },
   "migration_sequences": {
     "schema": {
-      "last_used": "00047",
+      "last_used": "00048",
       "contiguous": true
     }
   },
@@ -5236,7 +5236,7 @@
       "wave": 15,
       "track": null,
       "issue": 680,
-      "status": "in_flight",
+      "status": "merged",
       "depends_on": [],
       "owns": [
         "internal/maintenance/**",
@@ -5256,7 +5256,7 @@
       "wave": 15,
       "track": null,
       "issue": 681,
-      "status": "todo",
+      "status": "in_flight",
       "depends_on": [
         "m-runner"
       ],
@@ -7010,6 +7010,12 @@
       "title": "Household admin store: last_seen_at, suspended_at, operator_note",
       "merged": "ff6655bb",
       "note": "ADR-00062. Owns every new household query, so the page and suspension nodes need no store changes."
+    },
+    {
+      "id": "m-runner",
+      "title": "Maintenance runner: tasks, run log, Deployment page, Uptime Kuma heartbeat",
+      "merged": "5684c211",
+      "note": "ADR-00061. Creates cmd/gobbler/tasks.go as the one place tasks are registered; later nodes append to it."
     }
   ],
   "adr_sequence": {
