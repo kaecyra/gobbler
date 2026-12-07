@@ -4,7 +4,8 @@
 // drawn with the recipe page's own components and none of the household's own
 // data. The token is the only credential, so every handler here reads through
 // the link service by token and by nothing else, and a token that is unknown,
-// revoked or expired is one 404.
+// revoked or expired, or belongs to a suspended household (ADR-00062), is one
+// 404.
 //
 // What the visitor sees depends on who they are (ADR-00060, Who sees what): with
 // no identity the recipe sits behind a dialog that offers to sign in and add it
