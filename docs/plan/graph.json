@@ -5335,7 +5335,10 @@
         "internal/web/layout/layout_operator.go",
         "e2e/operator/households*.spec.ts",
         "docs/ui/design.md",
-        "internal/api/households/operator*.go"
+        "internal/api/households/operator*.go",
+        "internal/household/members.go",
+        "internal/household/members_test.go",
+        "internal/household/delete_test.go"
       ],
       "needs_migration": null,
       "adrs": []
