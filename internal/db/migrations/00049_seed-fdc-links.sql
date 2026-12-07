@@ -22,7 +22,7 @@ UPDATE ingredients SET usda_fdc_id = 173470 WHERE household_id IS NULL AND name 
 UPDATE ingredients SET usda_fdc_id = 173473 WHERE household_id IS NULL AND name = 'fresh rosemary' AND usda_fdc_id IS NULL AND NOT EXISTS (SELECT 1 FROM ingredients WHERE usda_fdc_id = 173473);
 UPDATE ingredients SET usda_fdc_id = 172184 WHERE household_id IS NULL AND name = 'egg yolk' AND usda_fdc_id IS NULL AND NOT EXISTS (SELECT 1 FROM ingredients WHERE usda_fdc_id = 172184);
 UPDATE ingredients SET usda_fdc_id = 172183 WHERE household_id IS NULL AND name = 'egg white' AND usda_fdc_id IS NULL AND NOT EXISTS (SELECT 1 FROM ingredients WHERE usda_fdc_id = 172183);
-UPDATE ingredients SET usda_fdc_id = 173410 WHERE household_id IS NULL AND name = 'butter' AND usda_fdc_id IS NULL AND NOT EXISTS (SELECT 1 FROM ingredients WHERE usda_fdc_id = 173410);
+UPDATE ingredients SET usda_fdc_id = 173430 WHERE household_id IS NULL AND name = 'butter' AND usda_fdc_id IS NULL AND NOT EXISTS (SELECT 1 FROM ingredients WHERE usda_fdc_id = 173430);
 UPDATE ingredients SET usda_fdc_id = 171265 WHERE household_id IS NULL AND name = 'milk' AND usda_fdc_id IS NULL AND NOT EXISTS (SELECT 1 FROM ingredients WHERE usda_fdc_id = 171265);
 UPDATE ingredients SET usda_fdc_id = 170859 WHERE household_id IS NULL AND name = 'heavy cream' AND usda_fdc_id IS NULL AND NOT EXISTS (SELECT 1 FROM ingredients WHERE usda_fdc_id = 170859);
 UPDATE ingredients SET usda_fdc_id = 171255 WHERE household_id IS NULL AND name = 'half and half' AND usda_fdc_id IS NULL AND NOT EXISTS (SELECT 1 FROM ingredients WHERE usda_fdc_id = 171255);
@@ -114,7 +114,7 @@ UPDATE ingredients SET usda_fdc_id = NULL WHERE household_id IS NULL AND name = 
 UPDATE ingredients SET usda_fdc_id = NULL WHERE household_id IS NULL AND name = 'fresh rosemary' AND usda_fdc_id = 173473;
 UPDATE ingredients SET usda_fdc_id = NULL WHERE household_id IS NULL AND name = 'egg yolk' AND usda_fdc_id = 172184;
 UPDATE ingredients SET usda_fdc_id = NULL WHERE household_id IS NULL AND name = 'egg white' AND usda_fdc_id = 172183;
-UPDATE ingredients SET usda_fdc_id = NULL WHERE household_id IS NULL AND name = 'butter' AND usda_fdc_id = 173410;
+UPDATE ingredients SET usda_fdc_id = NULL WHERE household_id IS NULL AND name = 'butter' AND usda_fdc_id = 173430;
 UPDATE ingredients SET usda_fdc_id = NULL WHERE household_id IS NULL AND name = 'milk' AND usda_fdc_id = 171265;
 UPDATE ingredients SET usda_fdc_id = NULL WHERE household_id IS NULL AND name = 'heavy cream' AND usda_fdc_id = 170859;
 UPDATE ingredients SET usda_fdc_id = NULL WHERE household_id IS NULL AND name = 'half and half' AND usda_fdc_id = 171255;

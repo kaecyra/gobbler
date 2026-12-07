@@ -165,3 +165,6 @@ WHERE ingredient_aliases.household_id = sqlc.arg(owner) AND ingredient_aliases.i
 
 -- name: GetIngredientOwner :one
 SELECT household_id FROM ingredients WHERE id = ?;
+
+-- name: ListOverlayIngredientHouseholds :many
+SELECT DISTINCT household_id FROM ingredients WHERE household_id IS NOT NULL ORDER BY household_id;

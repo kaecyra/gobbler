@@ -527,6 +527,24 @@ func TestImportBlankSeqNumSortsAfterNumbered(t *testing.T) {
 	approx(t, "density from the numbered portion", get(t, s, honey.ID).DensityGPerML, 336/236.5882365)
 }
 
+// The largest volume gives the density, whatever its seq_num: SR Legacy
+// weighs to the whole gram, so a tablespoon listed first is far coarser than
+// the cup after it (Catsup: 17 g a tablespoon is 272 g a cup, against 240).
+func TestImportTakesTheDensityFromTheLargestVolume(t *testing.T) {
+	s, _ := newStore(t)
+	ketchup := create(t, s, catalog.Ingredient{Name: "catsup", Aisle: "condiments"})
+	fsys := fstest.MapFS{
+		"measure_unit.csv": {Data: []byte("id,name\n9999,undetermined\n")},
+		"food.csv":         {Data: []byte("fdc_id,data_type,description\n7,sr_legacy_food,Catsup\n")},
+		"food_portion.csv": {Data: []byte("fdc_id,seq_num,amount,measure_unit_id,portion_description,modifier,gram_weight\n" +
+			"7,1,1,9999,,tbsp,17\n7,2,1,9999,,tsp,6\n7,3,1,9999,,cup,240\n")},
+	}
+	if _, err := Import(context.Background(), s, fsys); err != nil {
+		t.Fatal(err)
+	}
+	approx(t, "density from the cup", get(t, s, ketchup.ID).DensityGPerML, 240/236.5882365)
+}
+
 func TestOfferAndPartialMatchJSONKeys(t *testing.T) {
 	raw, err := json.Marshal(struct {
 		O Offer

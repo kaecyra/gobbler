@@ -631,7 +631,7 @@ The page names each task by its label; the name in the first column is the
 | `backup` | Backup | Daily at `GOBBLER_BACKUP_SCHEDULE` | [Backups](#backups) | Snapshot, upload, retention | `size_bytes`, `uploaded` (1 or 0), `kept_local`, and `kept_remote` when S3 is configured |
 | `sweeps` | Draft and picture clean-up | Every hour | none | Expires old pending proposals and deletes finished ones with their unattached snapshots and picture candidates ([ADR-00035](./adr/00035-reviewing-agent-recipe-edits.md), [ADR-00039](./adr/00039-recipe-pictures.md)), then deletes offered pictures past their lifetime ([ADR-00051](./adr/00051-edit-page-picture-picker.md)) | `expired`, `deleted`, `pictures` |
 | `price-sync` | LLM price sync | Every 24 hours; an hour after a run that failed or had no model to price | `GOBBLER_OPENROUTER_URL` | Syncs model prices from OpenRouter ([LLM usage and cost](#llm-usage-and-cost)) | `wanted`, `listed`, `priced` |
-| `catalog-densities` | Ingredient densities | Every 24 hours | none | Fills missing densities and FDC ids from the FoodData Central extract in the binary ([Ingredient densities](#ingredient-densities)) | `densities_filled`, `ingredients_filled`, `ingredients_matched`, `foods_checked`, `foods_unmatched` |
+| `catalog-densities` | Ingredient densities | Every 24 hours | none | Fills missing densities from the FoodData Central extract in the binary, in the central catalog and in each household's own ingredients ([Ingredient densities](#ingredient-densities)) | `densities_filled`, `ingredients_filled`, `ingredients_matched`, `foods_checked`, `foods_unmatched`, `households_checked`, `household_densities_filled` |
 
 - One task runs at a time. A task that comes due while another runs waits its
   turn, and a task never runs twice at once.
@@ -698,14 +698,24 @@ anything.
 
 **The task.** `catalog-densities` runs the USDA import over the extract at
 start-up and then every 24 hours, so a new deployment fills its densities
-without a command, and an ingredient that ingestion creates later is filled
-at the next run. The import's rules hold: it fills only an empty density or
-an empty FDC id, never changes a value already set, and a second run over
-the same catalog changes nothing. It fills the central catalog's
-ingredients. The counts are the densities it filled, the ingredients it
-changed (a density, an FDC id or both), the ingredients a food matched, the
-foods it read, and the foods that matched no ingredient. It does not report
-offers or partial matches; run `import-usda` with `-offers` for those.
+without a command. It runs in two passes. The first fills the central
+catalog's ingredients, with a density and an FDC id. The second runs once
+for each household that has ingredients of its own, which is where
+ingestion creates a new one, so such an ingredient gets its density at the
+next run. This pass works in that household's scope, touches only that
+household's rows, and fills a density but links no FDC id. Both passes fill
+only an empty value, never change a value already set, and a second run
+over the same catalog changes nothing. The counts are, for the central
+pass, the densities it filled, the ingredients it changed (a density, an
+FDC id or both), the ingredients a food matched, the foods it read and the
+foods that matched no ingredient; then the households it checked and the
+densities it filled in them. It does not report offers or partial matches;
+run `import-usda` with `-offers` for those.
+
+A food's density comes from its plain volume portion with the largest
+volume. SR Legacy weighs portions to the whole gram, so a cup is a much
+finer measure than a teaspoon: ketchup's tablespoon gives 272 g a cup,
+against its cup's 240 g.
 
 An ingredient with an FDC id takes its density from the food that id names.
 The seed carries an id for each ingredient with one plainly matching SR Legacy

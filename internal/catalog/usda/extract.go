@@ -187,6 +187,7 @@ func WriteExtract(dir string, files map[string][]byte) error {
 type densityOf struct {
 	fdcID   int64
 	seq     int
+	ml      float64 // the portion's volume
 	density float64
 }
 
@@ -228,7 +229,7 @@ func portionDensity(r row, units map[string]string) (densityOf, bool, error) {
 	if !ok {
 		return densityOf{}, false, nil
 	}
-	return densityOf{fdcID: id, seq: seq, density: d}, true, nil
+	return densityOf{fdcID: id, seq: seq, ml: amount * unit.Factor.Float64(), density: d}, true, nil
 }
 
 // compareIDs orders numeric ids by value and anything else after them, by

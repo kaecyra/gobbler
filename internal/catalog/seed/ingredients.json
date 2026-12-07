@@ -70,7 +70,7 @@
   {"name": "egg", "aisle": "dairy & eggs", "aliases": ["eggs", "large egg", "large eggs"]},
   {"name": "egg yolk", "aisle": "dairy & eggs", "aliases": ["egg yolks", "yolk", "yolks"], "usda_fdc_id": 172184},
   {"name": "egg white", "aisle": "dairy & eggs", "aliases": ["egg whites", "white of egg"], "usda_fdc_id": 172183},
-  {"name": "butter", "aisle": "dairy & eggs", "aliases": ["unsalted butter", "salted butter", "sweet butter"], "usda_fdc_id": 173410},
+  {"name": "butter", "aisle": "dairy & eggs", "aliases": ["unsalted butter", "salted butter", "sweet butter"], "usda_fdc_id": 173430},
   {"name": "milk", "aisle": "dairy & eggs", "aliases": ["whole milk", "full-fat milk", "2% milk"], "usda_fdc_id": 171265},
   {"name": "heavy cream", "aisle": "dairy & eggs", "aliases": ["heavy whipping cream", "whipping cream", "double cream"], "usda_fdc_id": 170859},
   {"name": "half and half", "aisle": "dairy & eggs", "aliases": ["half-and-half"], "usda_fdc_id": 171255},
