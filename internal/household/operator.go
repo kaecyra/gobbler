@@ -28,6 +28,9 @@ type LLMCost struct {
 	// Unpriced is how many calls had no price when they were made. Their cost
 	// is unknown, not zero, so Micros is a floor whenever this is not zero.
 	Unpriced int64
+	// Calls is how many calls there were, priced or not, so a cost whose
+	// calls were all unpriced can be told from one priced at nothing.
+	Calls int64
 }
 
 // Listing is one row of the operator's household list (ADR-00062): metadata
@@ -64,8 +67,28 @@ func (l Listing) Suspended() bool { return !l.SuspendedAt.IsZero() }
 // ListForOperator returns every household, oldest first, for the operator's
 // list (ADR-00062).
 func (s *Store) ListForOperator(ctx context.Context) ([]Listing, error) {
+	return s.listForOperator(ctx, sql.NullInt64{})
+}
+
+// OperatorListing returns the one household's row of the operator's list,
+// read alone rather than by listing every household. A household that does
+// not exist is ErrNotFound.
+func (s *Store) OperatorListing(ctx context.Context, householdID int64) (Listing, error) {
+	out, err := s.listForOperator(ctx, sql.NullInt64{Int64: householdID, Valid: true})
+	if err != nil {
+		return Listing{}, err
+	}
+	if len(out) == 0 {
+		return Listing{}, fmt.Errorf("%w: household %d", ErrNotFound, householdID)
+	}
+	return out[0], nil
+}
+
+// listForOperator reads the operator's list, of every household when id is
+// NULL and of that household alone otherwise.
+func (s *Store) listForOperator(ctx context.Context, id sql.NullInt64) ([]Listing, error) {
 	since := s.now().UTC().Add(-RecentCostWindow).Format(llmCallTimeLayout)
-	rows, err := s.q.ListForOperator(ctx, since)
+	rows, err := s.q.ListForOperator(ctx, householddb.ListForOperatorParams{Since: since, ID: id})
 	if err != nil {
 		return nil, fmt.Errorf("list households for the operator: %w", err)
 	}
@@ -105,8 +128,8 @@ func toListing(r householddb.ListForOperatorRow) (Listing, error) {
 		ID: r.ID, Name: r.Name, CreatedAt: created,
 		FounderEmail: r.FounderEmail.String, FounderDisplayName: r.FounderDisplayName.String,
 		Members: r.Members, Recipes: r.Recipes,
-		RecentCost:   LLMCost{Micros: r.RecentCostMicros, Unpriced: r.RecentUnpriced},
-		LifetimeCost: LLMCost{Micros: r.LifetimeCostMicros, Unpriced: r.LifetimeUnpriced},
+		RecentCost:   LLMCost{Micros: r.RecentCostMicros, Unpriced: r.RecentUnpriced, Calls: r.RecentCalls},
+		LifetimeCost: LLMCost{Micros: r.LifetimeCostMicros, Unpriced: r.LifetimeUnpriced, Calls: r.LifetimeCalls},
 		LastSeen:     seen, SuspendedAt: suspended, OperatorNote: r.OperatorNote,
 	}, nil
 }

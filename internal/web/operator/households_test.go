@@ -245,6 +245,7 @@ func TestHouseholdsListNeverShowsUnpricedCallsAsFree(t *testing.T) {
 	priced := e.create(t, "Priced", "ann@example.com")
 	unpriced := e.create(t, "Unpriced only", "bo@example.com")
 	e.create(t, "Quiet", "cy@example.com")
+	nothing := e.create(t, "Priced at nothing", "di@example.com")
 	usage := llmusage.New(e.db, nil)
 	const model = "fixture-households-model"
 	if err := usage.SetPrice(ctx, llm.ProviderClaude, model, "2", "0"); err != nil {
@@ -253,9 +254,12 @@ func TestHouseholdsListNeverShowsUnpricedCallsAsFree(t *testing.T) {
 	now := time.Now()
 	for _, c := range []llmusage.Call{
 		{At: now, Task: llm.TaskText, Provider: llm.ProviderClaude, Model: model, HouseholdID: priced.ID, Input: 1000000},
-		{At: now, Task: llm.TaskText, Provider: llm.ProviderClaude, Model: "fixture-unpriced", HouseholdID: priced.ID, Input: 1000000},
+		{At: now, Task: llm.TaskText, Provider: llm.ProviderClaude, Model: "fixture-unpriced", HouseholdID: priced.ID, Input: 2},
 		{At: now, Task: llm.TaskText, Provider: llm.ProviderClaude, Model: "fixture-unpriced", HouseholdID: unpriced.ID, Input: 2},
 		{At: now, Task: llm.TaskText, Provider: llm.ProviderClaude, Model: "fixture-unpriced", HouseholdID: unpriced.ID, Input: 2},
+		// A failed call on a priced model costs nothing and is priced.
+		{At: now, Task: llm.TaskText, Provider: llm.ProviderClaude, Model: model, HouseholdID: nothing.ID, Err: "overloaded"},
+		{At: now, Task: llm.TaskText, Provider: llm.ProviderClaude, Model: "fixture-unpriced", HouseholdID: nothing.ID, Input: 2},
 	} {
 		if err := usage.Record(ctx, c); err != nil {
 			t.Fatal(err)
@@ -270,11 +274,16 @@ func TestHouseholdsListNeverShowsUnpricedCallsAsFree(t *testing.T) {
 		}
 		return strings.Join(strings.Fields(regexp.MustCompile(`<[^>]+>`).ReplaceAllString(m[1], " ")), " ")
 	}
-	if got := cost("Priced"); got != "$2.00 + 1 unpriced" {
+	// Each reads as the usage page reads the same numbers (costCell and the
+	// cost stat's note).
+	if got := cost("Priced"); got != "$2.00 1 unpriced, not in this total" {
 		t.Errorf("priced household with one unpriced call = %q", got)
 	}
-	if got := cost("Unpriced only"); got != "Unpriced 2 calls" {
+	if got := cost("Unpriced only"); got != "Unpriced" {
 		t.Errorf("household with only unpriced calls = %q, want it never shown as $0", got)
+	}
+	if got := cost("Priced at nothing"); got != "$0.00 1 unpriced, not in this total" {
+		t.Errorf("household with a priced call at nothing and an unpriced one = %q", got)
 	}
 	if got := cost("Quiet"); got != "$0.00" {
 		t.Errorf("household with no calls = %q", got)

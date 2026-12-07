@@ -53,6 +53,7 @@ func adminOps(f adminFixture) map[string]func(c households.Caller) error {
 	id := f.smiths.ID
 	return map[string]func(c households.Caller) error{
 		"List":      func(c households.Caller) error { _, err := f.admin.List(ctx, c); return err },
+		"Get":       func(c households.Caller) error { _, err := f.admin.Get(ctx, c, id); return err },
 		"Rename":    func(c households.Caller) error { return f.admin.Rename(ctx, c, id, "Taken") },
 		"SetNote":   func(c households.Caller) error { return f.admin.SetNote(ctx, c, id, "n") },
 		"Suspend":   func(c households.Caller) error { return f.admin.Suspend(ctx, c, id) },
@@ -128,6 +129,12 @@ func TestEachAdministrationActionRoundTripsAndIsLogged(t *testing.T) {
 	}
 	if err := f.admin.Rename(ctx, f.root, f.smiths.ID, "  "); !errors.Is(err, households.ErrInvalid) {
 		t.Errorf("rename to blank = %v, want ErrInvalid", err)
+	}
+	if got, err := f.admin.Get(ctx, f.root, f.smiths.ID); err != nil || got.Name != "Smith Family" || got.OperatorNote != secret {
+		t.Errorf("Get = %+v, %v; want the renamed household with its note", got, err)
+	}
+	if _, err := f.admin.Get(ctx, f.root, 9999); !errors.Is(err, households.ErrNotFound) {
+		t.Errorf("get a household that does not exist = %v, want ErrNotFound", err)
 	}
 	if err := f.admin.Suspend(ctx, f.root, 9999); !errors.Is(err, households.ErrNotFound) {
 		t.Errorf("suspend a household that does not exist = %v, want ErrNotFound", err)

@@ -28,16 +28,23 @@ templ householdsStyle() {
 }
 
 // costCellOf is an LLM cost with its unpriced calls under it.
-templ costCellOf(c costView) {
+templ costCellOf(c stat) {
 	{ c.Value }
 	if c.Note != "" {
 		<span class="hint" data-testid="cost-unpriced">{ c.Note }</span>
 	}
 }
 
+// suspendedBadge marks a suspended household, on the list and on its page.
+templ suspendedBadge() {
+	<span class="hh-suspended" data-testid="household-suspended">Suspended</span>
+}
+
+// suspendedMark is the household's state on its own page: the badge, or
+// Active.
 templ suspendedMark(row householdRow) {
 	if row.Suspended {
-		<span class="hh-suspended" data-testid="household-suspended">Suspended</span>
+		@suspendedBadge()
 	} else {
 		<span class="muted" data-testid="household-active">Active</span>
 	}
@@ -72,7 +79,7 @@ templ householdsPage(v householdsView) {
 											<a href={ templ.SafeURL(row.Path) } data-testid="household-name">{ row.Name }</a>
 											<span class="hint">Since { row.Created }</span>
 											if row.Suspended {
-												<span class="hh-suspended" data-testid="household-suspended">Suspended</span>
+												@suspendedBadge()
 											}
 										</td>
 										<td class="hh-founder" data-testid="household-founder">

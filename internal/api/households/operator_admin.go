@@ -28,6 +28,7 @@ const RecentCostWindow = domain.RecentCostWindow
 // across households, and only the operator's do.
 type AdminStore interface {
 	ListForOperator(ctx context.Context) ([]Listing, error)
+	OperatorListing(ctx context.Context, householdID int64) (Listing, error)
 	Rename(ctx context.Context, householdID int64, name string) error
 	Suspend(ctx context.Context, householdID int64) error
 	Unsuspend(ctx context.Context, householdID int64) error
@@ -62,6 +63,15 @@ func (a *Admin) List(ctx context.Context, c Caller) ([]Listing, error) {
 		return nil, err
 	}
 	return a.store.ListForOperator(ctx)
+}
+
+// Get returns the one household's row of the list. A household that does not
+// exist is ErrNotFound.
+func (a *Admin) Get(ctx context.Context, c Caller, householdID int64) (Listing, error) {
+	if err := a.svc.operator(c); err != nil {
+		return Listing{}, err
+	}
+	return a.store.OperatorListing(ctx, householdID)
 }
 
 // Rename sets the household's name under the rule a member's rename meets.

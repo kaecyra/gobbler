@@ -4,8 +4,11 @@
 -- founder is the earliest-joined member still in the household, the lower
 -- member id breaking a tie, and is NULL only for a household with no member.
 -- LLM cost follows ADR-00058: an unpriced call (cost_micros NULL) is counted
--- apart, never as free. since is the start of the recent window, in the
--- llm_calls time format.
+-- apart, never as free, and every call is counted, so a cost whose calls were
+-- all unpriced can be told from one that was priced at nothing. since is the
+-- start of the recent window, in the llm_calls time format. id NULL lists
+-- every household; an id lists that one alone, so one household's page reads
+-- one row through the same SELECT.
 -- name: ListForOperator :many
 SELECT h.id, h.name, h.created_at, h.suspended_at, h.operator_note,
        f.email AS founder_email,
@@ -17,12 +20,16 @@ SELECT h.id, h.name, h.created_at, h.suspended_at, h.operator_note,
                       WHERE c.household_id = h.id AND c.called_at >= sqlc.arg(since)), 0) AS INTEGER) AS recent_cost_micros,
        (SELECT count(*) FROM llm_calls c
         WHERE c.household_id = h.id AND c.called_at >= sqlc.arg(since) AND c.cost_micros IS NULL) AS recent_unpriced,
+       (SELECT count(*) FROM llm_calls c
+        WHERE c.household_id = h.id AND c.called_at >= sqlc.arg(since)) AS recent_calls,
        CAST(COALESCE((SELECT SUM(c.cost_micros) FROM llm_calls c WHERE c.household_id = h.id), 0) AS INTEGER) AS lifetime_cost_micros,
-       (SELECT count(*) FROM llm_calls c WHERE c.household_id = h.id AND c.cost_micros IS NULL) AS lifetime_unpriced
+       (SELECT count(*) FROM llm_calls c WHERE c.household_id = h.id AND c.cost_micros IS NULL) AS lifetime_unpriced,
+       (SELECT count(*) FROM llm_calls c WHERE c.household_id = h.id) AS lifetime_calls
 FROM households h
 LEFT JOIN household_members f ON f.id = (
     SELECT x.id FROM household_members x WHERE x.household_id = h.id ORDER BY x.joined_at, x.id LIMIT 1)
 LEFT JOIN profiles p ON p.email = f.email
+WHERE h.id = sqlc.narg(id) OR sqlc.narg(id) IS NULL
 ORDER BY h.id;
 
 -- name: RenameHousehold :execrows

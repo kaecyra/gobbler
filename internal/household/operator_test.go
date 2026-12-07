@@ -139,8 +139,8 @@ func TestListForOperatorLLMCostWindows(t *testing.T) {
 		h                Household
 		recent, lifetime LLMCost
 	}{
-		{a, LLMCost{Micros: 120, Unpriced: 1}, LLMCost{Micros: 125, Unpriced: 2}},
-		{b, LLMCost{}, LLMCost{Micros: 7}},
+		{a, LLMCost{Micros: 120, Unpriced: 1, Calls: 3}, LLMCost{Micros: 125, Unpriced: 2, Calls: 5}},
+		{b, LLMCost{}, LLMCost{Micros: 7, Calls: 1}},
 	} {
 		l := f.listing(tc.h.ID)
 		if l.RecentCost != tc.recent || l.LifetimeCost != tc.lifetime {
@@ -279,5 +279,30 @@ func TestOperatorNoteIsAbsentFromMemberFacingTypes(t *testing.T) {
 				t.Errorf("%s has field %s", typ, name)
 			}
 		}
+	}
+}
+
+// One household's row read alone is the same row the whole list holds for it,
+// and a household that does not exist is ErrNotFound.
+func TestOperatorListingIsTheListsRow(t *testing.T) {
+	ctx := context.Background()
+	f := newFixture(t)
+	a := f.create("Alpha", "ann@example.com")
+	b := f.create("Beta", "bea@example.com")
+	f.join(b, "bea@example.com", "cy@example.com")
+	if err := f.s.SetOperatorNote(ctx, b.ID, "call in May"); err != nil {
+		t.Fatal(err)
+	}
+	for _, h := range []Household{a, b} {
+		got, err := f.s.OperatorListing(ctx, h.ID)
+		if err != nil {
+			t.Fatalf("OperatorListing(%d): %v", h.ID, err)
+		}
+		if want := f.listing(h.ID); !reflect.DeepEqual(got, want) {
+			t.Errorf("OperatorListing(%d) = %+v, want the list's row %+v", h.ID, got, want)
+		}
+	}
+	if _, err := f.s.OperatorListing(ctx, 9999); !errors.Is(err, ErrNotFound) {
+		t.Errorf("OperatorListing of a household that does not exist = %v, want ErrNotFound", err)
 	}
 }

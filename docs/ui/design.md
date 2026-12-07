@@ -258,9 +258,10 @@ equipment review was linked from nowhere.
 - **Households.** `/operator/households` is a table of every household's
   metadata (ADR-00062): name and created date, founder, member and recipe
   counts, LLM cost over 30 days and lifetime, last activity, a Suspended mark,
-  and the operator's note on a line under the row. A cost whose calls were all
-  unpriced reads "Unpriced" with the call count, and unpriced calls beside a
-  priced total are counted under it, never folded in as free (ADR-00058). The
+  and the operator's note on a line under the row. Costs read as the usage page
+  reads them: "Unpriced" when every call was unpriced, and a priced total with
+  "N unpriced, not in this total" under it, never folded in as free
+  (ADR-00058). The
   household's name opens its page, `/operator/households/{id}`, with the same
   metadata and the note, rename, suspend or unsuspend and delete forms; delete
   needs the household's name typed. The table scrolls sideways in its panel on

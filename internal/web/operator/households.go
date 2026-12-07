@@ -27,6 +27,7 @@ const householdIDParam = "household"
 // *households.Admin satisfies it.
 type HouseholdAdmin interface {
 	List(ctx context.Context, c apihouseholds.Caller) ([]apihouseholds.Listing, error)
+	Get(ctx context.Context, c apihouseholds.Caller, householdID int64) (apihouseholds.Listing, error)
 	Rename(ctx context.Context, c apihouseholds.Caller, householdID int64, name string) error
 	SetNote(ctx context.Context, c apihouseholds.Caller, householdID int64, note string) error
 	Suspend(ctx context.Context, c apihouseholds.Caller, householdID int64) error
@@ -104,18 +105,12 @@ func (h *handler) household(w http.ResponseWriter, r *http.Request) {
 // renderHousehold draws one household's page with status; problem is a
 // page-level message about what the operator just tried.
 func (h *handler) renderHousehold(w http.ResponseWriter, r *http.Request, c apihouseholds.Caller, status int, id int64, problem string) {
-	list, err := h.Admin.List(r.Context(), c)
+	l, err := h.Admin.Get(r.Context(), c, id)
 	if err != nil {
 		layout.Fail(w, r, err)
 		return
 	}
-	for _, l := range list {
-		if l.ID == id {
-			layout.Render(w, r, status, householdPage(householdView{Row: newHouseholdRow(l, time.Now()), Note: l.OperatorNote, Problem: problem}))
-			return
-		}
-	}
-	layout.Fail(w, r, apihouseholds.ErrNotFound)
+	layout.Render(w, r, status, householdPage(householdView{Row: newHouseholdRow(l, time.Now()), Note: l.OperatorNote, Problem: problem}))
 }
 
 // act runs one action on the household in the path and sends the browser to
@@ -194,7 +189,7 @@ type householdRow struct {
 	Created            string
 	Founder, FounderAt string
 	Members, Recipes   string
-	Recent, Lifetime   costView
+	Recent, Lifetime   stat
 	LastSeen           string
 	LastSeenAt         string
 	Suspended          bool
@@ -202,31 +197,20 @@ type householdRow struct {
 	Note               string
 }
 
-// costView is an LLM cost cell. A call with no price adds nothing to Micros,
-// so unpriced calls are counted beside the total and never read as free
-// (ADR-00058).
-type costView struct {
-	Value, Note string
-}
-
 const dateLayout = "2006-01-02"
 
-func newCostView(c apihouseholds.LLMCost) costView {
-	if c.Micros == 0 && c.Unpriced > 0 {
-		return costView{Value: "Unpriced", Note: calls(c.Unpriced)}
+// costOf is a household's LLM cost as the usage page says it (ADR-00058): the
+// value is costCell's, so it reads "Unpriced" only when every call was
+// unpriced, and unpriced calls beside a priced total get the note the usage
+// page's cost stat gives them. A call with no price adds nothing to the cost,
+// so it is never read as free.
+func costOf(c apihouseholds.LLMCost) stat {
+	t := llmusage.Totals{Calls: c.Calls, Unpriced: c.Unpriced, CostMicros: c.Micros}
+	s := stat{Value: costCell(t)}
+	if t.Unpriced > 0 && t.Unpriced < t.Calls {
+		s.Note = number(t.Unpriced) + " unpriced, not in this total"
 	}
-	v := costView{Value: llmusage.FormatCost(c.Micros)}
-	if c.Unpriced > 0 {
-		v.Note = "+ " + number(c.Unpriced) + " unpriced"
-	}
-	return v
-}
-
-func calls(n int64) string {
-	if n == 1 {
-		return "1 call"
-	}
-	return number(n) + " calls"
+	return s
 }
 
 // founderName is the founder's display name, or the email's local part when
@@ -239,7 +223,7 @@ func newHouseholdRow(l apihouseholds.Listing, now time.Time) householdRow {
 	row := householdRow{
 		ID: l.ID, Path: householdPath(l.ID), Name: l.Name, Created: l.CreatedAt.UTC().Format(dateLayout),
 		Members: number(l.Members), Recipes: number(l.Recipes),
-		Recent: newCostView(l.RecentCost), Lifetime: newCostView(l.LifetimeCost),
+		Recent: costOf(l.RecentCost), Lifetime: costOf(l.LifetimeCost),
 		LastSeen: "Never", Suspended: l.Suspended(), Note: l.OperatorNote,
 	}
 	if l.FounderEmail != "" {
