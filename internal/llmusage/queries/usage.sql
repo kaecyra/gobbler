@@ -1,4 +1,4 @@
--- LLM calls, prices and the price sync (ADR-00058). Per deployment: the
+-- LLM calls and prices (ADR-00058). Per deployment: the
 -- household is a column of the record, not a scope of the query.
 
 -- name: InsertCall :exec
@@ -36,17 +36,6 @@ DELETE FROM llm_prices WHERE provider = ? AND model = ?;
 -- UsedModels are the models any call has been recorded for.
 -- name: UsedModels :many
 SELECT DISTINCT provider, model FROM llm_calls ORDER BY provider, model;
-
--- name: GetSyncStatus :one
-SELECT last_success_at, last_failure_at, last_error FROM llm_price_sync WHERE id = 1;
-
--- name: RecordSyncSuccess :exec
-INSERT INTO llm_price_sync (id, last_success_at) VALUES (1, ?)
-ON CONFLICT (id) DO UPDATE SET last_success_at = excluded.last_success_at;
-
--- name: RecordSyncFailure :exec
-INSERT INTO llm_price_sync (id, last_failure_at, last_error) VALUES (1, ?, ?)
-ON CONFLICT (id) DO UPDATE SET last_failure_at = excluded.last_failure_at, last_error = excluded.last_error;
 
 -- name: Summary :one
 SELECT COUNT(*) AS calls,

@@ -1,17 +1,50 @@
 package main
 
 import (
+	"slices"
 	"testing"
 
+	"github.com/kaecyra/gobbler/internal/backup"
+	"github.com/kaecyra/gobbler/internal/config"
 	"github.com/kaecyra/gobbler/internal/db"
+	"github.com/kaecyra/gobbler/internal/llmusage"
 	"github.com/kaecyra/gobbler/internal/settings"
 )
+
+// serve's tasks: the backup, the proposal and picture sweeps and the price
+// sync (ADR-00061 obligation 2), each with the schedule its setting gives.
+func TestServeRegistersTheBackupTheSweepsAndThePriceSync(t *testing.T) {
+	cfg := serveConfig(t)
+	cfg.Backup = config.Backup{Schedule: "02:45", LocalRetention: 1, RemoteRetention: 1}
+	tasks, err := maintenanceTasks(testContext(t), taskDeps{cfg: cfg, prices: llmusage.NewSyncer(nil, "", nil)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, task := range tasks {
+		got = append(got, task.Name+": "+task.Schedule.String())
+	}
+	want := []string{backup.TaskName + ": Daily at 02:45", sweepsTaskName + ": Every hour", llmusage.TaskName + ": Every 24 hours"}
+	if !slices.Equal(got, want) {
+		t.Fatalf("tasks = %q, want %q", got, want)
+	}
+}
+
+func TestMaintenanceTasksRefuseABadBackupSchedule(t *testing.T) {
+	cfg := serveConfig(t)
+	cfg.Backup.Schedule = "3am"
+	if _, err := maintenanceTasks(testContext(t), taskDeps{cfg: cfg, prices: llmusage.NewSyncer(nil, "", nil)}); err == nil {
+		t.Fatal("a backup schedule of 3am was accepted")
+	}
+}
 
 // The runner starts over the registered tasks against the real table, lists
 // them, and stops.
 func TestStartMaintenanceListsTheRegisteredTasks(t *testing.T) {
 	ctx := testContext(t)
-	d, err := db.Open(ctx, serveConfig(t))
+	cfg := serveConfig(t)
+	cfg.Backup = config.Backup{Schedule: "03:00", LocalRetention: 1, RemoteRetention: 1}
+	d, err := db.Open(ctx, cfg)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -23,12 +56,15 @@ func TestStartMaintenanceListsTheRegisteredTasks(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	r, err := startMaintenance(ctx, taskDeps{db: d}, secrets)
+	// An OpenRouter that cannot be reached: the price sync due at start-up
+	// has nothing to price and fetches nothing.
+	deps := taskDeps{cfg: cfg, db: d, prices: llmusage.NewSyncer(llmusage.New(d, nil), "http://127.0.0.1:1", nil)}
+	r, err := startMaintenance(ctx, deps, secrets)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer r.Stop()
-	want, err := maintenanceTasks(taskDeps{db: d})
+	want, err := maintenanceTasks(ctx, deps)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -36,12 +72,23 @@ func TestStartMaintenanceListsTheRegisteredTasks(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(sts) != len(want) {
+	if len(sts) != len(want) || len(want) != 3 {
 		t.Fatalf("the runner lists %d tasks, want the %d registered", len(sts), len(want))
 	}
 	for i, st := range sts {
 		if st.Name != want[i].Name {
 			t.Errorf("task %d = %s, want %s", i, st.Name, want[i].Name)
 		}
+	}
+	// Sync now on the usage page runs the price sync task and is recorded.
+	if err := deps.prices.Sync(ctx); err != nil {
+		t.Fatal(err)
+	}
+	st, err := llmusage.New(d, nil).SyncStatus(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if st.LastSuccess.IsZero() {
+		t.Error("a Sync now through the runner left no recorded run")
 	}
 }

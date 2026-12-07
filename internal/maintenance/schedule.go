@@ -55,8 +55,6 @@ func (s Schedule) first(now time.Time) time.Time {
 
 // next is when the task is due again after a run that ended at now: the first
 // occurrence of the time of day strictly after now, or now plus the interval.
-// backup.NextRun duplicates the daily case until m-move-jobs (#681, ADR-00061
-// obligation 2) moves the backup onto the runner and removes it.
 func (s Schedule) next(now time.Time) time.Time {
 	if !s.daily {
 		return now.Add(s.every)

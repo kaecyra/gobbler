@@ -28,6 +28,8 @@ templ settingsPage(v backupView, iv integrationsView, mv maintenanceView) {
 			#maintenance .task-h { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin-bottom: 12px; }
 			#maintenance .task-h h3 { margin: 0; font-size: 16px; }
 			#maintenance .task-h form { margin-left: auto; }
+			/* The schedule sits below the task's name in weight. */
+			#maintenance .task-h .muted { font-size: 14px; }
 			#maintenance .table-wrap { margin-bottom: 16px; }
 		</style>
 		<div class="pg">
@@ -200,9 +202,6 @@ templ maintenanceSection(v maintenanceView) {
 								<time>{ t.Recent[0].Started }</time>
 								{ " " }
 								<span class={ "tag", t.Recent[0].Outcome }>{ t.Recent[0].Outcome }</span>
-								if t.Recent[0].Summary != "" {
-									{ " " + t.Recent[0].Summary }
-								}
 							} else {
 								Never
 							}

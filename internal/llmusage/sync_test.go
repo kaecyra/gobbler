@@ -2,18 +2,42 @@ package llmusage_test
 
 import (
 	"context"
+	"database/sql"
+	"errors"
 	"io"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/kaecyra/gobbler/internal/llm"
 	"github.com/kaecyra/gobbler/internal/llmusage"
+	"github.com/kaecyra/gobbler/internal/maintenance"
 )
 
 func quiet() *slog.Logger { return slog.New(slog.NewTextHandler(io.Discard, nil)) }
+
+// throughRunner makes syncer's Sync run as the price sync task of a started
+// maintenance runner over d, as serve wires it, so its runs are recorded. The
+// task is scheduled daily on a clock that never reaches the time, so it runs
+// only when Sync asks.
+func throughRunner(t *testing.T, d *sql.DB, syncer *llmusage.Syncer) {
+	t.Helper()
+	daily, err := maintenance.Daily("03:00")
+	must(t, err)
+	noon := time.Date(2026, 3, 9, 12, 0, 0, 0, time.UTC)
+	r, err := maintenance.NewRunner(maintenance.NewStore(d),
+		[]maintenance.Task{{Name: llmusage.TaskName, Schedule: daily, Run: syncer.Run}},
+		maintenance.WithLogger(quiet()),
+		maintenance.WithClock(func() time.Time { return noon }, func(time.Duration) <-chan time.Time { return nil }))
+	must(t, err)
+	r.Start(context.Background())
+	t.Cleanup(r.Stop)
+	syncer.RunThrough(r)
+}
 
 func priceOf(t *testing.T, s *llmusage.Store, provider, model string) *llmusage.Price {
 	t.Helper()
@@ -34,11 +58,13 @@ func TestTheSyncSetsTheSyncedPriceOfEveryModelInUseFromTheRecordedListing(t *tes
 	ctx := context.Background()
 	claude := llmusage.ModelRef{Provider: llm.ProviderClaude, Model: claudeModel}
 	// The Gemini model is only configured, and the Claude one only used.
-	s, _ := newStore(t, llmusage.ModelRef{Provider: llm.ProviderGemini, Model: geminiModel})
+	s, d := newStore(t, llmusage.ModelRef{Provider: llm.ProviderGemini, Model: geminiModel})
 	must(t, s.Record(ctx, okCall(claude.Model)))
 	srv, hits := listing(t)
+	syncer := llmusage.NewSyncer(s, srv.URL, quiet())
+	throughRunner(t, d, syncer)
 
-	must(t, llmusage.NewSyncer(s, srv.URL, quiet()).Sync(ctx))
+	must(t, syncer.Sync(ctx))
 
 	if *hits != 1 {
 		t.Errorf("listing fetched %d times, want 1", *hits)
@@ -90,23 +116,30 @@ func TestTheSyncLeavesAManualPriceAlone(t *testing.T) {
 
 func TestAFailedFetchChangesNothingAndRecordsTheFailure(t *testing.T) {
 	ctx := context.Background()
-	s, _ := newStore(t)
+	s, d := newStore(t)
 	must(t, s.Record(ctx, okCall(claudeModel)))
 	must(t, s.Record(ctx, okCall("fixture-manual-model")))
 	must(t, s.SetPrice(ctx, llm.ProviderClaude, "fixture-manual-model", "2", "4"))
 	srv, _ := listing(t)
-	syncer := llmusage.NewSyncer(s, srv.URL, quiet())
+	var fail atomic.Bool
+	flaky := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if fail.Load() {
+			http.Error(w, "upstream down", http.StatusBadGateway)
+			return
+		}
+		http.Redirect(w, r, srv.URL+r.URL.Path, http.StatusTemporaryRedirect)
+	}))
+	defer flaky.Close()
+	syncer := llmusage.NewSyncer(s, flaky.URL, quiet())
+	throughRunner(t, d, syncer)
 	must(t, syncer.Sync(ctx))
 	before, err := s.Prices(ctx)
 	must(t, err)
 
-	down := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		http.Error(w, "upstream down", http.StatusBadGateway)
-	}))
-	defer down.Close()
-	err = llmusage.NewSyncer(s, down.URL, quiet()).Sync(ctx)
-	if err == nil || !strings.Contains(err.Error(), "502") {
-		t.Fatalf("Sync error = %v, want one naming status 502", err)
+	fail.Store(true)
+	err = syncer.Sync(ctx)
+	if !errors.Is(err, llmusage.ErrSyncFailed) || !strings.Contains(err.Error(), "502") {
+		t.Fatalf("Sync error = %v, want ErrSyncFailed naming status 502", err)
 	}
 
 	after, err := s.Prices(ctx)
@@ -182,41 +215,61 @@ func TestAnExactIDWithADifferentSuffixIsAnotherModel(t *testing.T) {
 	}
 }
 
-func TestDueWhenNothingSucceededInADay(t *testing.T) {
+// Without a runner a failed sync is not recorded anywhere, so it is not
+// ErrSyncFailed, which promises the page a recorded failure.
+func TestWithoutARunnerAFailedSyncIsNotReportedAsRecorded(t *testing.T) {
 	ctx := context.Background()
 	s, _ := newStore(t)
-	if due, err := s.Due(ctx); err != nil || !due {
-		t.Fatalf("Due before any sync = %v, %v, want true", due, err)
-	}
-	srv, _ := listing(t)
 	must(t, s.Record(ctx, okCall(claudeModel)))
-	must(t, llmusage.NewSyncer(s, srv.URL, quiet()).Sync(ctx))
-	if due, err := s.Due(ctx); err != nil || due {
-		t.Errorf("Due just after a sync = %v, %v, want false", due, err)
+	down := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		http.Error(w, "upstream down", http.StatusBadGateway)
+	}))
+	defer down.Close()
+	err := llmusage.NewSyncer(s, down.URL, quiet()).Sync(ctx)
+	if err == nil || errors.Is(err, llmusage.ErrSyncFailed) {
+		t.Fatalf("Sync error = %v, want the fetch's error, not ErrSyncFailed", err)
+	}
+	if st, err := s.SyncStatus(ctx); err != nil || st != (llmusage.SyncStatus{}) {
+		t.Errorf("status = %+v, %v, want nothing recorded", st, err)
 	}
 }
 
-func TestWithNoModelUsedOrChosenTheSyncFetchesNothingAndRecordsNothing(t *testing.T) {
+func TestTheTaskReportsTheModelsItPriced(t *testing.T) {
+	ctx := context.Background()
+	s, _ := newStore(t, llmusage.ModelRef{Provider: llm.ProviderGemini, Model: geminiModel})
+	must(t, s.Record(ctx, okCall(claudeModel)))
+	must(t, s.Record(ctx, okCall("fixture-unlisted-model")))
+	srv, _ := listing(t)
+
+	res, err := llmusage.NewSyncer(s, srv.URL, quiet()).Run(ctx)
+	must(t, err)
+
+	if res.Summary != "Models priced: 2 of 3" {
+		t.Errorf("summary = %q, want %q", res.Summary, "Models priced: 2 of 3")
+	}
+	if res.Counts["wanted"] != 3 || res.Counts["priced"] != 2 || res.Counts["listed"] == 0 {
+		t.Errorf("counts = %v, want 3 wanted, 2 priced and the listing's size", res.Counts)
+	}
+}
+
+func TestWithNoModelUsedOrChosenTheSyncFetchesNothingAndSaysSo(t *testing.T) {
 	ctx := context.Background()
 	s, _ := newStore(t)
 	srv, hits := listing(t)
+	syncer := llmusage.NewSyncer(s, srv.URL, quiet())
 
-	must(t, llmusage.NewSyncer(s, srv.URL, quiet()).Sync(ctx))
+	res, err := syncer.Run(ctx)
+	must(t, err)
 
 	if *hits != 0 {
 		t.Errorf("the listing was fetched %d times, want none: there is nothing to price", *hits)
 	}
-	st, err := s.SyncStatus(ctx)
-	must(t, err)
-	if st != (llmusage.SyncStatus{}) {
-		t.Errorf("status = %+v, want nothing recorded: no success, and no failure", st)
-	}
-	if due, err := s.Due(ctx); err != nil || !due {
-		t.Errorf("Due = %v, %v, want true so the first model chosen is priced at the next check", due, err)
+	if res.Summary != "No model used or chosen; nothing fetched" || res.Counts["wanted"] != 0 {
+		t.Errorf("result = %+v, want it to say nothing was fetched", res)
 	}
 	// Once a model is in use the same syncer fetches.
 	must(t, s.Record(ctx, okCall(claudeModel)))
-	must(t, llmusage.NewSyncer(s, srv.URL, quiet()).Sync(ctx))
+	must(t, syncer.Sync(ctx))
 	if *hits != 1 {
 		t.Errorf("after a call, the listing was fetched %d times, want 1", *hits)
 	}

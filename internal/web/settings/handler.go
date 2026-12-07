@@ -2,6 +2,7 @@ package settings
 
 import (
 	"context"
+	"fmt"
 	"net/http"
 	"slices"
 	"strings"
@@ -10,6 +11,7 @@ import (
 	"github.com/go-chi/chi/v5"
 
 	"github.com/kaecyra/gobbler/internal/backup"
+	"github.com/kaecyra/gobbler/internal/maintenance"
 	"github.com/kaecyra/gobbler/internal/web/layout"
 )
 
@@ -24,12 +26,13 @@ const backupPath = Pattern + "/backup"
 // with a permanent redirect to Pattern, so old bookmarks still arrive.
 const LegacyPattern = "/settings"
 
-// Backup is what the page uses from the backup job. *backup.Runner satisfies
-// it; the live Runner must be passed, never a second one, so manual and
-// scheduled runs are serialised and the status is the real one (ADR-00010).
+// Backup is what the page reads of the backup: its status, which
+// backup.Statuses reads from the backup task's runs (ADR-00061). A Backup that
+// is also a BackupReader is read with the request's context. "Back up now"
+// queues the backup task on the maintenance runner, so it runs the same job
+// as the schedule, one run at a time.
 type Backup interface {
 	StatusReader
-	Run(ctx context.Context) (backup.Result, error)
 }
 
 // Deps is what the routes need.
@@ -61,12 +64,20 @@ func Routes(d Deps) chi.Router {
 
 const redactedText = "[redacted]"
 
-// view builds the backup section from the live status with the secrets removed
-// from the error.
-func (h *handler) view(outcome string) backupView {
-	st := h.Backup.Status()
+// view builds the backup section from the backup's status with the secrets
+// removed from the error.
+func (h *handler) view(ctx context.Context, outcome string) (backupView, error) {
+	var st backup.Status
+	if r, ok := h.Backup.(BackupReader); ok {
+		var err error
+		if st, err = r.Read(ctx); err != nil {
+			return backupView{}, err
+		}
+	} else {
+		st = h.Backup.Status()
+	}
 	st.LastError = h.redact(st.LastError)
-	return newBackupView(st, outcome)
+	return newBackupView(st, outcome), nil
 }
 
 // redact replaces each configured secret in s. Longer secrets go first so one
@@ -82,8 +93,8 @@ func (h *handler) redact(s string) string {
 
 type handler struct {
 	Deps
-	// running is set while a request-started backup runs, so a double submit
-	// does not queue a second run behind the first.
+	// running is set while a request waits for the backup it queued, so a
+	// double submit does not queue a second run behind the first.
 	running atomic.Bool
 }
 
@@ -98,32 +109,47 @@ func (h *handler) show(w http.ResponseWriter, r *http.Request) {
 		layout.WriteError(w, r, err)
 		return
 	}
-	layout.Render(w, r, http.StatusOK, settingsPage(h.view(outcomeNone), iv, mv))
+	bv, err := h.view(r.Context(), outcomeNone)
+	if err != nil {
+		layout.WriteError(w, r, err)
+		return
+	}
+	layout.Render(w, r, http.StatusOK, settingsPage(bv, iv, mv))
 }
 
+// backupNow runs the backup task through the maintenance runner and waits for
+// its run (ADR-00061). The run belongs to the runner, so a client that gives
+// up stops only the wait, never the backup.
 func (h *handler) backupNow(w http.ResponseWriter, r *http.Request) {
+	if h.Integrations.Maintenance == nil || !slices.Contains(h.Integrations.Maintenance.Tasks(), backup.TaskName) {
+		layout.WriteError(w, r, layout.ErrNotFound)
+		return
+	}
 	outcome := outcomeRunning
 	if h.running.CompareAndSwap(false, true) {
-		outcome = h.run(r.Context())
+		run, err := h.Integrations.Maintenance.RunWait(r.Context(), backup.TaskName)
+		h.running.Store(false)
+		if err != nil {
+			layout.WriteError(w, r, fmt.Errorf("back up now: %w", err))
+			return
+		}
+		// A failed run is recorded with its error, which the section shows
+		// beside this outcome.
+		outcome = outcomeOK
+		if run.Outcome == maintenance.OutcomeFailed {
+			outcome = outcomeFailed
+		}
 	}
 	if r.Header.Get("HX-Request") != "true" {
 		http.Redirect(w, r, Pattern, http.StatusSeeOther)
 		return
 	}
+	bv, err := h.view(r.Context(), outcome)
+	if err != nil {
+		layout.WriteError(w, r, err)
+		return
+	}
 	// A failed backup is a 200: htmx 2 does not swap a 4xx, and the outcome
 	// is the content of the response, not a fault of the request.
-	layout.Render(w, r, http.StatusOK, backupSection(h.view(outcome)))
-}
-
-// run does one backup and releases the guard. The job outlives the request: a
-// client that gives up must not leave a half-taken snapshot, so the request
-// context's cancellation is detached.
-func (h *handler) run(ctx context.Context) string {
-	defer h.running.Store(false)
-	if _, err := h.Backup.Run(context.WithoutCancel(ctx)); err != nil {
-		// The job has already logged the failure and recorded it in Status,
-		// which the page shows beside this outcome.
-		return outcomeFailed
-	}
-	return outcomeOK
+	layout.Render(w, r, http.StatusOK, backupSection(bv))
 }

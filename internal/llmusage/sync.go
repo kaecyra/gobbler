@@ -17,12 +17,18 @@ import (
 	"github.com/kaecyra/gobbler/internal/db"
 	"github.com/kaecyra/gobbler/internal/llm"
 	"github.com/kaecyra/gobbler/internal/llmusage/llmusagedb"
+	"github.com/kaecyra/gobbler/internal/maintenance"
 )
 
-// ErrSyncFailed is returned (wrapped) by Sync when the sync failed and the
-// failure was recorded, so the page shows it as the last failure. Any other
-// error from Sync means even that could not be recorded.
+// ErrSyncFailed is returned (wrapped) by Sync when the sync ran as a task of
+// the maintenance runner and failed, so its run records the failure and the
+// page shows it as the last failure. Any other error from Sync means the sync
+// could not be run that way.
 var ErrSyncFailed = errors.New("price sync failed")
+
+// TaskName is the price sync's maintenance task (ADR-00061): it keys the runs
+// the sync status is read from.
+const TaskName = "price-sync"
 
 // DefaultOpenRouterURL is the origin of OpenRouter's public API.
 const DefaultOpenRouterURL = "https://openrouter.ai"
@@ -35,7 +41,7 @@ const (
 	// maxListingBytes bounds the listing read; the real one is a few hundred
 	// kilobytes.
 	maxListingBytes = 16 << 20
-	// SyncEvery is how long a successful sync stays current.
+	// SyncEvery is the interval of the sync's task: once a day (ADR-00058).
 	SyncEvery = 24 * time.Hour
 )
 
@@ -47,6 +53,12 @@ var openRouterPrefix = map[string]string{
 	llm.ProviderGemini: "google/",
 }
 
+// Runs runs a maintenance task now and waits for its run.
+// *maintenance.Runner satisfies it.
+type Runs interface {
+	RunWait(ctx context.Context, task string) (maintenance.Run, error)
+}
+
 // Syncer sets prices from OpenRouter's model listing. Create it with NewSyncer.
 // It is safe for concurrent use: a sync in progress makes another wait.
 type Syncer struct {
@@ -55,6 +67,8 @@ type Syncer struct {
 	url    string
 	log    *slog.Logger
 	mu     sync.Mutex
+	// runs is the runner Sync goes through; nil runs the sync directly.
+	runs Runs
 }
 
 // NewSyncer returns a Syncer for store that reads the listing from the
@@ -81,43 +95,54 @@ type listing struct {
 	} `json:"data"`
 }
 
-// Sync fetches the listing and updates the price of every model a call has used
-// or a task is set to use. A model with no entry of exactly the provider's
-// prefix and its id is left as it is, and so is a price the operator set. A
-// sync that fails changes no price: the failure is logged and recorded for the
-// page, and returned wrapping ErrSyncFailed.
+// RunThrough makes Sync queue the sync's task on r and wait for it, so a sync
+// asked for on the page is recorded as a run like the daily one. Call it
+// before the syncer is shared.
+func (s *Syncer) RunThrough(r Runs) { s.runs = r }
+
+// Sync syncs the prices now, for the page's Sync now. Through a runner (see
+// RunThrough) a failed sync is recorded as a failed run and returned wrapping
+// ErrSyncFailed; without one, Sync runs the sync directly, records nothing and
+// returns its error as it is.
 func (s *Syncer) Sync(ctx context.Context) error {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	err := s.sync(ctx)
-	if err == nil {
-		return nil
+	if s.runs == nil {
+		_, err := s.Run(ctx)
+		return err
 	}
-	s.log.WarnContext(ctx, "llm price sync failed; prices left as they were", "error", err.Error())
-	// Recording the failure must outlive a cancelled request.
-	rctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
-	defer cancel()
-	if rerr := s.store.recordFailure(rctx, err); rerr != nil {
-		return errors.Join(err, rerr)
+	run, err := s.runs.RunWait(ctx, TaskName)
+	if err != nil {
+		return fmt.Errorf("run the price sync: %w", err)
 	}
-	return fmt.Errorf("%w: %w", ErrSyncFailed, err)
+	if run.Outcome == maintenance.OutcomeFailed {
+		return fmt.Errorf("%w: %s", ErrSyncFailed, run.Error)
+	}
+	return nil
 }
 
-func (s *Syncer) sync(ctx context.Context) error {
+// Run is the sync's task: it fetches the listing and updates the price of
+// every model a call has used or a task is set to use. A model with no entry
+// of exactly the provider's prefix and its id is left as it is, and so is a
+// price the operator set. A sync that fails changes no price. The counts are
+// the models wanted, the entries listed and the prices set.
+func (s *Syncer) Run(ctx context.Context) (maintenance.Result, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.sync(ctx)
+}
+
+func (s *Syncer) sync(ctx context.Context) (maintenance.Result, error) {
 	wanted, err := s.store.wanted(ctx)
 	if err != nil {
-		return err
+		return maintenance.Result{}, err
 	}
 	if len(wanted) == 0 {
 		// Nothing has been used and no task is set to use a model, so there is
-		// nothing to price: no fetch, and no success or failure recorded, so
-		// the first model chosen is priced by the next check (ADR-00058).
-		s.log.DebugContext(ctx, "llm price sync: no model used or chosen; nothing fetched")
-		return nil
+		// nothing to price and nothing is fetched.
+		return maintenance.Result{Summary: "No model used or chosen; nothing fetched", Counts: map[string]int64{"wanted": 0}}, nil
 	}
 	l, err := s.fetch(ctx)
 	if err != nil {
-		return err
+		return maintenance.Result{}, err
 	}
 	byID := make(map[string]int, len(l.Data))
 	for i, e := range l.Data {
@@ -159,13 +184,15 @@ func (s *Syncer) sync(ctx context.Context) error {
 				return fmt.Errorf("set price of %s %s: %w", u.Provider, u.Model, err)
 			}
 		}
-		return q.RecordSyncSuccess(ctx, sql.NullString{String: stamp(now), Valid: true})
+		return nil
 	})
 	if err != nil {
-		return fmt.Errorf("store synced prices: %w", err)
+		return maintenance.Result{}, fmt.Errorf("store synced prices: %w", err)
 	}
-	s.log.InfoContext(ctx, "llm price sync", "listed", len(l.Data), "wanted", len(wanted), "priced", len(updates))
-	return nil
+	return maintenance.Result{
+		Summary: fmt.Sprintf("Models priced: %d of %d", len(updates), len(wanted)),
+		Counts:  map[string]int64{"listed": int64(len(l.Data)), "wanted": int64(len(wanted)), "priced": int64(len(updates))},
+	}, nil
 }
 
 func (s *Syncer) fetch(ctx context.Context) (listing, error) {
@@ -215,27 +242,4 @@ func (s *Store) wanted(ctx context.Context) ([]ModelRef, error) {
 		}
 	}
 	return refs, nil
-}
-
-func (s *Store) recordFailure(ctx context.Context, cause error) error {
-	err := db.WithTx(ctx, s.db, s.q, func(q *llmusagedb.Queries, _ *sql.Tx) error {
-		return q.RecordSyncFailure(ctx, llmusagedb.RecordSyncFailureParams{
-			LastFailureAt: sql.NullString{String: stamp(s.now()), Valid: true},
-			LastError:     sql.NullString{String: truncate(cause.Error(), MaxErrorBytes), Valid: true},
-		})
-	})
-	if err != nil {
-		return fmt.Errorf("record price sync failure: %w", err)
-	}
-	return nil
-}
-
-// Due reports whether the daily sync should run now: nothing has succeeded in
-// the last SyncEvery.
-func (s *Store) Due(ctx context.Context) (bool, error) {
-	st, err := s.SyncStatus(ctx)
-	if err != nil {
-		return false, err
-	}
-	return s.now().Sub(st.LastSuccess) >= SyncEvery, nil
 }

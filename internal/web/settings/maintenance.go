@@ -34,6 +34,8 @@ type Maintenance interface {
 	Tasks() []string
 	Overview(ctx context.Context, recent int) ([]maintenance.Status, error)
 	RunNow(task string) error
+	// RunWait queues a run as RunNow does and waits for it to end.
+	RunWait(ctx context.Context, task string) (maintenance.Run, error)
 }
 
 type maintenanceView struct {
@@ -218,5 +220,10 @@ func (h *handler) maintenanceOutcome(w http.ResponseWriter, r *http.Request, sta
 		layout.WriteError(w, r, err)
 		return
 	}
-	layout.Render(w, r, status, settingsPage(h.view(outcomeNone), iv, mv))
+	bv, err := h.view(r.Context(), outcomeNone)
+	if err != nil {
+		layout.WriteError(w, r, err)
+		return
+	}
+	layout.Render(w, r, status, settingsPage(bv, iv, mv))
 }

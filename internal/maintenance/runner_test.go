@@ -304,6 +304,107 @@ func TestRunNowWhileRunningQueuesOneMoreRunAndNeverOverlaps(t *testing.T) {
 	}
 }
 
+// RunWait queues the same run as Run now and returns it as recorded; a failed
+// run is a run, not an error.
+func TestRunWaitReturnsTheRunItQueued(t *testing.T) {
+	daily, err := Daily("03:00")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var fail atomic.Bool
+	h := start(t, []Task{{Name: "nightly", Schedule: daily, Run: func(context.Context) (Result, error) {
+		if fail.Load() {
+			return Result{}, errors.New("disk full")
+		}
+		return Result{Summary: "did it", Counts: map[string]int64{"n": 1}}, nil
+	}}})
+	h.clock.idle(t)
+	ctx := context.Background()
+	run, err := h.runner.RunWait(ctx, "nightly")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if run.Outcome != OutcomeOK || run.Summary != "did it" || run.ID == "" {
+		t.Fatalf("run = %+v, want the ok run", run)
+	}
+	h.clock.idle(t)
+	fail.Store(true)
+	run, err = h.runner.RunWait(ctx, "nightly")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if run.Outcome != OutcomeFailed || run.Error != "disk full" {
+		t.Fatalf("run = %+v, want the failed run with its error", run)
+	}
+	h.clock.idle(t)
+	if st := h.overview(t)["nightly"]; len(st.Recent) != 2 {
+		t.Fatalf("recorded %d runs, want 2", len(st.Recent))
+	}
+	if _, err := h.runner.RunWait(ctx, "nope"); !errors.Is(err, ErrUnknownTask) {
+		t.Fatalf("RunWait(nope) = %v, want ErrUnknownTask", err)
+	}
+}
+
+// Two callers waiting on one queued run both get it; one that gives up stops
+// waiting and leaves the run to finish.
+func TestRunWaitSharesOneQueuedRunAndCanGiveUp(t *testing.T) {
+	entered, release := make(chan struct{}), make(chan struct{})
+	var runs atomic.Int32
+	h := start(t, []Task{{Name: "slow", Schedule: every(t, time.Hour), Run: func(context.Context) (Result, error) {
+		if runs.Add(1) == 1 {
+			close(entered)
+			<-release
+		}
+		return Result{}, nil
+	}}})
+	<-entered
+	gone, giveUp := context.WithCancel(context.Background())
+	gaveUp := make(chan error, 1)
+	go func() { _, err := h.runner.RunWait(gone, "slow"); gaveUp <- err }()
+	waited := make(chan Run, 2)
+	for range 2 {
+		go func() {
+			run, err := h.runner.RunWait(context.Background(), "slow")
+			if err != nil {
+				t.Error(err)
+			}
+			waited <- run
+		}()
+	}
+	giveUp()
+	if err := <-gaveUp; !errors.Is(err, context.Canceled) {
+		t.Fatalf("a cancelled wait = %v, want context.Canceled", err)
+	}
+	for h.overview(t)["slow"].Queued == false {
+		time.Sleep(time.Millisecond)
+	}
+	close(release)
+	a, b := <-waited, <-waited
+	if a.ID == "" || a.ID != b.ID {
+		t.Fatalf("waiters got runs %q and %q, want the same queued run", a.ID, b.ID)
+	}
+	h.clock.idle(t)
+	if n := runs.Load(); n != 2 {
+		t.Fatalf("ran %d times, want the scheduled run and one queued run", n)
+	}
+}
+
+func TestRunWaitEndsWhenTheRunnerStops(t *testing.T) {
+	daily, err := Daily("03:00")
+	if err != nil {
+		t.Fatal(err)
+	}
+	r, err := NewRunner(NewStore(openDB(t)), []Task{{Name: "nightly", Schedule: daily, Run: func(context.Context) (Result, error) { return Result{}, nil }}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.Start(context.Background())
+	r.Stop()
+	if _, err := r.RunWait(context.Background(), "nightly"); !errors.Is(err, ErrStopped) {
+		t.Fatalf("RunWait after Stop = %v, want ErrStopped", err)
+	}
+}
+
 // Stop cancels the run in progress, waits for it, and the run is recorded as
 // failed with the cancellation before Stop returns, so before serve closes the
 // database.

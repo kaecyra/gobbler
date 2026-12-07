@@ -1,9 +1,7 @@
 package main
 
 import (
-	"context"
 	"errors"
-	"sync/atomic"
 	"testing"
 	"time"
 
@@ -14,39 +12,21 @@ import (
 	"github.com/kaecyra/gobbler/internal/store"
 )
 
-type countingSweeper struct {
-	calls atomic.Int32
-	err   error
-}
-
-func (c *countingSweeper) Sweep(context.Context) (store.SweepResult, error) {
-	c.calls.Add(1)
-	return store.SweepResult{}, c.err
-}
-
-// The sweep runs at start-up, then on every tick, keeps going after a failed
-// sweep, and stops when asked.
-func TestProposalSweepsRunAtStartAndPeriodicallyUntilStopped(t *testing.T) {
-	s := &countingSweeper{err: errors.New("disk full")}
-	sweeps := runProposalSweeps(testContext(t), s, 5*time.Millisecond)
-	deadline := time.Now().Add(5 * time.Second)
-	for s.calls.Load() < 3 && time.Now().Before(deadline) {
-		time.Sleep(time.Millisecond)
+// The sweeps task keeps its interval and runs at start-up, as the loop it
+// replaced did.
+func TestSweepsTaskRunsHourly(t *testing.T) {
+	task, err := sweepsTask(nil, nil)
+	if err != nil {
+		t.Fatal(err)
 	}
-	sweeps.Stop()
-	n := s.calls.Load()
-	if n < 3 {
-		t.Fatalf("%d sweeps ran, want a start-up sweep and periodic ones, failed or not", n)
-	}
-	time.Sleep(30 * time.Millisecond)
-	if after := s.calls.Load(); after != n {
-		t.Errorf("sweeps kept running after Stop: %d then %d", n, after)
+	if task.Name != sweepsTaskName || task.Schedule.String() != "Every hour" {
+		t.Fatalf("task = %s %q, want %s every hour", task.Name, task.Schedule, sweepsTaskName)
 	}
 }
 
-// The start-up sweep expires a proposal that has been pending for a year, in
-// the real table.
-func TestStartProposalSweepsExpiresOldProposals(t *testing.T) {
+// A run of the sweeps task expires a proposal that has been pending for a
+// year, in the real table, and says so.
+func TestSweepsTaskExpiresOldProposals(t *testing.T) {
 	ctx := testContext(t)
 	d, err := db.Open(ctx, serveConfig(t))
 	if err != nil {
@@ -65,27 +45,32 @@ func TestStartProposalSweepsExpiresOldProposals(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	sweeps := startProposalSweeps(ctx, d, nil)
-	t.Cleanup(sweeps.Stop)
-	deadline := time.Now().Add(5 * time.Second)
-	for {
-		var state string
-		if err := d.QueryRowContext(ctx, `SELECT state FROM proposals WHERE token = 'old'`).Scan(&state); err != nil {
-			t.Fatal(err)
-		}
-		if state == "expired" {
-			return
-		}
-		if time.Now().After(deadline) {
-			t.Fatalf("proposal is %s after the start-up sweep, want expired", state)
-		}
-		time.Sleep(5 * time.Millisecond)
+	task, err := sweepsTask(d, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	res, err := task.Run(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var state string
+	if err := d.QueryRowContext(ctx, `SELECT state FROM proposals WHERE token = 'old'`).Scan(&state); err != nil {
+		t.Fatal(err)
+	}
+	if state != "expired" {
+		t.Fatalf("proposal is %s after the sweep, want expired", state)
+	}
+	if res.Counts["expired"] != 1 || res.Counts["deleted"] != 0 || res.Counts["pictures"] != 0 {
+		t.Errorf("counts = %v, want one expired", res.Counts)
+	}
+	if res.Summary != "Proposals: 1 expired, 0 deleted. Offered pictures: 0 removed." {
+		t.Errorf("summary = %q", res.Summary)
 	}
 }
 
-// The start-up sweep deletes a picture offered on an edit page more than 14
-// days ago, row and object (ADR-00051).
-func TestStartProposalSweepsDeletesExpiredOfferedPictures(t *testing.T) {
+// A run of the sweeps task deletes a picture offered on an edit page more than
+// 14 days ago, row and object (ADR-00051), and counts it.
+func TestSweepsTaskDeletesExpiredOfferedPictures(t *testing.T) {
 	ctx := testContext(t)
 	d, err := db.Open(ctx, serveConfig(t))
 	if err != nil {
@@ -111,20 +96,22 @@ func TestStartProposalSweepsDeletesExpiredOfferedPictures(t *testing.T) {
 		VALUES (1, 7, 'AAAAAAAAAAAAAAAAAAAAAA', 'found', 'https://example.com/a.png', ?, 10, 10, ?)`, key, old); err != nil {
 		t.Fatal(err)
 	}
-	sweeps := startProposalSweeps(ctx, d, picture.NewReaper(m, nil))
-	t.Cleanup(sweeps.Stop)
-	deadline := time.Now().Add(5 * time.Second)
-	for {
-		var n int
-		if err := d.QueryRowContext(ctx, `SELECT count(*) FROM recipe_found_pictures`).Scan(&n); err != nil {
-			t.Fatal(err)
-		}
-		if _, err := m.Get(ctx, key); n == 0 && errors.Is(err, media.ErrNotFound) {
-			return
-		}
-		if time.Now().After(deadline) {
-			t.Fatalf("%d offered rows left after the start-up sweep, want the expired one gone with its object", n)
-		}
-		time.Sleep(5 * time.Millisecond)
+	task, err := sweepsTask(d, picture.NewReaper(m, nil))
+	if err != nil {
+		t.Fatal(err)
+	}
+	res, err := task.Run(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var n int
+	if err := d.QueryRowContext(ctx, `SELECT count(*) FROM recipe_found_pictures`).Scan(&n); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := m.Get(ctx, key); n != 0 || !errors.Is(err, media.ErrNotFound) {
+		t.Fatalf("%d offered rows left after the sweep (object: %v), want the expired one gone with its object", n, err)
+	}
+	if res.Counts["pictures"] != 1 {
+		t.Errorf("counts = %v, want one picture removed", res.Counts)
 	}
 }

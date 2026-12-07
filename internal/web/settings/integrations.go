@@ -201,7 +201,12 @@ func (h *handler) renderIntegrations(w http.ResponseWriter, r *http.Request, sta
 		layout.WriteError(w, r, err)
 		return
 	}
-	layout.Render(w, r, status, settingsPage(h.view(outcomeNone), v, mv))
+	bv, err := h.view(r.Context(), outcomeNone)
+	if err != nil {
+		layout.WriteError(w, r, err)
+		return
+	}
+	layout.Render(w, r, status, settingsPage(bv, v, mv))
 }
 
 // Secret states as the page words them.

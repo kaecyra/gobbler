@@ -4,6 +4,8 @@ import (
 	"context"
 	"testing"
 
+	"github.com/pressly/goose/v3"
+
 	"github.com/kaecyra/gobbler/internal/config"
 	"github.com/kaecyra/gobbler/internal/db"
 	"github.com/kaecyra/gobbler/internal/db/dbtest"
@@ -52,5 +54,58 @@ func TestUsageMigrationAddsTablesThatRefuseInconsistentRows(t *testing.T) {
 		if _, err := d.ExecContext(ctx, stmt); err != nil {
 			t.Errorf("%s was refused: %v", name, err)
 		}
+	}
+}
+
+// dropSyncMigration is the migration that drops llm_price_sync once the sync's
+// status is read from maintenance_runs (ADR-00061 obligation 1).
+const dropSyncMigration = 48
+
+// The migration drops the old sync status table, and rolling it back puts the
+// table back as 00043 made it, empty and still holding one row at most.
+func TestDropSyncMigrationDropsTheStatusTableAndRollsBack(t *testing.T) {
+	ctx := context.Background()
+	d, err := db.Open(ctx, config.Config{Server: config.Server{DataDir: t.TempDir()}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = d.Close() })
+	p, err := goose.NewProvider(goose.DialectSQLite3, d, db.Migrations())
+	if err != nil {
+		t.Fatal(err)
+	}
+	exists := func() bool {
+		var n int
+		if err := d.QueryRowContext(ctx, `SELECT COUNT(*) FROM sqlite_schema WHERE type = 'table' AND name = 'llm_price_sync'`).Scan(&n); err != nil {
+			t.Fatal(err)
+		}
+		return n == 1
+	}
+	if _, err := p.UpTo(ctx, dropSyncMigration-1); err != nil {
+		t.Fatal(err)
+	}
+	if !exists() {
+		t.Fatal("llm_price_sync is missing before the migration")
+	}
+	if _, err := d.ExecContext(ctx, `INSERT INTO llm_price_sync (id, last_success_at) VALUES (1, '2026-01-01T00:00:00Z')`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := p.UpTo(ctx, dropSyncMigration); err != nil {
+		t.Fatalf("migrate: %v", err)
+	}
+	if exists() {
+		t.Fatal("llm_price_sync survived the migration")
+	}
+	if _, err := p.DownTo(ctx, dropSyncMigration-1); err != nil {
+		t.Fatalf("roll back: %v", err)
+	}
+	if !exists() {
+		t.Fatal("rolling back did not recreate llm_price_sync")
+	}
+	if _, err := d.ExecContext(ctx, `INSERT INTO llm_price_sync (id) VALUES (2)`); err == nil {
+		t.Error("the recreated table accepted a second row")
+	}
+	if _, err := d.ExecContext(ctx, `INSERT INTO llm_price_sync (id, last_failure_at, last_error) VALUES (1, '2026-01-01T00:00:00Z', 'offline')`); err != nil {
+		t.Errorf("the recreated table refused its one row: %v", err)
 	}
 }

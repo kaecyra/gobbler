@@ -84,7 +84,7 @@ func TestMaintenanceListsTasksWithLastRunAndLastSuccess(t *testing.T) {
 	sweep := section(t, body, "sweep")
 	lastRun := sweep[strings.Index(sweep, `data-testid="task-last-run"`):]
 	lastRun = lastRun[:strings.Index(lastRun, "</dd>")]
-	for _, want := range []string{"2026-06-01 04:00 UTC", `class="tag failed"`, "upload with [redacted] refused"} {
+	for _, want := range []string{"2026-06-01 04:00 UTC", `class="tag failed"`} {
 		if !strings.Contains(lastRun, want) {
 			t.Errorf("last run should show %q:\n%s", want, lastRun)
 		}
@@ -96,6 +96,11 @@ func TestMaintenanceListsTasksWithLastRunAndLastSuccess(t *testing.T) {
 	}
 	if n := strings.Count(sweep, `data-testid="task-run"`); n != 2 {
 		t.Errorf("sweep lists %d runs, want 2", n)
+	}
+	// The runs table carries each run's summary or its error; the last run line
+	// does not repeat it.
+	if strings.Count(sweep, "upload with [redacted] refused") != 1 {
+		t.Errorf("the failed run's error should show once, in the runs table:\n%s", sweep)
 	}
 	for _, want := range []string{"Daily at 03:00", "swept 4", "3s", `action="/operator/settings/maintenance/sweep/run"`} {
 		if !strings.Contains(sweep, want) {
@@ -272,6 +277,9 @@ func (overviewFailing) Overview(context.Context, int) ([]maintenance.Status, err
 	return nil, errors.New("database is locked")
 }
 func (overviewFailing) RunNow(string) error { return nil }
+func (overviewFailing) RunWait(context.Context, string) (maintenance.Run, error) {
+	return maintenance.Run{}, nil
+}
 
 func TestFailedOverviewFailsThePage(t *testing.T) {
 	h := Routes(Deps{Backup: &fakeBackup{}, Integrations: Integrations{Maintenance: overviewFailing{}}})
@@ -297,8 +305,17 @@ func TestRunningAndQueuedAreShown(t *testing.T) {
 
 type fixedOverview []maintenance.Status
 
-func (f fixedOverview) Tasks() []string { return nil }
+func (f fixedOverview) Tasks() []string {
+	names := make([]string, len(f))
+	for i, st := range f {
+		names[i] = st.Name
+	}
+	return names
+}
 func (f fixedOverview) Overview(context.Context, int) ([]maintenance.Status, error) {
 	return f, nil
 }
 func (f fixedOverview) RunNow(string) error { return nil }
+func (f fixedOverview) RunWait(context.Context, string) (maintenance.Run, error) {
+	return maintenance.Run{}, nil
+}

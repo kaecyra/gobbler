@@ -58,8 +58,8 @@ func TestTheCombinedSweepRunsBothAndJoinsTheirErrors(t *testing.T) {
 			if proposals.calls != 1 || found.calls != 1 {
 				t.Errorf("proposal sweep ran %d times, found sweep %d; want each once", proposals.calls, found.calls)
 			}
-			if res != proposals.res {
-				t.Errorf("result = %+v, want the proposal sweep's %+v", res, proposals.res)
+			if res.SweepResult != proposals.res || res.Pictures != 3 {
+				t.Errorf("result = %+v, want the proposal sweep's %+v and 3 pictures", res, proposals.res)
 			}
 			for _, want := range []error{tc.proposalErr, tc.foundErr} {
 				if want != nil && !errors.Is(err, want) {
@@ -70,5 +70,23 @@ func TestTheCombinedSweepRunsBothAndJoinsTheirErrors(t *testing.T) {
 				t.Errorf("err = %v, want none", err)
 			}
 		})
+	}
+}
+
+// A failed sweep fails the task's run with the sweep's error; the runner
+// records it and runs again at the next interval.
+func TestTheSweepsTaskFailsWithTheSweepsError(t *testing.T) {
+	boom := errors.New("proposals table locked")
+	s := pictureSweeper{proposals: &fakeProposalSweep{err: boom}, pictures: &fakeFoundSweep{n: 1}}
+	if _, err := s.run(context.Background()); !errors.Is(err, boom) {
+		t.Fatalf("run = %v, want %v", err, boom)
+	}
+	s = pictureSweeper{proposals: &fakeProposalSweep{res: store.SweepResult{Expired: 2, Deleted: 1}}, pictures: &fakeFoundSweep{n: 4}}
+	res, err := s.run(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Summary != "Proposals: 2 expired, 1 deleted. Offered pictures: 4 removed." || res.Counts["expired"] != 2 || res.Counts["deleted"] != 1 || res.Counts["pictures"] != 4 {
+		t.Errorf("result = %+v", res)
 	}
 }

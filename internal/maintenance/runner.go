@@ -43,11 +43,15 @@ type Runner struct {
 	wake chan struct{}
 
 	mu sync.Mutex
-	// pending are the tasks Run now has queued.
-	pending map[string]bool
+	// pending are the tasks Run now has queued, each with the callers
+	// RunWait has waiting for that run; a queued task with none has an empty
+	// slice.
+	pending map[string][]chan<- Run
 	// running is the task running now; empty when none is.
 	running string
-	stop    func()
+	// done is closed when the loop has exited, so a waiter stops waiting.
+	done chan struct{}
+	stop func()
 }
 
 // Option changes a Runner from its defaults.
@@ -83,7 +87,8 @@ func NewRunner(store *Store, tasks []Task, opts ...Option) (*Runner, error) {
 		now: time.Now, after: time.After,
 		newID:   func() (string, error) { return randcode.New(rand.Reader, runIDLength) },
 		wake:    make(chan struct{}, 1),
-		pending: map[string]bool{},
+		pending: map[string][]chan<- Run{},
+		done:    make(chan struct{}),
 		stop:    func() {},
 	}
 	for _, o := range opts {
@@ -96,13 +101,12 @@ func NewRunner(store *Store, tasks []Task, opts ...Option) (*Runner, error) {
 // Call it once.
 func (r *Runner) Start(ctx context.Context) {
 	ctx, cancel := context.WithCancel(ctx)
-	done := make(chan struct{})
 	go func() {
-		defer close(done)
+		defer close(r.done)
 		r.loop(ctx)
 	}()
 	r.mu.Lock()
-	r.stop = func() { cancel(); <-done }
+	r.stop = func() { cancel(); <-r.done }
 	r.mu.Unlock()
 }
 
@@ -118,11 +122,48 @@ func (r *Runner) Stop() {
 // RunNow queues a run of the task. It runs once the run in progress, if any,
 // ends; asking again before it starts queues nothing more.
 func (r *Runner) RunNow(task string) error {
+	return r.queue(task, nil)
+}
+
+// ErrStopped is returned (wrapped) by RunWait when the runner stopped before
+// the run it waited for ended.
+var ErrStopped = errors.New("the maintenance runner has stopped")
+
+// RunWait queues a run of the task as RunNow does, and waits for that run to
+// end. It returns the run as recorded; a run that failed is a Run with
+// OutcomeFailed, not an error. The error is for a run that could not be
+// waited for: an unknown task, a runner that stopped, or ctx ending first,
+// which leaves the run queued or running.
+func (r *Runner) RunWait(ctx context.Context, task string) (Run, error) {
+	ch := make(chan Run, 1)
+	if err := r.queue(task, ch); err != nil {
+		return Run{}, err
+	}
+	select {
+	case run := <-ch:
+		return run, nil
+	case <-ctx.Done():
+		return Run{}, fmt.Errorf("wait for %s: %w", task, ctx.Err())
+	case <-r.done:
+		return Run{}, fmt.Errorf("wait for %s: %w", task, ErrStopped)
+	}
+}
+
+// queue marks the task pending, with waiter among those told when the run
+// ends unless it is nil, and wakes the loop.
+func (r *Runner) queue(task string, waiter chan<- Run) error {
 	if !slices.ContainsFunc(r.tasks, func(t Task) bool { return t.Name == task }) {
 		return fmt.Errorf("%w: %q", ErrUnknownTask, task)
 	}
 	r.mu.Lock()
-	r.pending[task] = true
+	waiters := r.pending[task]
+	if waiters == nil {
+		waiters = []chan<- Run{}
+	}
+	if waiter != nil {
+		waiters = append(waiters, waiter)
+	}
+	r.pending[task] = waiters
 	r.mu.Unlock()
 	select {
 	case r.wake <- struct{}{}:
@@ -165,7 +206,7 @@ func (r *Runner) Overview(ctx context.Context, recent int) ([]Status, error) {
 	for i, t := range r.tasks {
 		out[i] = Status{
 			Name: t.Name, Schedule: t.Schedule.String(),
-			Running: r.running == t.Name, Queued: r.pending[t.Name],
+			Running: r.running == t.Name, Queued: r.pending[t.Name] != nil,
 			History: hist[t.Name],
 		}
 	}
@@ -180,12 +221,15 @@ func (r *Runner) loop(ctx context.Context) {
 	}
 	for {
 		for ctx.Err() == nil {
-			i, ok := r.take(next)
+			i, waiters, ok := r.take(next)
 			if !ok {
 				break
 			}
-			started := r.runOne(ctx, r.tasks[i])
-			if !next[i].After(started) {
+			run := r.runOne(ctx, r.tasks[i])
+			for _, w := range waiters {
+				w <- run // buffered, one run per waiter
+			}
+			if !next[i].After(run.Started) {
 				next[i] = r.tasks[i].Schedule.next(r.now())
 			}
 		}
@@ -206,16 +250,17 @@ func (r *Runner) loop(ctx context.Context) {
 }
 
 // take picks the task to run next and marks it running: the first one Run now
-// queued, in registration order, or else the one due earliest. It reports
-// false when none is ready.
-func (r *Runner) take(next []time.Time) (int, bool) {
+// queued, in registration order, with the callers waiting for it, or else the
+// one due earliest. It reports false when none is ready.
+func (r *Runner) take(next []time.Time) (int, []chan<- Run, bool) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	pick := -1
+	var waiters []chan<- Run
 	for i, t := range r.tasks {
-		if r.pending[t.Name] {
+		if w, ok := r.pending[t.Name]; ok {
 			delete(r.pending, t.Name)
-			pick = i
+			pick, waiters = i, w
 			break
 		}
 	}
@@ -228,15 +273,15 @@ func (r *Runner) take(next []time.Time) (int, bool) {
 		}
 	}
 	if pick < 0 {
-		return 0, false
+		return 0, nil, false
 	}
 	r.running = r.tasks[pick].Name
-	return pick, true
+	return pick, waiters, true
 }
 
 // runOne runs t, logs and records the run, prunes old runs and pushes the
-// outcome, and returns when the run started.
-func (r *Runner) runOne(ctx context.Context, t Task) time.Time {
+// outcome, and returns the run.
+func (r *Runner) runOne(ctx context.Context, t Task) Run {
 	defer func() {
 		r.mu.Lock()
 		r.running = ""
@@ -246,7 +291,7 @@ func (r *Runner) runOne(ctx context.Context, t Task) time.Time {
 	id, err := r.newID()
 	if err != nil {
 		r.log.ErrorContext(ctx, "maintenance run skipped: no run id", "task", t.Name, "error", err.Error())
-		return started
+		return Run{Task: t.Name, Started: started, Finished: started, Outcome: OutcomeFailed, Error: "the run was skipped: " + err.Error()}
 	}
 	r.log.InfoContext(ctx, "maintenance run started", "task", t.Name, "run_id", id)
 	res, err := call(ctx, t)
@@ -288,7 +333,7 @@ func (r *Runner) runOne(ctx context.Context, t Task) time.Time {
 			r.log.WarnContext(ctx, "uptime kuma push failed", "task", t.Name, "run_id", id, "error", err.Error())
 		}
 	}
-	return started
+	return run
 }
 
 // call runs t, turning a panic into an error so one broken task cannot take

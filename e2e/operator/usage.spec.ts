@@ -135,6 +135,14 @@ test.beforeAll(async () => {
     if (Date.now() > deadline) throw new Error('the usage server did not start');
     await new Promise((r) => setTimeout(r, 100));
   }
+  // The price sync task runs at start-up. Choose the models only once that run
+  // is recorded, so it has nothing to price and fetches nothing.
+  for (;;) {
+    const html = await (await fetch(`${origin}/operator/usage`)).text();
+    if (html.includes('Last sync:')) break;
+    if (Date.now() > deadline) throw new Error('the start-up price sync was not recorded');
+    await new Promise((r) => setTimeout(r, 100));
+  }
   await configureClaude(origin);
 });
 
@@ -177,9 +185,10 @@ test('an operator opens the usage page from the rail; with no calls it shows not
   for (const model of ['e2e-text', 'e2e-vision']) {
     await expect(priceRow(page, model).getByTestId('price-input')).toHaveText('Unpriced');
   }
-  // The daily job ran at start-up, before any model was chosen: with nothing
-  // to price it fetched nothing and recorded nothing.
-  await expect(page.getByTestId('sync-success')).toContainText('No sync has succeeded yet');
+  // The price sync task ran at start-up, before any model was chosen: with
+  // nothing to price it fetched nothing, and its run is the last sync.
+  await expect(page.getByTestId('sync-success')).toContainText('Last sync:');
+  await expect(page.getByTestId('sync-failure')).toHaveCount(0);
   expect(openRouterHits).toBe(0);
 });
 
