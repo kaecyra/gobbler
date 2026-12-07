@@ -4,10 +4,12 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"slices"
 	"strings"
 	"sync"
+	"time"
 
 	apihouseholds "github.com/kaecyra/gobbler/internal/api/households"
 	"github.com/kaecyra/gobbler/internal/auth"
@@ -16,10 +18,58 @@ import (
 	"github.com/kaecyra/gobbler/internal/web/nonmember"
 )
 
-// memberLookup finds the household of a verified email. *apihouseholds.Store
-// satisfies it.
+// memberLookup finds the household of a verified email and records that a
+// member was seen. *apihouseholds.Store satisfies it.
 type memberLookup interface {
 	ForEmail(ctx context.Context, email string) (apihouseholds.Household, error)
+	// RecordSeen sets the member's last_seen_at to at unless it was set
+	// within every before it (ADR-00062).
+	RecordSeen(ctx context.Context, email string, at time.Time, every time.Duration) error
+}
+
+// seenEvery is how often a member's last_seen_at is written at most: the
+// operator's household list needs the day a household was last used, not the
+// request (ADR-00062).
+const seenEvery = time.Hour
+
+// seenThrottle keeps a busy session from writing last_seen_at on every
+// request: it remembers, per member, when this process last wrote it. The
+// conditional write behind it holds the interval across processes and
+// restarts; this only keeps the database out of most requests. The map holds
+// one entry per member who has made a request, which the one-household-per-
+// person rule keeps to the deployment's member count.
+type seenThrottle struct {
+	now func() time.Time
+	mu  sync.Mutex
+	at  map[string]time.Time
+}
+
+func newSeenThrottle(now func() time.Time) *seenThrottle {
+	return &seenThrottle{now: now, at: map[string]time.Time{}}
+}
+
+// record writes the member's last_seen_at unless this process did within
+// seenEvery. A failed write is logged and forgotten, so the next request
+// tries again; it never fails the request, because last_seen_at only informs
+// the operator's list and a member must not lose a page to it.
+func (t *seenThrottle) record(ctx context.Context, members memberLookup, email string) {
+	now := t.now()
+	t.mu.Lock()
+	last, ok := t.at[email]
+	if ok && now.Sub(last) < seenEvery {
+		t.mu.Unlock()
+		return
+	}
+	t.at[email] = now
+	t.mu.Unlock()
+	if err := members.RecordSeen(ctx, email, now, seenEvery); err != nil {
+		slog.ErrorContext(ctx, "record member last seen; the request goes on", "error", err.Error())
+		t.mu.Lock()
+		if t.at[email].Equal(now) {
+			delete(t.at, email)
+		}
+		t.mu.Unlock()
+	}
 }
 
 // membership decides admission, after the identity middleware has verified
@@ -29,7 +79,16 @@ type memberLookup interface {
 // handler, unless its path is public (ADR-00029). What it admits is
 // layout.Admits, the rule the nav also reads; a member's request carries its
 // household.
+//
+// A member's request also records that the member was seen, at most once an
+// hour per member (seenThrottle).
 func membership(members memberLookup, ops config.Operator) func(http.Handler) http.Handler {
+	return membershipAt(members, ops, newSeenThrottle(time.Now))
+}
+
+// membershipAt is membership with the throttle that records members as seen,
+// so a test can run it on a clock of its own.
+func membershipAt(members memberLookup, ops config.Operator, seen *seenThrottle) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			// The health check is public, and it must answer whatever the
@@ -77,6 +136,7 @@ func membership(members memberLookup, ops config.Operator) func(http.Handler) ht
 			switch {
 			case member:
 				r = r.WithContext(apihouseholds.WithContext(r.Context(), h))
+				seen.record(r.Context(), members, email)
 			case errors.Is(err, apihouseholds.ErrNotFound), errors.Is(err, apihouseholds.ErrInvalid):
 				// ErrInvalid is an identity that is not a plain address, which
 				// cannot be a member.
@@ -138,6 +198,10 @@ func (d *devSeeded) ForEmail(ctx context.Context, email string) (apihouseholds.H
 		return apihouseholds.Household{}, err
 	}
 	return d.store.ForEmail(ctx, email)
+}
+
+func (d *devSeeded) RecordSeen(ctx context.Context, email string, at time.Time, every time.Duration) error {
+	return d.store.RecordSeen(ctx, email, at, every)
 }
 
 func (d *devSeeded) seed(ctx context.Context) error {

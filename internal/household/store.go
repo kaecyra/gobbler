@@ -42,7 +42,8 @@ const DefaultInvitationTTL = 7 * 24 * time.Hour
 // Fixed width, so text comparison in SQL orders timestamps correctly.
 const timeLayout = "2006-01-02T15:04:05.000000000Z"
 
-// Household is a tenant.
+// Household is a tenant. It is what members' pages, MCP and the API see, so it
+// never carries the operator's note (ADR-00062).
 type Household struct {
 	ID        int64
 	Name      string
@@ -143,7 +144,10 @@ func parseTime(v string) (time.Time, error) {
 
 // toHousehold builds a Household from the columns a lookup reads. The house
 // style is not one of them: only HouseStyle reads it, not every request's
-// membership check.
+// membership check. Nor are the columns of ADR-00062: the operator's note is
+// never a member's to read, and the suspension is IsSuspended's, so the
+// membership lookup reads only the columns of 00007, which tests that stop the
+// schema part-way still run it on.
 func toHousehold(id int64, name, createdAt string) (Household, error) {
 	created, err := parseTime(createdAt)
 	if err != nil {
@@ -198,10 +202,20 @@ func (s *Store) Create(ctx context.Context, name, first string) (Household, erro
 	return h, err
 }
 
-func (s *Store) create(ctx context.Context, q *householddb.Queries, name, first string) (Household, error) {
+// householdName is the rule every household name meets, whoever sets it:
+// trimmed, and not empty.
+func householdName(name string) (string, error) {
 	name = strings.TrimSpace(name)
 	if name == "" {
-		return Household{}, fmt.Errorf("%w: a household needs a name", ErrInvalid)
+		return "", fmt.Errorf("%w: a household needs a name", ErrInvalid)
+	}
+	return name, nil
+}
+
+func (s *Store) create(ctx context.Context, q *householddb.Queries, name, first string) (Household, error) {
+	name, err := householdName(name)
+	if err != nil {
+		return Household{}, err
 	}
 	e, err := NormalizeEmail(first)
 	if err != nil {

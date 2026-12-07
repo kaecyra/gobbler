@@ -2,11 +2,14 @@ package web
 
 import (
 	"context"
+	"database/sql"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/kaecyra/gobbler/internal/auth"
 	"github.com/kaecyra/gobbler/internal/backup"
@@ -279,5 +282,93 @@ func TestOperatorRailPagesAreServed(t *testing.T) {
 func TestOperatorPagesAreOperatorPaths(t *testing.T) {
 	if !slices.Contains(layout.OperatorPaths, operator.Pattern) {
 		t.Errorf("layout.OperatorPaths %v lacks the operator pattern %q", layout.OperatorPaths, operator.Pattern)
+	}
+}
+
+// seenCounter is the household store with its RecordSeen calls counted, and
+// failing while fail is set.
+type seenCounter struct {
+	*household.Store
+	writes int
+	fail   bool
+}
+
+func (c *seenCounter) RecordSeen(ctx context.Context, email string, at time.Time, every time.Duration) error {
+	c.writes++
+	if c.fail {
+		return errors.New("disk full")
+	}
+	return c.Store.RecordSeen(ctx, email, at, every)
+}
+
+// seenRouter is the identity and membership middleware over a seeded member,
+// with the throttle on *clock.
+func seenRouter(t *testing.T, clock *time.Time) (http.Handler, *seenCounter, *sql.DB) {
+	t.Helper()
+	d := testDB(t)
+	store := household.New(d)
+	if err := store.Seed(context.Background(), "Dev household", auth.DevEmail); err != nil {
+		t.Fatal(err)
+	}
+	a, err := auth.New(devConfig())
+	if err != nil {
+		t.Fatal(err)
+	}
+	counter := &seenCounter{Store: store}
+	throttle := newSeenThrottle(func() time.Time { return *clock })
+	ok := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusOK) })
+	return a.Middleware(layout.IsPublic)(membershipAt(counter, config.Operator{}, throttle)(ok)), counter, d
+}
+
+func lastSeen(t *testing.T, d *sql.DB) string {
+	t.Helper()
+	var v sql.NullString
+	if err := d.QueryRow(`SELECT last_seen_at FROM household_members WHERE email = ?`, auth.DevEmail).Scan(&v); err != nil {
+		t.Fatal(err)
+	}
+	return v.String
+}
+
+// ADR-00062: a busy session writes last_seen_at at most once an hour.
+func TestMembershipRecordsAMemberSeenAtMostOnceAnHour(t *testing.T) {
+	clock := time.Date(2026, 12, 6, 9, 0, 0, 0, time.UTC)
+	h, counter, d := seenRouter(t, &clock)
+	start := clock
+	// A request every minute for three hours and a minute.
+	for i := range 182 {
+		clock = start.Add(time.Duration(i) * time.Minute)
+		if rec := do(h, http.MethodGet, "/recipes", auth.DevEmail); rec.Code != http.StatusOK {
+			t.Fatalf("request %d = %d", i, rec.Code)
+		}
+	}
+	if counter.writes != 4 {
+		t.Errorf("182 requests over 3h01m wrote last_seen_at %d times, want 4 (at 0, 1h, 2h and 3h)", counter.writes)
+	}
+	if got, want := lastSeen(t, d), "2026-12-06T12:00:00.000000000Z"; got != want {
+		t.Errorf("last_seen_at = %q, want %q", got, want)
+	}
+	before := counter.writes
+	do(h, http.MethodGet, "/", strangerEmail)
+	if counter.writes != before {
+		t.Errorf("a non-member's request recorded someone as seen")
+	}
+}
+
+// A failed write never fails the request, and the next request tries again.
+func TestMembershipSeenWriteFailureDoesNotFailTheRequest(t *testing.T) {
+	clock := time.Date(2026, 12, 6, 9, 0, 0, 0, time.UTC)
+	h, counter, d := seenRouter(t, &clock)
+	counter.fail = true
+	if rec := do(h, http.MethodGet, "/recipes", auth.DevEmail); rec.Code != http.StatusOK {
+		t.Fatalf("request with a failing write = %d, want 200", rec.Code)
+	}
+	counter.fail = false
+	clock = clock.Add(time.Minute)
+	do(h, http.MethodGet, "/recipes", auth.DevEmail)
+	if counter.writes != 2 {
+		t.Errorf("writes = %d, want 2: the request after a failure retries", counter.writes)
+	}
+	if got := lastSeen(t, d); got != "2026-12-06T09:01:00.000000000Z" {
+		t.Errorf("last_seen_at = %q, want the retry's time", got)
 	}
 }
