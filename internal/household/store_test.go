@@ -123,6 +123,60 @@ func TestRefusedAcceptLeavesInvitationUsable(t *testing.T) {
 	}
 }
 
+// ADR-00062: the claim itself refuses a join invitation into a suspended
+// household, so a suspension that lands after any check a caller made and
+// before the claim still wins. The invitation stays pending, a household
+// invitation is not affected, and lifting the suspension lets it be accepted.
+func TestAcceptRefusesASuspendedHouseholdInTheClaim(t *testing.T) {
+	f := newFixture(t)
+	ctx := context.Background()
+	h := f.create("Alpha", "ann@example.com")
+	code := f.invite(Invite{Kind: KindJoin, Email: "cy@example.com", HouseholdID: h.ID, IssuedBy: "ann@example.com"})
+	// A caller's own check passes: the household is not suspended yet.
+	if suspended, err := f.s.IsSuspended(ctx, h.ID); err != nil || suspended {
+		t.Fatalf("IsSuspended before = %v, %v", suspended, err)
+	}
+	if err := f.s.Suspend(ctx, h.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.s.Accept(ctx, code, "cy@example.com", ""); !errors.Is(err, ErrSuspended) {
+		t.Fatalf("Accept into a suspended household = %v, want ErrSuspended", err)
+	}
+	if _, err := f.s.ForEmail(ctx, "cy@example.com"); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("the refused invitee is a member: %v", err)
+	}
+	if _, err := f.s.InvitationFor(ctx, code, "cy@example.com"); err != nil {
+		t.Fatalf("the refused invitation is no longer pending: %v", err)
+	}
+	other := f.invite(Invite{Kind: KindHousehold, Email: "di@example.com", IssuedBy: "root@example.com"})
+	if _, err := f.s.Accept(ctx, other, "di@example.com", "Delta"); err != nil {
+		t.Errorf("a household invitation while another household is suspended: %v", err)
+	}
+
+	if err := f.s.Unsuspend(ctx, h.ID); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := f.s.Accept(ctx, code, "cy@example.com", ""); err != nil || got.ID != h.ID {
+		t.Fatalf("Accept after unsuspending = %+v, %v; want household %d", got, err, h.ID)
+	}
+}
+
+// An expired invitation into a suspended household is expired: waiting for
+// the suspension to lift would not make it acceptable.
+func TestAnExpiredInvitationIntoASuspendedHouseholdIsExpired(t *testing.T) {
+	f := newFixture(t)
+	ctx := context.Background()
+	h := f.create("Alpha", "ann@example.com")
+	code := f.invite(Invite{Kind: KindJoin, Email: "cy@example.com", HouseholdID: h.ID, IssuedBy: "ann@example.com"})
+	if err := f.s.Suspend(ctx, h.ID); err != nil {
+		t.Fatal(err)
+	}
+	f.now = f.now.Add(30 * 24 * time.Hour)
+	if _, err := f.s.Accept(ctx, code, "cy@example.com", ""); !errors.Is(err, ErrExpired) {
+		t.Fatalf("Accept = %v, want ErrExpired", err)
+	}
+}
+
 func TestAcceptJoinAddsMember(t *testing.T) {
 	f := newFixture(t)
 	ctx := context.Background()

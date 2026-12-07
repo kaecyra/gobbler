@@ -22,8 +22,10 @@
 // Caller's Person, and the domain refuses an invitation that is not addressed
 // to that person.
 //
-// The Operator* methods are the operator's invitations to new households
-// (ADR-00018). They reach across households, so they check the Caller's person
+// The operator's methods, here and in operator*.go, act for the operator:
+// the Operator* methods are the operator's invitations to new households
+// (ADR-00018), and any other operator method manages households themselves
+// (ADR-00062). They reach across households, so they check the Caller's person
 // against the configured operators instead of membership (ADR-00043): an
 // operator need not be a member of any household.
 //
@@ -107,8 +109,8 @@ var (
 	// operator's setting is off (household.ErrSignupClosed).
 	ErrSignupClosed = domain.ErrSignupClosed
 	// ErrSuspended is a join invitation into a suspended household, which
-	// cannot be accepted while the suspension lasts (ADR-00062).
-	ErrSuspended = errors.New("this invitation's household is suspended")
+	// cannot be accepted while the suspension lasts (household.ErrSuspended).
+	ErrSuspended = domain.ErrSuspended
 	// ErrNotMember is returned for a Caller that is not a verified member of a
 	// household, and for an operation of the operator by someone who is not one
 	// (caller.ErrNotMember).
@@ -170,7 +172,6 @@ type Households interface {
 	Create(ctx context.Context, name, first string) (Household, error)
 	HouseStyle(ctx context.Context, householdID int64) (string, error)
 	SetHouseStyle(ctx context.Context, householdID int64, style string) error
-	IsSuspended(ctx context.Context, householdID int64) (bool, error)
 }
 
 // Operators says who the operators are. config.Operator satisfies it.
@@ -447,21 +448,11 @@ func (s *Service) InvitationFor(ctx context.Context, c Caller, code string) (Inv
 // already be a member, and returns the household they now belong to. A
 // household invitation creates the household, named name. A join invitation
 // into a suspended household is refused with ErrSuspended and stays pending,
-// so it can be accepted once the suspension is lifted (ADR-00062).
+// so it can be accepted once the suspension is lifted (ADR-00062); the store
+// decides that in the claim itself.
 func (s *Service) Accept(ctx context.Context, c Caller, code, name string) (Household, error) {
 	if err := person(c); err != nil {
 		return Household{}, err
-	}
-	// An invitation that cannot be read here is left to the store's Accept,
-	// which answers it with its own error (not found, used, revoked, expired).
-	if inv, err := s.store.InvitationFor(ctx, code, c.Person); err == nil && inv.Kind == KindJoin {
-		suspended, err := s.store.IsSuspended(ctx, inv.HouseholdID)
-		if err != nil {
-			return Household{}, err
-		}
-		if suspended {
-			return Household{}, fmt.Errorf("accept invitation into household %d: %w", inv.HouseholdID, ErrSuspended)
-		}
 	}
 	return s.store.Accept(ctx, code, c.Person, name)
 }
