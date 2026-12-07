@@ -108,3 +108,24 @@ a round while the questions sat in the chat.
 question tool (`AskUserQuestion`, or `ask_user` under odette), one question per
 decision, each with its options and a recommendation. Prose is for explaining
 the situation, not for collecting the answer.
+
+## Run the design against the real data before ruling on it
+
+**Mistake.** ADR-00061 ruled that the existing USDA import, run over a shipped
+FoodData Central extract, would fill densities so Weight shows grams. Nobody
+ran the import against the real release first. It matched 6 of 190 seed
+ingredients, because FoodData Central names its foods in its own terms
+("Wheat flour, white, all-purpose, enriched, bleached") and the import matches
+whole names only.
+
+**Cost.** The node stopped mid-build. The owner was asked a second design
+question, the ADR was amended, and the seed was relinked. Review then found
+that the import chose a food's first-listed portion (sour cream 17% light) and
+skipped household ingredients. The densities track took three rounds, and the
+owner called out how long it was taking.
+
+**Rule.** When a design depends on what existing code does with external data,
+run that code over the real data before writing the ruling, and put the number
+it produces (coverage, values for a few known cases) into the ADR's Context.
+If the number is bad, the options belong in the conversation before the ADR,
+not in a stopped node after it.
