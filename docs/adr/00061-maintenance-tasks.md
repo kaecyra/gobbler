@@ -86,10 +86,27 @@ into a density. A generator command produces it from the full download and
 records the release name beside it, so the extract can be rebuilt and checked.
 The extract is embedded in the binary.
 
-A `catalog-densities` task runs the existing USDA import over the embedded
-extract, daily. The import's rules hold unchanged: it is idempotent, never
-overwrites a curated field, and fills only what is missing, so an ingredient
-created by ingestion gets its density on the next run after it appears.
+A `catalog-densities` task runs the USDA import over the embedded extract,
+daily. The import stays idempotent, never overwrites a curated field, and fills
+only what is missing.
+
+Matching by name alone does not reach the common ingredients, because
+FoodData Central names its foods in its own terms ("Wheat flour, white,
+all-purpose, enriched, bleached", "Sugars, granulated"). So the curated seed
+carries the FoodData Central id (ADR-00008's optional field) for every seed
+ingredient that has an unambiguous food in the release, and the import fills a
+missing density from the food an ingredient's id names. The exact-name match
+still applies to ingredients with no id, so an ingredient created by ingestion
+can still get its density on the next run after it appears.
+
+A cup portion that FoodData Central marks "packed" counts as a plain cup.
+Brown sugar's only cup portions are packed and unpacked, and recipes measure it
+packed.
+
+Rejected: adding each USDA description to the seed as an alias, which fills the
+catalog's alias lists with names nobody types and feeds them into recipe-line
+matching; and a looser automatic name match, which can attach the wrong food's
+density without anyone seeing it.
 
 The `import-usda` command stays, for an operator who wants to import from a full
 download.
@@ -135,3 +152,7 @@ The binary grows by the size of the extract.
    set an Uptime Kuma push URL, and shipping logs to Loki with Alloy.
 9. ADR-00008, ADR-00010, ADR-00057 and ADR-00058 each carry an amendment note
    pointing here, and README.md's index marks them amended by 00061.
+10. The seed names a FoodData Central id for at least all-purpose flour,
+    granulated sugar, brown sugar, butter, milk, vegetable oil, olive oil, white
+    rice and table salt, and a migration sets those ids on existing databases.
+    A test renders a cup of each of those in Weight mode and gets grams.
