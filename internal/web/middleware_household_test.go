@@ -28,8 +28,7 @@ const (
 
 type idleBackup struct{}
 
-func (idleBackup) Status() backup.Status                      { return backup.Status{} }
-func (idleBackup) Run(context.Context) (backup.Result, error) { return backup.Result{}, nil }
+func (idleBackup) Read(context.Context) (backup.Status, error) { return backup.Status{}, nil }
 
 // tenantRouter is a dev-bypass router with the seeded dev households, an
 // operator who belongs to no household, and a probe route that reports the

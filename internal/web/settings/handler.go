@@ -8,7 +8,6 @@ import (
 
 	"github.com/go-chi/chi/v5"
 
-	"github.com/kaecyra/gobbler/internal/backup"
 	"github.com/kaecyra/gobbler/internal/web/layout"
 )
 
@@ -21,12 +20,11 @@ const Pattern = layout.OperatorPath + "/settings"
 const LegacyPattern = "/settings"
 
 // Backup is what the page reads of the backup: its status, which
-// backup.Statuses reads from the backup task's runs (ADR-00061). A Backup that
-// is also a BackupReader is read with the request's context. The backup is
-// run from its task's Run now in the Maintenance section, the same job as the
-// schedule.
+// backup.Statuses reads from the backup task's runs (ADR-00061). The backup
+// is run from its task's Run now in the Maintenance section, the same job as
+// the schedule.
 type Backup interface {
-	StatusReader
+	BackupReader
 }
 
 // Deps is what the routes need.
@@ -60,14 +58,9 @@ const redactedText = "[redacted]"
 // view builds the backup section from the backup's status with the secrets
 // removed from the error.
 func (h *handler) view(ctx context.Context) (backupView, error) {
-	var st backup.Status
-	if r, ok := h.Backup.(BackupReader); ok {
-		var err error
-		if st, err = r.Read(ctx); err != nil {
-			return backupView{}, err
-		}
-	} else {
-		st = h.Backup.Status()
+	st, err := h.Backup.Read(ctx)
+	if err != nil {
+		return backupView{}, err
 	}
 	st.LastError = h.redact(st.LastError)
 	return newBackupView(st), nil

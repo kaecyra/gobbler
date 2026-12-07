@@ -37,10 +37,11 @@ type Suggestions interface {
 	OperatorListSuggestedIngredients(ctx context.Context) ([]apicatalog.Ingredient, error)
 }
 
-// BackupStatus is what the overview reads from the backup job (ADR-00010).
-// *backup.Runner satisfies it.
+// BackupStatus is what the overview reads of the backup (ADR-00010): its
+// status, from the backup task's runs (ADR-00061). backup.Statuses satisfies
+// it.
 type BackupStatus interface {
-	Status() backup.Status
+	Read(ctx context.Context) (backup.Status, error)
 }
 
 // Deps is what the routes need.
@@ -111,7 +112,12 @@ func (h *handler) overview(w http.ResponseWriter, r *http.Request) {
 		layout.Fail(w, r, err)
 		return
 	}
-	layout.Render(w, r, http.StatusOK, overviewPage(newOverviewView(len(pending), len(suggested), h.Backup.Status())))
+	st, err := h.Backup.Read(r.Context())
+	if err != nil {
+		layout.Fail(w, r, err)
+		return
+	}
+	layout.Render(w, r, http.StatusOK, overviewPage(newOverviewView(len(pending), len(suggested), st)))
 }
 
 func (h *handler) show(w http.ResponseWriter, r *http.Request) {

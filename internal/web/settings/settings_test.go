@@ -21,13 +21,12 @@ import (
 
 var lastOK = time.Date(2026, 3, 9, 2, 30, 0, 0, time.UTC)
 
-// fakeBackup is a backup status as the page reads it, with no context, as the
-// operator overview reads it too.
+// fakeBackup is a backup status as the page reads it.
 type fakeBackup struct {
 	status backup.Status
 }
 
-func (f *fakeBackup) Status() backup.Status { return f.status }
+func (f *fakeBackup) Read(context.Context) (backup.Status, error) { return f.status, nil }
 
 func render(t *testing.T, v backupView) string {
 	t.Helper()

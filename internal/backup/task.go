@@ -3,8 +3,6 @@ package backup
 import (
 	"context"
 	"fmt"
-	"log/slog"
-	"time"
 
 	"github.com/kaecyra/gobbler/internal/maintenance"
 )
@@ -12,10 +10,6 @@ import (
 // TaskName is the backup's maintenance task (ADR-00061): it keys the runs the
 // backup's status is read from, and its Run now.
 const TaskName = "backup"
-
-// statusReadTimeout bounds the read behind Statuses.Status, which has no
-// context of its own to end it.
-const statusReadTimeout = 5 * time.Second
 
 // Task is the backup as a maintenance task, due daily at hhmm ("HH:MM", the
 // container's time zone): the nightly backup of ADR-00010.
@@ -71,8 +65,6 @@ type Statuses struct {
 	Runs Histories
 	// Remote reports whether a remote store is configured.
 	Remote bool
-	// Log receives a failed read in Status; nil is slog.Default().
-	Log *slog.Logger
 }
 
 // Read reads the status: the last success, and the latest run's error when
@@ -90,24 +82,6 @@ func (s Statuses) Read(ctx context.Context) (Status, error) {
 		st.LastError = h.Recent[0].Error
 	}
 	return st, nil
-}
-
-// Status is Read for a caller with no context of its own, the operator
-// overview. A read that fails is logged and reported as the last error, so
-// the overview does not claim a backup it cannot see.
-func (s Statuses) Status() Status {
-	ctx, cancel := context.WithTimeout(context.Background(), statusReadTimeout)
-	defer cancel()
-	st, err := s.Read(ctx)
-	if err != nil {
-		log := s.Log
-		if log == nil {
-			log = slog.Default()
-		}
-		log.ErrorContext(ctx, "read backup status", "error", err.Error())
-		st = Status{Destination: s.destination(), LastError: "The backup's runs could not be read."}
-	}
-	return st
 }
 
 func (s Statuses) destination() string {

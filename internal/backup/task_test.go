@@ -3,8 +3,6 @@ package backup
 import (
 	"context"
 	"errors"
-	"io"
-	"log/slog"
 	"strings"
 	"testing"
 	"time"
@@ -13,8 +11,6 @@ import (
 	"github.com/kaecyra/gobbler/internal/db"
 	"github.com/kaecyra/gobbler/internal/maintenance"
 )
-
-func quietLog() *slog.Logger { return slog.New(slog.NewTextHandler(io.Discard, nil)) }
 
 func TestTaskRunsDailyAtTheScheduleAndRejectsABadOne(t *testing.T) {
 	task, err := (&Runner{}).Task("03:30")
@@ -117,21 +113,14 @@ func TestStatusesReadTheBackupTasksRuns(t *testing.T) {
 			if err != nil || got != tc.want {
 				t.Errorf("Read = %+v, %v, want %+v", got, err, tc.want)
 			}
-			if got := s.Status(); got != tc.want {
-				t.Errorf("Status = %+v, want %+v", got, tc.want)
-			}
 		})
 	}
 }
 
 func TestStatusesReportAFailedRead(t *testing.T) {
-	s := Statuses{Runs: histories{err: errors.New("database is locked")}, Remote: true, Log: quietLog()}
-	if _, err := s.Read(context.Background()); err == nil {
-		t.Error("Read hid the failed read")
-	}
-	st := s.Status()
-	if st.LastError == "" || !st.LastSuccess.IsZero() || st.Destination != DestinationRemote {
-		t.Errorf("Status = %+v, want the failed read as the last error", st)
+	s := Statuses{Runs: histories{err: errors.New("database is locked")}, Remote: true}
+	if _, err := s.Read(context.Background()); err == nil || !strings.Contains(err.Error(), "database is locked") {
+		t.Errorf("Read = %v, want the failed read", err)
 	}
 }
 

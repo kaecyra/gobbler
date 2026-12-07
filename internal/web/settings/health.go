@@ -21,12 +21,6 @@ const (
 	BackupUnknown = "unknown"
 )
 
-// StatusReader reads the backup's status with no context, as the operator
-// overview does. backup.Statuses satisfies it.
-type StatusReader interface {
-	Status() backup.Status
-}
-
 // BackupReader reads the backup's status from the backup task's runs
 // (ADR-00061). backup.Statuses satisfies it.
 type BackupReader interface {
