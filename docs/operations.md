@@ -606,6 +606,63 @@ last failure. The check runs hourly and fetches only when no sync has succeeded
 in the last 24 hours, so a failed day is retried within the hour and a restart
 does not fetch again.
 
+## Maintenance
+
+Design and reasoning: [ADR-00061](./adr/00061-maintenance-tasks.md).
+
+Recurring maintenance runs as tasks of one runner inside `gobbler serve`. A
+task has a name, a schedule and a job. A daily schedule runs at an `HH:MM` in
+the container's time zone (UTC under Compose); an interval schedule runs at
+start-up and then that long after each run ends. The tasks are registered in
+`cmd/gobbler/tasks.go`. None is registered yet: the backup, the proposal and
+picture sweeps and the price sync still run on their own loops, as described
+in their sections, until they move onto the runner.
+
+- One task runs at a time. A task that comes due while another runs waits its
+  turn, and a task never runs twice at once.
+- Every run is a row in the `maintenance_runs` table: the task, when it
+  started and ended, the outcome (`ok` or `failed`), a one-line summary, named
+  counts, and the error when it failed. After each run, rows that started more
+  than 90 days ago are deleted.
+- Every run logs a start line, `maintenance run started`, and an end line,
+  `maintenance run finished` or, at `ERROR` with `error`, `maintenance run
+  failed`. Both carry `task` and `run_id`, which is also the row's `run_id`;
+  the end line adds `outcome`, `duration_ms` and the counts under `counts`.
+- A run that panics is recorded as failed. A run cut short by shutdown is
+  recorded as failed with the context's error.
+
+The **Maintenance** section of the Deployment page, `/operator/settings`, lists
+each task with its schedule, its last run, its last success and its five most
+recent runs. It is absent while no task is registered. **Run now** queues a run
+of the task: it runs as soon as the task running now, if any, ends, and is
+recorded like a scheduled run. Pressing it again before the run starts queues
+nothing more. A run error on the page has the configured S3 credentials
+replaced, as the backup's does.
+
+### Uptime Kuma
+
+A task can report each run to an Uptime Kuma push monitor, which alerts when a
+run fails or when no run arrives in its heartbeat interval.
+
+1. In Uptime Kuma, add a monitor of type **Push** for the task. Set its
+   heartbeat interval a little longer than the task's schedule (for a daily
+   task, 25 hours). Copy its push URL, which looks like
+   `https://kuma.example/api/push/<token>?status=up&msg=OK&ping=`.
+2. On the Deployment page, paste the URL into the task's **Uptime Kuma push
+   URL** field and save. The URL holds the monitor's token, so it is stored
+   encrypted like the other [integration secrets](#integration-secrets), needs
+   `GOBBLER_ENCRYPTION_KEY`, and is never shown again. A blank save keeps it;
+   **Clear** removes it.
+
+After each run gobbler requests the URL with `status=up` for an `ok` run or
+`status=down` for a failed one, `msg` set to the run's summary (or the outcome
+when there is none; never the error), and `ping` set to the run's duration in
+milliseconds. Those three parameters replace the ones in the saved URL. The
+request is a plain `GET` with a 10-second timeout, made from the container, so
+the monitor must be reachable from it. A failed push is logged at `WARN` as
+`uptime kuma push failed`, without the URL, and does not change the run's
+outcome.
+
 ## Backups
 
 Design and reasoning: [ADR-00010](./adr/00010-backups.md).

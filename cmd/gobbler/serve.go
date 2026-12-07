@@ -111,6 +111,14 @@ func serve(ctx context.Context, cfg config.Config, migrations fs.FS, listen list
 		settings.YouTubeSection(),
 		settings.SignupSection(),
 	}}
+	// The maintenance runner runs every task maintenanceTasks registers, one at
+	// a time, and the Deployment page lists them with Run now (ADR-00061).
+	maintenanceRunner, err := startMaintenance(ctx, taskDeps{db: d}, integrationSettings)
+	if err != nil {
+		return err
+	}
+	defer maintenanceRunner.Stop() // before the database closes
+	deps.Integrations.Maintenance = maintenanceRunner
 	deps.Mail = mail.NewMailer(integrationSettings, ratelimit.New(cfg.Mail.Rate, cfg.Mail.Burst, time.Now), cfg.OIDC.PublicBaseURL, slog.Default())
 	var authOpts []auth.Option
 	if cfg.OIDC.Configured() {

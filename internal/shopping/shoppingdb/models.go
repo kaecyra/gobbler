@@ -210,6 +210,18 @@ type MadeIt struct {
 	CreatedBy   string
 }
 
+type MaintenanceRun struct {
+	ID         int64
+	RunID      string
+	Task       string
+	StartedAt  string
+	FinishedAt string
+	Outcome    string
+	Summary    string
+	Counts     string
+	Error      string
+}
+
 type Note struct {
 	ID          int64
 	HouseholdID int64
