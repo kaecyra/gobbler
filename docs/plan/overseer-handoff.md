@@ -1,32 +1,37 @@
-# Overseer handoff: 2026-12-06, wave 15 in flight
+# Overseer handoff: 2026-12-07, wave 15 nearly done
 
 This file holds the volatile state the graph does not. The durable record is `docs/plan/graph.json`. Read `VERSION` on main for the current version; do not trust a number written here.
 
 **Keep this file current.** Update it at every task start and stop, and commit it straight to `main` as bookkeeping. Every session ends on a handoff.
 
-## Wave 15 (2026-12-06): controls row, maintenance runner, operator households, in flight
+## Wave 15 (2026-12-06/07): six of seven nodes merged, m-densities in flight
 
 **Authority:** the owner gave weapons-free authority for this wave on 2026-12-06 (`.memory/feedback-weapons-free-2026-12-06.md`). That covers merging review-clean, CI-green PRs and deploying through the lab session without a per-PR ask. Uncovered design questions still go to the owner.
 
-**Decided this session:** ADR-00061 (#675, merged): recurring work runs in one in-app runner, and densities ship as a FoodData Central extract. ADR-00062 (#678, rebased, CI pending): the operator household list, with rename, suspend and delete. Lab now ships gobbler's container logs to Loki through Alloy (lab #514). The VM runs 0.157.0 (lab #513).
+**Merged:**
 
-**Merged:** #679 (flaky `e2e/operator/signup.spec.ts` save race, 0.157.1), #686 (wave 15 graph), #675.
+| Node | Issue | PR | SHA | VERSION |
+|---|---|---|---|---|
+| r-controls-row | #673 | #676 | 82ce88c4 | 0.158.0 |
+| h-household-store | #683 | #688 | ff6655bb | 0.159.0 |
+| m-runner | #680 | #689 | 5684c211 | 0.160.0 |
+| h-suspension | #685 | #693 | 23ab34d0 | 0.161.0 |
+| h-operator-households | #684 | #695 | 6c3b216a | 0.162.0 |
+| m-move-jobs | #681 | #699 | 16f1549a | 0.162.1 |
 
-**In flight:**
+Also merged: #675 (ADR-00061), #678 (ADR-00062), #679 (flaky signup spec), and graph PRs #686, #687, #690-#692, #694, #696-#698, #700-#702. Most of those widened lanes I drew too narrow when planning. ADR-00061's Logs line was corrected in place to say standard error (011b9949).
 
-| Node | Issue | State |
-|---|---|---|
-| r-controls-row | #673 | PR #676 approved; worker fixing 2 nits, re-bump to 0.158.0 |
-| m-runner | #680 | worker dispatched, migration 00046 |
-| h-household-store | #683 | worker dispatched, migration 00047 |
-| m-move-jobs | #681 | waits on m-runner |
-| m-densities | #682 | waits on m-move-jobs; FoodData Central download being fetched |
-| h-operator-households | #684 | waits on h-household-store, r-controls-row |
-| h-suspension | #685 | waits on h-household-store |
+**In flight:** m-densities (#682), the last node. The full SR Legacy 2018-04 CSV is unpacked in this session's scratchpad (`fdc/`; zip sha256 b8081729...6fd0). The worker must report how many seed ingredients got densities, and show a cup of flour in grams.
 
-**Numbers:** ADRs last used 00062. Schema migrations last used 00047.
+**Then:** lab deploys main. The VM ran 0.157.0 at the start of this wave. Migrations 00046-00048 apply on start, and no new `.env` setting is needed. Then verify live: Weight shows grams, /operator/households works, and the Maintenance section lists four tasks.
 
-**Notes:** `pkill -f graph-node/node.ts` kills the calling shell too; use the task id. One `graph-node add` hung past 120s, but the same call with `</dev/null` and `timeout 90` ran in seconds.
+**Owner decisions this wave (don't re-ask):** see ADR-00061 and ADR-00062. Lane widenings for h-suspension (share-link wiring, error rows) and the 303-to-404 test edit in m-move-jobs were owner-approved. The Backup section lost its own last-success and Back up now in favour of the backup task's Maintenance entry (dispatcher call under weapons-free; tell the owner).
+
+**Open, outside the code:** lefthook is not installed on the host checkout, so no git hooks run locally. The owner was told to install it and run `lefthook install`.
+
+**Numbers:** ADRs last used 00062. Schema migrations last used 00048.
+
+**Notes:** `pkill -f graph-node/node.ts` kills the calling shell too. Run graph-node with `</dev/null` and `timeout`. Rebases in worker worktrees sometimes stop with a false "local changes" error, and `git rebase --continue` finishes them.
 
 ## Wave 14 round 3 (2026-12-06): share-links track finished
 
