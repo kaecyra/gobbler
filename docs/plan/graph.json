@@ -5297,7 +5297,7 @@
       "wave": 15,
       "track": null,
       "issue": 682,
-      "status": "in_flight",
+      "status": "merged",
       "depends_on": [
         "m-move-jobs"
       ],
@@ -7058,6 +7058,12 @@
       "title": "Move backup, sweeps and price sync onto the maintenance runner; drop llm_price_sync",
       "merged": "16f1549a",
       "note": "ADR-00061. May edit existing lines in cmd/gobbler/serve.go, backup.go, proposals.go and llmusage.go (and their tests) to remove the old loops: the append-only convention on cmd/gobbler/** is lifted for those files in this node only."
+    },
+    {
+      "id": "m-densities",
+      "title": "Ship a FoodData Central density extract and a catalog-densities task",
+      "merged": "cfc297c4",
+      "note": "ADR-00061. The generator and import commands live in cmd/gobbler (append-only); the task registers in cmd/gobbler/tasks.go. Needs the FoodData Central download once, through the egress proxy."
     }
   ],
   "adr_sequence": {
