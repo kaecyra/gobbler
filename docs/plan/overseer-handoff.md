@@ -1,12 +1,12 @@
-# Overseer handoff: 2026-12-07, wave 15 nearly done
+# Overseer handoff: 2026-12-07, wave 15 done and deployed
 
 This file holds the volatile state the graph does not. The durable record is `docs/plan/graph.json`. Read `VERSION` on main for the current version; do not trust a number written here.
 
 **Keep this file current.** Update it at every task start and stop, and commit it straight to `main` as bookkeeping. Every session ends on a handoff.
 
-## Wave 15 (2026-12-06/07): six of seven nodes merged, m-densities in flight
+## Wave 15 (2026-12-06/07): done and deployed
 
-**Authority:** the owner gave weapons-free authority for this wave on 2026-12-06 (`.memory/feedback-weapons-free-2026-12-06.md`). That covers merging review-clean, CI-green PRs and deploying through the lab session without a per-PR ask. Uncovered design questions still go to the owner.
+Every wave 15 node is merged and 0.163.0 is live on the VM (lab #525, deployed 2026-12-07 04:28Z). goose is at 49. Nothing is in flight, no worktrees are on disk, and no PRs are open.
 
 **Merged:**
 
@@ -18,20 +18,17 @@ This file holds the volatile state the graph does not. The durable record is `do
 | h-suspension | #685 | #693 | 23ab34d0 | 0.161.0 |
 | h-operator-households | #684 | #695 | 6c3b216a | 0.162.0 |
 | m-move-jobs | #681 | #699 | 16f1549a | 0.162.1 |
+| m-densities | #682 | #704 | cfc297c4 | 0.163.0 |
 
-Also merged: #675 (ADR-00061), #678 (ADR-00062), #679 (flaky signup spec), and graph PRs #686, #687, #690-#692, #694, #696-#698, #700-#702. Most of those widened lanes I drew too narrow when planning. ADR-00061's Logs line was corrected in place to say standard error (011b9949).
+**Live checks:** 86 of 203 catalog ingredients have a density. A cup of flour is 125 g, sugar 200, butter 227, milk 244, salt 292 and sour cream 230, which match USDA's own cup weights. maintenance_runs holds ok runs of sweeps, price-sync and catalog-densities. Anonymous route checks pass. Logs reach Loki.
 
-**In flight:** m-densities (#682), the last node. The full SR Legacy 2018-04 CSV is unpacked in this session's scratchpad (`fdc/`; zip sha256 b8081729...6fd0). The worker must report how many seed ingredients got densities, and show a cup of flour in grams.
+**Known:** `/healthz` reports `backup: never` until the backup task first runs at 03:00, because status now comes from maintenance_runs and the old status.json was not carried over. The last pre-deploy backup is `gobbler.db.pre-0.163.0-20261206T232453` beside the live file. Run now on the Deployment page clears it at once.
 
-**Then:** lab deploys main. The VM ran 0.157.0 at the start of this wave. Migrations 00046-00048 apply on start, and no new `.env` setting is needed. Then verify live: Weight shows grams, /operator/households works, and the Maintenance section lists four tasks.
+**Owner decisions this wave (don't re-ask):** ADR-00061 (runner, shipped densities, seed FDC ids, packed cups, Loki via Alloy) and ADR-00062 (operator household list, suspension). Lane widenings for h-suspension and the 303-to-404 test edit were owner-approved. One deploy at the end, not a partial one. The Backup section's own last-success and Back up now moved into the backup task's Maintenance entry (dispatcher call).
 
-**Owner decisions this wave (don't re-ask):** see ADR-00061 and ADR-00062. Lane widenings for h-suspension (share-link wiring, error rows) and the 303-to-404 test edit in m-move-jobs were owner-approved. The Backup section lost its own last-success and Back up now in favour of the backup task's Maintenance entry (dispatcher call under weapons-free; tell the owner).
+**Open, outside the code:** lefthook is not installed in the host checkout, so no git hooks run. In the lab, the shared working tree is on another session's branch, and ssh to the guest needs `IdentityAgent=none`.
 
-**Open, outside the code:** lefthook is not installed on the host checkout, so no git hooks run locally. The owner was told to install it and run `lefthook install`.
-
-**Numbers:** ADRs last used 00062. Schema migrations last used 00048.
-
-**Notes:** `pkill -f graph-node/node.ts` kills the calling shell too. Run graph-node with `</dev/null` and `timeout`. Rebases in worker worktrees sometimes stop with a false "local changes" error, and `git rebase --continue` finishes them.
+**Numbers:** ADRs last used 00062. Schema migrations last used 00049.
 
 ## Wave 14 round 3 (2026-12-06): share-links track finished
 
