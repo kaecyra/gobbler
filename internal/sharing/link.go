@@ -182,11 +182,13 @@ func (l *Links) Read(ctx context.Context, token string) (Shared, error) {
 	if l.catalog == nil {
 		return Shared{}, ErrNoCatalog
 	}
-	got, err := l.store.ReadShared(ctx, token)
-	if err != nil {
+	// Resolved first, as Thumbnail and Add do, so a suspended household's
+	// recipe is never read.
+	if _, err := l.Resolve(ctx, token); err != nil {
 		return Shared{}, err
 	}
-	if err := l.open(ctx, got.Link.HouseholdID); err != nil {
+	got, err := l.store.ReadShared(ctx, token)
+	if err != nil {
 		return Shared{}, err
 	}
 	c := &SharedCatalog{

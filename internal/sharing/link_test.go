@@ -24,8 +24,8 @@ type fakeLinks struct {
 	// live, when set, is the link every token resolves to; otherwise every
 	// token is unknown.
 	live *store.SharedRecipe
-	// thumbs and adds count the calls that reached the store.
-	thumbs, adds int
+	// reads, thumbs and adds count the calls that reached the store.
+	reads, thumbs, adds int
 }
 
 func (f *fakeLinks) MakeShareLink(_ context.Context, id int64, token string) (store.ShareLink, error) {
@@ -45,6 +45,7 @@ func (f *fakeLinks) ResolveShareLink(context.Context, string) (store.SharedRecip
 }
 
 func (f *fakeLinks) ReadShared(context.Context, string) (store.SharedRead, error) {
+	f.reads++
 	return f.read, f.readErr
 }
 func (f *fakeLinks) SharedThumbnail(context.Context, string) (store.Thumbnail, error) {
@@ -94,8 +95,8 @@ func TestASuspendedHouseholdsLinkIsNotFoundUntilUnsuspended(t *testing.T) {
 	if _, err := l.Add(ctx, "tok"); !errors.Is(err, store.ErrNotFound) {
 		t.Errorf("Add = %v, want ErrNotFound", err)
 	}
-	if s.thumbs != 0 || s.adds != 0 {
-		t.Errorf("the store was reached while suspended: %d thumbnail reads, %d adds", s.thumbs, s.adds)
+	if s.reads != 0 || s.thumbs != 0 || s.adds != 0 {
+		t.Errorf("the store was reached while suspended: %d recipe reads, %d thumbnail reads, %d adds", s.reads, s.thumbs, s.adds)
 	}
 
 	delete(susp, 9)
@@ -201,7 +202,7 @@ func TestNewTokenIs22Base62Characters(t *testing.T) {
 // The catalog a page of a shared recipe reads answers in the household that
 // shared it, and only for the ingredients and equipment that recipe uses.
 func TestReadGivesACatalogLimitedToTheRecipesOwnReferences(t *testing.T) {
-	s := &fakeLinks{read: store.SharedRead{
+	s := &fakeLinks{live: &store.SharedRecipe{HouseholdID: 9}, read: store.SharedRead{
 		Link:      store.SharedRecipe{HouseholdID: 9},
 		Household: "Smiths",
 		Recipe: recipe.Recipe{
