@@ -25,6 +25,7 @@ import (
 	apirecipes "github.com/kaecyra/gobbler/internal/api/recipes"
 	"github.com/kaecyra/gobbler/internal/apikey"
 	"github.com/kaecyra/gobbler/internal/config"
+	"github.com/kaecyra/gobbler/internal/llm/router"
 	"github.com/kaecyra/gobbler/internal/llmusage"
 	"github.com/kaecyra/gobbler/internal/mcp"
 	"github.com/kaecyra/gobbler/internal/media"
@@ -192,6 +193,11 @@ func newRouter(d Deps) (*chi.Mux, error) {
 		}
 		d.Profile = svc
 	}
+
+	// No LLM call runs for a suspended household (ADR-00062). The membership
+	// check already refuses its members' requests; this holds for any path to
+	// the provider that carries the household.
+	d.LLM = router.RefuseSuspended(d.LLM, apihouseholds.NewStore(d.DB))
 
 	var members memberLookup = apihouseholds.NewStore(d.DB)
 	if d.Config.Server.DevAuthBypass {
