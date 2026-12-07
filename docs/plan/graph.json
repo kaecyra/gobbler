@@ -5364,7 +5364,10 @@
         "e2e/suspension/**",
         "e2e/nonmember/**",
         "internal/api/households/households.go",
-        "internal/api/households/households_test.go"
+        "internal/api/households/households_test.go",
+        "internal/api/sharing/links.go",
+        "internal/web/sharelinks.go",
+        "internal/web/layout/errorpage.go"
       ],
       "needs_migration": null,
       "adrs": [],
