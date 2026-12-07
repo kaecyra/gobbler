@@ -205,12 +205,7 @@ const dateLayout = "2006-01-02"
 // page's cost stat gives them. A call with no price adds nothing to the cost,
 // so it is never read as free.
 func costOf(c apihouseholds.LLMCost) stat {
-	t := llmusage.Totals{Calls: c.Calls, Unpriced: c.Unpriced, CostMicros: c.Micros}
-	s := stat{Value: costCell(t)}
-	if t.Unpriced > 0 && t.Unpriced < t.Calls {
-		s.Note = number(t.Unpriced) + " unpriced, not in this total"
-	}
-	return s
+	return costStat(llmusage.Totals{Calls: c.Calls, Unpriced: c.Unpriced, CostMicros: c.Micros})
 }
 
 // founderName is the founder's display name, or the email's local part when

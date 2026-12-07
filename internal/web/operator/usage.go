@@ -266,6 +266,17 @@ func costCell(t llmusage.Totals) string {
 	return llmusage.FormatCost(t.CostMicros)
 }
 
+// costStat is a cost as a stat: the cost cell, and when some of the calls but
+// not all had no price, a note that they are left out of it. The usage page's
+// cost and each household's recent cost read the same way.
+func costStat(t llmusage.Totals) stat {
+	s := stat{Value: costCell(t)}
+	if t.Unpriced > 0 && t.Unpriced < t.Calls {
+		s.Note = number(t.Unpriced) + " unpriced, not in this total"
+	}
+	return s
+}
+
 func rowOf(t llmusage.Totals) usageRow {
 	return usageRow{
 		Calls: number(t.Calls), In: number(t.InputTokens), Out: number(t.OutputTokens),
@@ -284,10 +295,8 @@ func newUsageView(rep llmusage.Report, prices []llmusage.PriceRow, st llmusage.S
 	}
 
 	t := rep.Totals
-	cost := stat{TestID: "usage-cost", Label: "Cost", Value: costCell(t)}
-	if t.Unpriced > 0 && t.Unpriced < t.Calls {
-		cost.Note = number(t.Unpriced) + " unpriced, not in this total"
-	}
+	cost := costStat(t)
+	cost.TestID, cost.Label = "usage-cost", "Cost"
 	failed := stat{TestID: "usage-failed", Label: "Failed", Value: number(t.Failed)}
 	if t.Calls > 0 {
 		failed.Note = strconv.FormatFloat(t.FailedShare()*100, 'f', 1, 64) + "% of calls"
