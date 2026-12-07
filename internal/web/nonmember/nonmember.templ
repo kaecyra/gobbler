@@ -19,3 +19,18 @@ templ page(email string) {
 		</div>
 	}
 }
+
+templ suspendedPage(email string) {
+	@layout.Page("Household suspended") {
+		<div class="pg">
+			<div class="panel empty" data-testid="suspended">
+				<img src={ layout.MascotTasting } alt="" width="110" height="110"/>
+				<h1>Your household is suspended</h1>
+				if email != "" {
+					<p data-testid="nonmember-email">Signed in as <strong>{ email }</strong>.</p>
+				}
+				<p>Ask the person who runs this gobbler to lift the suspension.</p>
+			</div>
+		</div>
+	}
+}

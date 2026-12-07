@@ -18,10 +18,15 @@ import (
 	"github.com/kaecyra/gobbler/internal/web/nonmember"
 )
 
-// memberLookup finds the household of a verified email and records that a
-// member was seen. *apihouseholds.Store satisfies it.
+// memberLookup finds the household of a verified email, whether it is
+// suspended, and records that a member was seen. *apihouseholds.Store
+// satisfies it.
 type memberLookup interface {
 	ForEmail(ctx context.Context, email string) (apihouseholds.Household, error)
+	// IsSuspended reports whether the household is suspended (ADR-00062). It
+	// is read on every member request and never cached, so lifting a
+	// suspension takes effect on the next request.
+	IsSuspended(ctx context.Context, householdID int64) (bool, error)
 	// RecordSeen sets the member's last_seen_at to at unless it was set
 	// within every before it (ADR-00062).
 	RecordSeen(ctx context.Context, email string, at time.Time, every time.Duration) error
@@ -82,6 +87,11 @@ func (t *seenThrottle) record(ctx context.Context, members memberLookup, email s
 //
 // A member's request also records that the member was seen, at most once an
 // hour per member (seenThrottle).
+//
+// A member of a suspended household (ADR-00062) is admitted as a non-member
+// is, with no household on the request: their profile, sign-out and, for an
+// operator, the operator pages still open. Every other page answers with the
+// suspended page (nonmember.WithSuspended).
 func membership(members memberLookup, ops config.Operator) func(http.Handler) http.Handler {
 	return membershipAt(members, ops, newSeenThrottle(time.Now))
 }
@@ -109,7 +119,7 @@ func membershipAt(members memberLookup, ops config.Operator, seen *seenThrottle)
 				return
 			}
 			if bearerRequest(r) {
-				admitBearer(members, ops, next, w, r)
+				admitBearer(members, ops, seen, next, w, r)
 				return
 			}
 			email, ok := auth.EmailFromContext(r.Context())
@@ -135,8 +145,18 @@ func membershipAt(members memberLookup, ops config.Operator, seen *seenThrottle)
 			member := err == nil
 			switch {
 			case member:
-				r = r.WithContext(apihouseholds.WithContext(r.Context(), h))
 				seen.record(r.Context(), members, email)
+				suspended, serr := members.IsSuspended(r.Context(), h.ID)
+				if serr != nil {
+					layout.WriteError(w, r, serr)
+					return
+				}
+				if suspended {
+					member = false
+					r = r.WithContext(nonmember.WithSuspended(r.Context()))
+					break
+				}
+				r = r.WithContext(apihouseholds.WithContext(r.Context(), h))
 			case errors.Is(err, apihouseholds.ErrNotFound), errors.Is(err, apihouseholds.ErrInvalid):
 				// ErrInvalid is an identity that is not a plain address, which
 				// cannot be a member.
@@ -198,6 +218,10 @@ func (d *devSeeded) ForEmail(ctx context.Context, email string) (apihouseholds.H
 		return apihouseholds.Household{}, err
 	}
 	return d.store.ForEmail(ctx, email)
+}
+
+func (d *devSeeded) IsSuspended(ctx context.Context, householdID int64) (bool, error) {
+	return d.store.IsSuspended(ctx, householdID)
 }
 
 func (d *devSeeded) RecordSeen(ctx context.Context, email string, at time.Time, every time.Duration) error {
