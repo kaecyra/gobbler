@@ -602,9 +602,16 @@ synced price** removes it and runs a sync at once, so the model is priced again
 without waiting for the daily one (if that sync fails, the model stays unpriced
 and the page shows the failure). If the fetch fails, every price is left as it was,
 the failure is logged, and the page shows when the last sync succeeded and the
-last failure. The check runs hourly and fetches only when no sync has succeeded
-in the last 24 hours, so a failed day is retried within the hour and a restart
-does not fetch again.
+last failure.
+
+The sync is the `price-sync` task of the [maintenance runner](#maintenance): it
+runs at start-up and then 24 hours after each run ends. **Sync now** and **Use
+synced price** run the same task and wait for it, so every sync, failed or not,
+is a recorded run, and the page's last success and last failure are read from
+those runs. A failed sync is tried again at the next run, a day later; press
+**Sync now** to retry sooner. A run with no model to price succeeds without
+fetching, so a model chosen after it is priced by the next run or by **Sync
+now**.
 
 ## Maintenance
 
@@ -614,9 +621,13 @@ Recurring maintenance runs as tasks of one runner inside `gobbler serve`. A
 task has a name, a schedule and a job. A daily schedule runs at an `HH:MM` in
 the container's time zone (UTC under Compose); an interval schedule runs at
 start-up and then that long after each run ends. The tasks are registered in
-`cmd/gobbler/tasks.go`. None is registered yet: the backup, the proposal and
-picture sweeps and the price sync still run on their own loops, as described
-in their sections, until they move onto the runner.
+`cmd/gobbler/tasks.go`, and no other recurring loop runs in `gobbler serve`:
+
+| Task | Schedule | Setting | What a run does | Counts |
+|---|---|---|---|---|
+| `backup` | Daily at `GOBBLER_BACKUP_SCHEDULE` | [Backups](#backups) | Snapshot, upload, retention | `size_bytes`, `uploaded` (1 or 0), `kept_local`, and `kept_remote` when S3 is configured |
+| `sweeps` | Every hour | none | Expires old pending proposals and deletes finished ones with their unattached snapshots and picture candidates ([ADR-00035](./adr/00035-reviewing-agent-recipe-edits.md), [ADR-00039](./adr/00039-recipe-pictures.md)), then deletes offered pictures past their lifetime ([ADR-00051](./adr/00051-edit-page-picture-picker.md)) | `expired`, `deleted`, `pictures` |
+| `price-sync` | Every 24 hours | `GOBBLER_OPENROUTER_URL` | Syncs model prices from OpenRouter ([LLM usage and cost](#llm-usage-and-cost)) | `wanted`, `listed`, `priced` |
 
 - One task runs at a time. A task that comes due while another runs waits its
   turn, and a task never runs twice at once.
@@ -663,13 +674,40 @@ the monitor must be reachable from it. A failed push is logged at `WARN` as
 `uptime kuma push failed`, without the URL, and does not change the run's
 outcome.
 
+## Logs
+
+gobbler writes one JSON object per line to standard error, through `log/slog`,
+at `GOBBLER_LOG_LEVEL`. Every line has `time`, `level` and `msg`, and the rest
+are lowercase snake_case keys. No line carries an API key, a session cookie or
+token, an authorization code, an ID token or S3 credentials. Docker keeps the
+container's output in its local log files, which `docker compose logs gobbler`
+reads.
+
+The deployment also ships the container's logs to Loki through Grafana Alloy.
+This is deployment configuration, outside gobbler
+([ADR-00061](./adr/00061-maintenance-tasks.md)):
+
+- Alloy reads the `gobbler` container's logs from Docker, labels them
+  `service="gobbler"`, parses each line as JSON and sets the `level` label
+  from its `level` field. Keep the other fields in the line, not as labels:
+  `task` and `run_id` vary too much to label.
+- Alloy writes to Loki with a credential of its own, a writer that can only
+  push, so the Loki that reads the logs is not reachable with it.
+
+For example, every error, and the end lines of the backup's runs:
+
+```logql
+{service="gobbler", level="error"}
+{service="gobbler"} | json | msg=~"maintenance run (finished|failed)" | task="backup"
+```
+
 ## Backups
 
 Design and reasoning: [ADR-00010](./adr/00010-backups.md).
 
-- A scheduler inside `gobbler serve` runs once a day at
-  `GOBBLER_BACKUP_SCHEDULE`. A run is: `VACUUM INTO` a snapshot, upload it when
-  S3 is configured, then apply retention.
+- The backup is the `backup` task of the [maintenance runner](#maintenance),
+  run once a day at `GOBBLER_BACKUP_SCHEDULE`. A run is: `VACUUM INTO` a
+  snapshot, upload it when S3 is configured, then apply retention.
 - Snapshots are plain SQLite files named `gobbler-YYYYMMDDTHHMMSSZ.db` (UTC),
   so names sort oldest to newest. Locally they are in `<data dir>/backups/`,
   which is `/data/backups/` in the container, on the `gobbler-data` volume.
@@ -682,17 +720,21 @@ Design and reasoning: [ADR-00010](./adr/00010-backups.md).
 - With no S3 settings, snapshots stay local only and the start-up log says so.
   Local snapshots sit on the same volume as the database, so they do not
   protect against losing the VM or the volume. Configure S3 for that.
-- A failed run, including a failed upload, is logged as `backup failed` and
-  does not stop the app or the schedule.
-- Run the job now (same steps as the nightly run):
+- A failed run, including a failed upload, is recorded and logged as a failed
+  run of the task, `maintenance run failed`, and does not stop the app or the
+  schedule.
+- **Back up now** on the Deployment page, `/operator/settings`, runs the task
+  through the runner and waits for it, as the task's **Run now** does. From a
+  shell, this runs the same job once and records the run (unverified):
 
   ```sh
-  docker compose exec gobbler gobbler backup   # unverified
+  docker compose exec gobbler gobbler backup
   ```
 
-- Status (last success time, last error) is stored in
-  `<data dir>/backups/status.json`. The operator's deployment page, `/operator/settings`, shows it,
-  and `/healthz` reports it under `details`.
+- The last success and whether the latest run failed are read from the
+  task's runs in `maintenance_runs`. The Deployment page shows them, and
+  `/healthz` reports them under `details`. A `status.json` left in the backup
+  directory by an earlier version is no longer read and can be deleted.
 
 ## Media
 
@@ -783,8 +825,8 @@ Keep it set to the version you are running.
 
 ### 1. Choose a snapshot
 
-Names are UTC timestamps; the newest is normally right. Read
-`backups/status.json` for the last successful run. If you are restoring because
+Names are UTC timestamps; the newest is normally right. The Deployment page's
+Backup section shows when the last successful run started. If you are restoring because
 of a bad change rather than a lost disk, pick the newest snapshot from before
 the change.
 
