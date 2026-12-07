@@ -5324,7 +5324,7 @@
       "wave": 15,
       "track": null,
       "issue": 684,
-      "status": "in_flight",
+      "status": "merged",
       "depends_on": [
         "h-household-store",
         "r-controls-row"
@@ -7036,6 +7036,11 @@
       "title": "Enforce household suspension",
       "merged": "23ab34d0",
       "note": "ADR-00062. Check suspension with household.Store.IsSuspended (one primary-key read); the membership lookup ForEmail does not carry it. Also record last_seen_at for MCP and API requests in middleware_household_bearer.go, since ADR-00062 counts any request from a member."
+    },
+    {
+      "id": "h-operator-households",
+      "title": "Operator households page: list, note, rename, suspend, delete",
+      "merged": "6c3b216a"
     }
   ],
   "adr_sequence": {
