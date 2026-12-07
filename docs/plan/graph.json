@@ -5305,7 +5305,8 @@
         "internal/catalog/usda/**",
         "docs/operations.md",
         "internal/catalog/seed/**",
-        "e2e/operator/maintenance.spec.ts"
+        "e2e/operator/maintenance.spec.ts",
+        "internal/catalog/overlay_households*.go"
       ],
       "needs_migration": "schema",
       "adrs": [],
