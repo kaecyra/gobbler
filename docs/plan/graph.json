@@ -5367,7 +5367,12 @@
         "internal/api/households/households_test.go",
         "internal/api/sharing/links.go",
         "internal/web/sharelinks.go",
-        "internal/web/layout/errorpage.go"
+        "internal/web/layout/errorpage.go",
+        "internal/household/store.go",
+        "internal/household/store_test.go",
+        "internal/household/queries/household.sql",
+        "internal/web/shared/shared.go",
+        "internal/web/middleware_household_bearer_oauth_test.go"
       ],
       "needs_migration": null,
       "adrs": [],
