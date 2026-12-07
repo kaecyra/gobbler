@@ -66,6 +66,7 @@ var statusTable = []struct {
 	{apihouseholds.ErrExpired, http.StatusGone},
 	{apihouseholds.ErrUsed, http.StatusGone},
 	{apihouseholds.ErrRevoked, http.StatusGone},
+	{apihouseholds.ErrSuspended, http.StatusForbidden},
 	{apiprofile.ErrNotFound, http.StatusNotFound},
 	{apiprofile.ErrInvalid, http.StatusBadRequest},
 	{apiprofile.ErrKeyNotFound, http.StatusNotFound},

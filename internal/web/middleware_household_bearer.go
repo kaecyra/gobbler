@@ -80,7 +80,12 @@ func onBearer(site func(*http.Request) mcp.Site, bearer func(http.Handler) http.
 // (deleting a household deletes its keys). An OAuth token is personal: it acts
 // as its grant's owner. Refusals are plain text, since the
 // caller is a program. The caller has refused dot segments.
-func admitBearer(members memberLookup, ops config.Operator, next http.Handler, w http.ResponseWriter, r *http.Request) {
+//
+// A credential of a suspended household, or of a member of one, is refused
+// with 403 (ADR-00062). A personal credential's request records its owner as
+// seen through the same throttle a session's does; a household credential acts
+// as no member, so it records nobody.
+func admitBearer(members memberLookup, ops config.Operator, seen *seenThrottle, next http.Handler, w http.ResponseWriter, r *http.Request) {
 	c, ok := mcp.CredentialFrom(r.Context())
 	if !ok {
 		// onBearer runs first; reaching here is a wiring fault, and failing
@@ -105,6 +110,16 @@ func admitBearer(members memberLookup, ops config.Operator, next http.Handler, w
 			layout.WriteError(w, r, err)
 			return
 		}
+		seen.record(r.Context(), members, c.Email)
+	}
+	suspended, err := members.IsSuspended(r.Context(), h.ID)
+	if err != nil {
+		layout.WriteError(w, r, err)
+		return
+	}
+	if suspended {
+		http.Error(w, "this credential's household is suspended", http.StatusForbidden)
+		return
 	}
 	if !admits(r, true, ops.IsOperator(c.Email)) {
 		http.Error(w, "forbidden", http.StatusForbidden)

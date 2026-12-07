@@ -171,6 +171,42 @@ func TestAMemberJoinsAndLeaves(t *testing.T) {
 	}
 }
 
+// ADR-00062: a suspended household's pending invitation cannot be accepted,
+// stays pending, and can be accepted once the suspension is lifted. A
+// household invitation, which belongs to no household, is not affected.
+func TestASuspendedHouseholdsInvitationWaitsForTheSuspensionToLift(t *testing.T) {
+	f := newFixture(t)
+	ctx := context.Background()
+	code, err := f.svc.Invite(ctx, f.ann, newEmail)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := f.store.Suspend(ctx, f.smiths.ID); err != nil {
+		t.Fatal(err)
+	}
+	newcomer := households.Caller{Person: newEmail}
+	if _, err := f.svc.Accept(ctx, newcomer, code, ""); !errors.Is(err, households.ErrSuspended) {
+		t.Fatalf("Accept while suspended = %v, want ErrSuspended", err)
+	}
+	if _, err := f.store.ForEmail(ctx, newEmail); !errors.Is(err, households.ErrNotFound) {
+		t.Fatalf("the refused invitee is a member: %v", err)
+	}
+	other, err := f.svc.OperatorInvite(ctx, f.root, annaEmail)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.svc.Accept(ctx, households.Caller{Person: annaEmail}, other, "Annas"); err != nil {
+		t.Errorf("a household invitation while another household is suspended: %v", err)
+	}
+
+	if err := f.store.Unsuspend(ctx, f.smiths.ID); err != nil {
+		t.Fatal(err)
+	}
+	if h, err := f.svc.Accept(ctx, newcomer, code, ""); err != nil || h.ID != f.smiths.ID {
+		t.Fatalf("Accept after unsuspending = %+v, %v, want the Smiths", h, err)
+	}
+}
+
 func TestOnlyTheAddresseeSeesAnInvitation(t *testing.T) {
 	f := newFixture(t)
 	ctx := context.Background()

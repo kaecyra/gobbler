@@ -14,6 +14,10 @@ const claimInvitation = `-- name: ClaimInvitation :one
 UPDATE invitations SET accepted_at = ?1
 WHERE code = ?2 AND email = ?3
   AND accepted_at IS NULL AND revoked_at IS NULL AND expires_at > ?1
+  AND NOT EXISTS (
+    SELECT 1 FROM households h
+    WHERE h.id = invitations.household_id AND h.suspended_at IS NOT NULL
+  )
 RETURNING kind, household_id
 `
 
@@ -29,9 +33,11 @@ type ClaimInvitationRow struct {
 }
 
 // ClaimInvitation marks an invitation accepted only while it is addressed to
-// email, unused, unrevoked and unexpired, so single use holds under
-// concurrent accepts. It runs first in the accepting transaction so a failed
-// claim ends the accept before anything else is read or written.
+// email, unused, unrevoked and unexpired, and its household (for a join
+// invitation) is not suspended (ADR-00062), so single use holds under
+// concurrent accepts and a suspension that commits first always wins. It runs
+// first in the accepting transaction so a failed claim ends the accept before
+// anything else is read or written.
 func (q *Queries) ClaimInvitation(ctx context.Context, arg ClaimInvitationParams) (ClaimInvitationRow, error) {
 	row := q.db.QueryRowContext(ctx, claimInvitation, arg.Now, arg.Code, arg.Email)
 	var i ClaimInvitationRow

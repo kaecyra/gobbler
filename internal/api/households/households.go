@@ -22,8 +22,10 @@
 // Caller's Person, and the domain refuses an invitation that is not addressed
 // to that person.
 //
-// The Operator* methods are the operator's invitations to new households
-// (ADR-00018). They reach across households, so they check the Caller's person
+// The operator's methods, here and in operator*.go, act for the operator:
+// the Operator* methods are the operator's invitations to new households
+// (ADR-00018), and any other operator method manages households themselves
+// (ADR-00062). They reach across households, so they check the Caller's person
 // against the configured operators instead of membership (ADR-00043): an
 // operator need not be a member of any household.
 //
@@ -106,6 +108,9 @@ var (
 	// ErrSignupClosed is a household started from a shared page while the
 	// operator's setting is off (household.ErrSignupClosed).
 	ErrSignupClosed = domain.ErrSignupClosed
+	// ErrSuspended is a join invitation into a suspended household, which
+	// cannot be accepted while the suspension lasts (household.ErrSuspended).
+	ErrSuspended = domain.ErrSuspended
 	// ErrNotMember is returned for a Caller that is not a verified member of a
 	// household, and for an operation of the operator by someone who is not one
 	// (caller.ErrNotMember).
@@ -441,7 +446,10 @@ func (s *Service) InvitationFor(ctx context.Context, c Caller, code string) (Inv
 
 // Accept accepts the invitation code as the Caller's person, who must not
 // already be a member, and returns the household they now belong to. A
-// household invitation creates the household, named name.
+// household invitation creates the household, named name. A join invitation
+// into a suspended household is refused with ErrSuspended and stays pending,
+// so it can be accepted once the suspension is lifted (ADR-00062); the store
+// decides that in the claim itself.
 func (s *Service) Accept(ctx context.Context, c Caller, code, name string) (Household, error) {
 	if err := person(c); err != nil {
 		return Household{}, err

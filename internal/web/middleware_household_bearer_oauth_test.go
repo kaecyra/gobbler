@@ -111,7 +111,7 @@ func TestAdmitBearerWithoutACredentialIs401WithTheMetadata(t *testing.T) {
 	r := httptest.NewRequest(http.MethodPost, "/mcp", nil)
 	r = r.WithContext(mcp.WithSite(r.Context(), siteOf(prodConfig())(r)))
 	rec := httptest.NewRecorder()
-	admitBearer(nil, config.Operator{}, http.NotFoundHandler(), rec, r)
+	admitBearer(nil, config.Operator{}, nil, http.NotFoundHandler(), rec, r)
 	if rec.Code != http.StatusUnauthorized || rec.Header().Get("WWW-Authenticate") != metadataChallenge {
 		t.Errorf("= %d %q, want 401 %s", rec.Code, rec.Header().Get("WWW-Authenticate"), metadataChallenge)
 	}

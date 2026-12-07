@@ -33,6 +33,10 @@ var (
 	ErrUsed = errors.New("invitation has already been used")
 	// ErrRevoked is returned when the issuer revoked the invitation.
 	ErrRevoked = errors.New("invitation was revoked")
+	// ErrSuspended is returned when a join invitation's household is
+	// suspended. The invitation stays pending and can be accepted once the
+	// suspension is lifted (ADR-00062).
+	ErrSuspended = errors.New("this invitation's household is suspended")
 )
 
 // DefaultInvitationTTL is how long an invitation can be accepted when the
@@ -327,7 +331,9 @@ func (s *Store) issue(ctx context.Context, insert func(q *householddb.Queries, c
 // The invitation is claimed in one conditional UPDATE, so of two concurrent
 // accepts exactly one succeeds. When the person already belongs to a household
 // the claim is rolled back with the rest, leaving the invitation usable after
-// they leave.
+// they leave. The claim also refuses a join invitation whose household is
+// suspended, with ErrSuspended, in the same statement, so a suspension that
+// commits before it always wins (ADR-00062); the invitation stays pending.
 func (s *Store) Accept(ctx context.Context, code, email, householdName string) (Household, error) {
 	e, err := NormalizeEmail(email)
 	if err != nil {
@@ -335,11 +341,12 @@ func (s *Store) Accept(ctx context.Context, code, email, householdName string) (
 	}
 	var h Household
 	err = db.WithTx(ctx, s.db, s.q, func(q *householddb.Queries, _ *sql.Tx) error {
+		now := s.stamp()
 		claim, err := q.ClaimInvitation(ctx, householddb.ClaimInvitationParams{
-			Now: sql.NullString{String: s.stamp(), Valid: true}, Code: code, Email: e,
+			Now: sql.NullString{String: now, Valid: true}, Code: code, Email: e,
 		})
 		if errors.Is(err, sql.ErrNoRows) {
-			return s.whyNotAcceptable(ctx, q, code, e)
+			return s.whyNotAcceptable(ctx, q, code, e, now)
 		}
 		if err != nil {
 			return fmt.Errorf("claim invitation %s: %w", code, err)
@@ -365,9 +372,10 @@ func (s *Store) Accept(ctx context.Context, code, email, householdName string) (
 	return h, err
 }
 
-// whyNotAcceptable explains a claim that matched nothing. An invitation that
-// is missing or addressed to someone else is ErrNotFound either way.
-func (s *Store) whyNotAcceptable(ctx context.Context, q *householddb.Queries, code, email string) error {
+// whyNotAcceptable explains a claim made at now that matched nothing. An
+// invitation that is missing or addressed to someone else is ErrNotFound
+// either way.
+func (s *Store) whyNotAcceptable(ctx context.Context, q *householddb.Queries, code, email, now string) error {
 	inv, err := q.GetInvitation(ctx, code)
 	if errors.Is(err, sql.ErrNoRows) || (err == nil && inv.Email != email) {
 		return fmt.Errorf("%w: invitation %s", ErrNotFound, code)
@@ -380,9 +388,15 @@ func (s *Store) whyNotAcceptable(ctx context.Context, q *householddb.Queries, co
 		return fmt.Errorf("invitation %s: %w", code, ErrUsed)
 	case inv.RevokedAt.Valid:
 		return fmt.Errorf("invitation %s: %w", code, ErrRevoked)
-	default:
+	}
+	// The same comparison the claim made, at the claim's own time, so an
+	// invitation that expired is never reported as waiting on a suspension.
+	if inv.ExpiresAt <= now || !inv.HouseholdID.Valid {
 		return fmt.Errorf("invitation %s: %w", code, ErrExpired)
 	}
+	// Live, unused and unrevoked, so the claim's last condition refused it:
+	// the household is suspended.
+	return fmt.Errorf("invitation %s into household %d: %w", code, inv.HouseholdID.Int64, ErrSuspended)
 }
 
 // Revoke withdraws the invitation named by code before it is accepted. Only

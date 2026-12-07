@@ -45,6 +45,14 @@ type LinkPictures interface {
 // (sharing.ErrNoCatalog).
 var ErrNoCatalog = domain.ErrNoCatalog
 
+// LinkMembers is the membership lookup the link service checks a Caller
+// against, which also says whether the household of a token is suspended
+// (sharing.Suspensions, ADR-00062). *household.Store satisfies it.
+type LinkMembers interface {
+	Members
+	domain.Suspensions
+}
+
 // LinkDeps is what LinkService is built from. A nil Token draws from the
 // operating system's secure source (sharing.NewToken); a test sets its own.
 // Catalog is needed to read and to add a shared recipe, and without it those
@@ -52,7 +60,7 @@ var ErrNoCatalog = domain.ErrNoCatalog
 type LinkDeps struct {
 	Store    LinkStore
 	Token    TokenSource
-	Members  Members
+	Members  LinkMembers
 	Catalog  LinkCatalog
 	Pictures LinkPictures
 }
@@ -80,7 +88,7 @@ func NewLinks(d LinkDeps) (*LinkService, error) {
 	if tok == nil {
 		tok = domain.NewToken
 	}
-	return &LinkService{links: domain.NewLinks(d.Store, tok, d.Catalog), members: d.Members, pictures: d.Pictures}, nil
+	return &LinkService{links: domain.NewLinks(d.Store, tok, d.Catalog, d.Members), members: d.Members, pictures: d.Pictures}, nil
 }
 
 // Make makes a link to recipe id of the Caller's household, expiring 30 days
@@ -112,7 +120,8 @@ func (s *LinkService) Revoke(ctx context.Context, c Caller, id int64) error {
 }
 
 // Resolve finds the recipe a live token names. An unknown, a revoked and an
-// expired token are ErrNotFound alike. It checks no Caller.
+// expired token, and one of a suspended household, are ErrNotFound alike. It
+// checks no Caller.
 func (s *LinkService) Resolve(ctx context.Context, token string) (SharedRecipe, error) {
 	return s.links.Resolve(ctx, token)
 }
@@ -120,7 +129,8 @@ func (s *LinkService) Resolve(ctx context.Context, token string) (SharedRecipe, 
 // Read reads the recipe a live token names, as it is now, for a viewer who may
 // have no identity: without the household's rating, origin, notes, made-it log,
 // revisions, proposals and links, none of which are read. An unknown, a revoked
-// and an expired token are ErrNotFound alike.
+// and an expired token, and one of a suspended household, are ErrNotFound
+// alike.
 func (s *LinkService) Read(ctx context.Context, token string) (Shared, error) {
 	return s.links.Read(ctx, token)
 }

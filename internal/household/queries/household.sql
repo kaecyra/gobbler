@@ -25,13 +25,19 @@ SELECT code, kind, email, household_id, issued_by, created_at, expires_at, accep
 FROM invitations WHERE code = ?;
 
 -- ClaimInvitation marks an invitation accepted only while it is addressed to
--- email, unused, unrevoked and unexpired, so single use holds under
--- concurrent accepts. It runs first in the accepting transaction so a failed
--- claim ends the accept before anything else is read or written.
+-- email, unused, unrevoked and unexpired, and its household (for a join
+-- invitation) is not suspended (ADR-00062), so single use holds under
+-- concurrent accepts and a suspension that commits first always wins. It runs
+-- first in the accepting transaction so a failed claim ends the accept before
+-- anything else is read or written.
 -- name: ClaimInvitation :one
 UPDATE invitations SET accepted_at = sqlc.arg(now)
 WHERE code = sqlc.arg(code) AND email = sqlc.arg(email)
   AND accepted_at IS NULL AND revoked_at IS NULL AND expires_at > sqlc.arg(now)
+  AND NOT EXISTS (
+    SELECT 1 FROM households h
+    WHERE h.id = invitations.household_id AND h.suspended_at IS NOT NULL
+  )
 RETURNING kind, household_id;
 
 -- RevokeInvitation withdraws an invitation its issuer has not yet seen
