@@ -5258,7 +5258,8 @@
       "issue": 681,
       "status": "in_flight",
       "depends_on": [
-        "m-runner"
+        "m-runner",
+        "h-operator-households"
       ],
       "owns": [
         "internal/backup/**",
@@ -5274,7 +5275,9 @@
         "e2e/operator/usage*.spec.ts",
         "e2e/operator/maintenance*.spec.ts",
         "e2e/settings/**",
-        "e2e/health/**"
+        "e2e/health/**",
+        "internal/web/middleware_household_test.go",
+        "internal/web/operator/households.go"
       ],
       "needs_migration": "schema",
       "adrs": [],
