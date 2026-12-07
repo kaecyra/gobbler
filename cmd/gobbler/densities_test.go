@@ -11,6 +11,9 @@ import (
 	"github.com/kaecyra/gobbler/internal/catalog"
 	"github.com/kaecyra/gobbler/internal/catalog/usda"
 	"github.com/kaecyra/gobbler/internal/db"
+	"github.com/kaecyra/gobbler/internal/quantity"
+	"github.com/kaecyra/gobbler/internal/recipe"
+	"github.com/kaecyra/gobbler/internal/recipe/display"
 )
 
 func migratedTestDB(t *testing.T) *sql.DB {
@@ -134,4 +137,37 @@ type failingCatalog struct{ usda.Catalog }
 
 func (failingCatalog) MatchIngredient(context.Context, string) (catalog.Ingredient, bool, error) {
 	return catalog.Ingredient{}, false, fmt.Errorf("catalog is down")
+}
+
+// ADR-00061 obligation 10: after one run on a fresh database, a cup of each
+// common ingredient the seed links renders in grams in Weight mode, through
+// the same line builder the recipe page uses.
+func TestDensitiesTaskMakesWeightModeShowGrams(t *testing.T) {
+	ctx := testContext(t)
+	d := migratedTestDB(t)
+	cat := catalog.New(d)
+	task, err := densitiesTask(d)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := task.Run(ctx); err != nil {
+		t.Fatal(err)
+	}
+	opts, err := display.ParseOptions("", "", display.UnitsWeight, recipe.Recipe{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	lines := display.NewLineBuilder(cat, opts)
+	cup := quantity.Amount{Qty: quantity.Exact(quantity.Int(1)), Unit: quantity.MustUnit("cup")}
+	for _, name := range []string{"all-purpose flour", "granulated sugar", "brown sugar", "butter", "milk", "vegetable oil", "olive oil", "white rice", "salt"} {
+		in := ingredientNamed(ctx, t, cat, name)
+		l, err := lines.Build(ctx, recipe.IngredientLine{Amount: cup, Ingredient: recipe.IngredientID(in.ID), Rule: quantity.RuleLinear})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !strings.HasSuffix(l.Head, " g "+name) {
+			t.Errorf("1 cup %s in Weight mode = %q, want grams", name, l.Text)
+		}
+		t.Logf("1 cup %s -> %s", name, l.Text)
+	}
 }

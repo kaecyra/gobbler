@@ -21,6 +21,9 @@ func TestImportUSDACommandFillsCatalogAndWritesOffers(t *testing.T) {
 	if code := execute([]string{"migrate"}, []command{migrateCommand}, &bytes.Buffer{}); code != 0 {
 		t.Fatalf("migrate exit code = %d", code)
 	}
+	// The seed links honey to SR Legacy's Honey (169640), and a link wins over
+	// a name. Unlink it so the fixture's Honey (170003) fills it by name.
+	unlinkHoney(t)
 	offers := filepath.Join(t.TempDir(), "offers.json")
 
 	args := []string{"import-usda", "-dir", usdaFixtureDir, "-offers", offers}
@@ -86,5 +89,21 @@ func TestImportUSDACommandFailsOnMissingFiles(t *testing.T) {
 	args := []string{"import-usda", "-dir", t.TempDir()}
 	if code := execute(args, []command{importUSDACommand}, &bytes.Buffer{}); code == 0 {
 		t.Fatal("want non-zero exit when the CSV files are absent")
+	}
+}
+
+func unlinkHoney(t *testing.T) {
+	t.Helper()
+	cfg, err := config.Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	d, err := db.Open(context.Background(), cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = d.Close() }()
+	if _, err := d.Exec(`UPDATE ingredients SET usda_fdc_id = NULL WHERE household_id IS NULL AND name = 'honey'`); err != nil {
+		t.Fatal(err)
 	}
 }

@@ -688,8 +688,8 @@ binary carries what it needs
 
 **The extract.** `internal/catalog/usda/extract/` holds one FoodData Central
 release reduced to the foods with at least one plain volume portion (a cup,
-tablespoon, fluid ounce and so on, with no further description) that gives a
-density. It keeps those portions, the measure units they use, and only the
+tablespoon, fluid ounce and so on, with no further description, except a cup
+marked "packed") that gives a density. It keeps those portions, the measure units they use, and only the
 columns the import reads, in the import's layout: `food.csv`,
 `food_portion.csv` and `measure_unit.csv`. `RELEASE` beside them names the
 release, the page it was downloaded from, and the SHA-256 of the downloaded
@@ -707,12 +707,16 @@ changed (a density, an FDC id or both), the ingredients a food matched, the
 foods it read, and the foods that matched no ingredient. It does not report
 offers or partial matches; run `import-usda` with `-offers` for those.
 
-A food fills an ingredient only when the food's whole description equals the
-ingredient's name or one of its aliases. FoodData Central names foods its own
-way ("Wheat flour, white, all-purpose, enriched, bleached", "Salt, table"), so
-an ingredient gets a density only when it carries such a description as an
-alias. To see which descriptions would match, run `import-usda -offers` and
-read `partial_matches`.
+An ingredient with an FDC id takes its density from the food that id names.
+The seed carries an id for each ingredient with one plainly matching SR Legacy
+food (`usda_fdc_id` in `internal/catalog/seed/ingredients.json`), and
+migration 00049 sets those ids on an existing database's central rows that
+have none. An ingredient with no id is filled only by a food whose whole
+description equals its name or one of its aliases, because FoodData Central
+names foods its own way ("Wheat flour, white, all-purpose, enriched,
+bleached"). A central ingredient's id comes from the seed and is read-only
+on the catalog page. A food linked to one ingredient is never given to
+another by name.
 
 **Regenerating the extract** from a newer release:
 

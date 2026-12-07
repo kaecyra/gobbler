@@ -139,6 +139,31 @@ func EquipmentAdditionsSQL() (string, error) {
 	return b.String(), nil
 }
 
+// FDCLinksSQL renders the ingredients' FoodData Central ids (ADR-00061) as the
+// Up and Down bodies of the migration that sets them on existing databases.
+// Up sets an id only on the central row of that name, only where it has none,
+// and only where no ingredient already holds that id (the column is unique),
+// so an operator's or a household's link is never replaced. Down clears an id
+// only where the central row still holds exactly the id Up would have set.
+func FDCLinksSQL() (up, down string, err error) {
+	is, err := Ingredients()
+	if err != nil {
+		return "", "", err
+	}
+	var u, d strings.Builder
+	for _, i := range is {
+		if i.USDAFDCID == nil {
+			continue
+		}
+		id := *i.USDAFDCID
+		fmt.Fprintf(&u, "UPDATE ingredients SET usda_fdc_id = %d WHERE household_id IS NULL AND name = %s AND usda_fdc_id IS NULL AND NOT EXISTS (SELECT 1 FROM ingredients WHERE usda_fdc_id = %d);\n",
+			id, quote(i.Name), id)
+		fmt.Fprintf(&d, "UPDATE ingredients SET usda_fdc_id = NULL WHERE household_id IS NULL AND name = %s AND usda_fdc_id = %d;\n",
+			quote(i.Name), id)
+	}
+	return u.String(), d.String(), nil
+}
+
 func aliasInserts(b *strings.Builder, aliasTable, fk, table, name string, aliases []string, rerunnable bool) {
 	onConflict := ""
 	if rerunnable {

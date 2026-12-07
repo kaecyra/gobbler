@@ -200,6 +200,9 @@ fdc_id,seq_num,amount,measure_unit_id,portion_description,modifier,gram_weight
 168159,1,1,9999,,cup,234
 168160,1,1,9999,,cup,132
 168161,1,1,9999,,cup,280
+168164,1,1,9999,,"cup, packed",165
+168165,1,1,9999,,"cup, packed",165
+168166,1,1,9999,,"cup, packed",165
 168167,2,1,9999,,cup,214
 168169,1,1,9999,,cup,240
 168172,1,1,9999,,cup,254
@@ -386,6 +389,7 @@ fdc_id,seq_num,amount,measure_unit_id,portion_description,modifier,gram_weight
 168829,1,0.5,9999,,cup,140
 168830,1,0.5,9999,,cup,147
 168832,1,0.5,9999,,cup,127
+168833,2,1,9999,,cup packed,220
 168834,1,2,9999,,tbsp,35
 168835,1,1,9999,,cup,304
 168835,2,2,9999,,tbsp,38
@@ -777,6 +781,7 @@ fdc_id,seq_num,amount,measure_unit_id,portion_description,modifier,gram_weight
 169748,1,1,9999,,cup,117
 169749,1,1,9999,,cup,114
 169750,1,1,9999,,cup,122
+169751,2,1,9999,,cup packed,151
 169752,1,1,9999,,cup,160
 169753,1,1,9999,,cup,158
 169754,1,1,9999,,cup,125

@@ -3,23 +3,24 @@ import { OPERATOR, asIdentity } from '../fixtures/identity';
 
 // The Maintenance section of the Deployment page (ADR-00061), on the shared
 // server, which runs `gobbler serve` with its real tasks: the backup, the
-// proposal and picture sweeps and the OpenRouter price sync. The backup is the
-// task Run now records here: on this server it is a local snapshot of a
-// throwaway database, with no network and no S3. The sweeps and the price sync
-// run at start-up; the price sync has no model to price on a fresh database,
-// so it fetches nothing.
+// proposal and picture sweeps, the OpenRouter price sync and the ingredient
+// densities. The backup is the task Run now records here: on this server it is
+// a local snapshot of a throwaway database, with no network and no S3. The
+// sweeps, the price sync and the densities run at start-up; the price sync has
+// no model to price on a fresh database, so it fetches nothing.
 test.describe('maintenance', () => {
   test.use(asIdentity(OPERATOR));
 
-  test('lists the backup, the sweeps and the price sync by name with their schedules', async ({ page }) => {
+  test('lists the backup, the sweeps, the price sync and the densities by name with their schedules', async ({ page }) => {
     const res = await page.goto('/operator/settings');
     expect(res?.status()).toBe(200);
     const section = page.getByTestId('maintenance');
     await expect(section.getByRole('heading', { name: 'Maintenance', level: 2 })).toBeVisible();
-    await expect(section.getByRole('heading', { level: 3 })).toHaveText(['Backup', 'Draft and picture clean-up', 'LLM price sync']);
+    await expect(section.getByRole('heading', { level: 3 })).toHaveText(['Backup', 'Draft and picture clean-up', 'LLM price sync', 'Ingredient densities']);
     await expect(page.getByTestId('task-backup').getByTestId('task-schedule')).toHaveText(/^Daily at \d{2}:\d{2}$/);
     await expect(page.getByTestId('task-sweeps').getByTestId('task-schedule')).toHaveText('Every hour');
     await expect(page.getByTestId('task-price-sync').getByTestId('task-schedule')).toHaveText('Every 24 hours');
+    await expect(page.getByTestId('task-catalog-densities').getByTestId('task-schedule')).toHaveText('Every 24 hours');
     // The start-up sweep is recorded with what it did.
     await expect(page.getByTestId('task-sweeps').getByTestId('task-run').first()).toContainText('Proposals:');
   });

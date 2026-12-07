@@ -367,6 +367,10 @@ func (f failingCatalog) UpdateIngredient(context.Context, catalog.Ingredient) er
 	return f.updateErr
 }
 
+func (f failingCatalog) ListIngredients(context.Context) ([]catalog.Ingredient, error) {
+	return nil, f.matchErr
+}
+
 func TestImportReportsCatalogFailure(t *testing.T) {
 	_, err := Import(context.Background(), failingCatalog{matchErr: os.ErrInvalid}, os.DirFS("testdata/fdc"))
 	if err == nil || !strings.Contains(err.Error(), "match food") {
@@ -538,5 +542,75 @@ func TestOfferAndPartialMatchJSONKeys(t *testing.T) {
 	}
 	if strings.Contains(string(raw), `"FDCID"`) || strings.Contains(string(raw), `"DensityGPerML"`) {
 		t.Errorf("JSON uses Go field names: %s", raw)
+	}
+}
+
+// An ingredient linked to a food by its FDC id takes a missing density from
+// that food, though no name matches (ADR-00061). A linked ingredient's curated
+// density stays, and one linked to a food the input lacks is left alone.
+func TestImportFillsDensityFromTheLinkedFood(t *testing.T) {
+	s, _ := newStore(t)
+	linked := create(t, s, catalog.Ingredient{Name: "runny sweetener", Aisle: "pantry", USDAID: i64(170002)})
+	curated := create(t, s, catalog.Ingredient{Name: "grain", Aisle: "pantry", USDAID: i64(170004), DensityGPerML: f64(0.7)})
+	absent := create(t, s, catalog.Ingredient{Name: "mystery", Aisle: "pantry", USDAID: i64(999999)})
+	// "Butter, without salt" (170001) would match this alias by name, but the
+	// ingredient is linked to the honey food: its own link wins over the name.
+	spread := create(t, s, catalog.Ingredient{Name: "sweet spread", Aisle: "pantry", USDAID: i64(170003), Aliases: []string{butterAlias}})
+
+	rep := run(t, s)
+
+	approx(t, "linked density", get(t, s, linked.ID).DensityGPerML, 125/236.5882365)
+	approx(t, "curated density", get(t, s, curated.ID).DensityGPerML, 0.7)
+	if got := get(t, s, absent.ID); got.DensityGPerML != nil || *got.USDAID != 999999 {
+		t.Errorf("ingredient linked to a missing food = %+v, want it unchanged", got)
+	}
+	h := get(t, s, spread.ID)
+	approx(t, "density from the linked honey food", h.DensityGPerML, 42/(2*14.78676478125))
+	if *h.USDAID != 170003 {
+		t.Errorf("USDAID = %d, want its own link 170003", *h.USDAID)
+	}
+	if rep.Densities != 2 {
+		t.Errorf("densities filled = %d, want 2 (the two linked ingredients)", rep.Densities)
+	}
+
+	if again := run(t, s); again.Filled != 0 || again.Densities != 0 {
+		t.Errorf("second run = %+v, want nothing filled", again)
+	}
+}
+
+func TestImportReportsAListFailure(t *testing.T) {
+	_, err := Import(context.Background(), listFailCatalog{newStoreOnly(t)}, os.DirFS("testdata/fdc"))
+	if err == nil || !strings.Contains(err.Error(), "list ingredients") {
+		t.Fatalf("err = %v, want a wrapped list failure", err)
+	}
+}
+
+type listFailCatalog struct{ *catalog.Store }
+
+func (listFailCatalog) ListIngredients(context.Context) ([]catalog.Ingredient, error) {
+	return nil, os.ErrPermission
+}
+
+func newStoreOnly(t *testing.T) *catalog.Store {
+	t.Helper()
+	s, _ := newStore(t)
+	return s
+}
+
+// A food already linked to one ingredient is not given by name to another,
+// which the unique FDC id would refuse and fail the whole run.
+func TestImportLeavesAFoodLinkedElsewhereToItsIngredient(t *testing.T) {
+	s, _ := newStore(t)
+	linked := create(t, s, catalog.Ingredient{Name: "clarified honey", Aisle: "pantry", USDAID: i64(170003)})
+	byName := create(t, s, catalog.Ingredient{Name: "honey", Aisle: "pantry"})
+
+	rep := run(t, s)
+
+	approx(t, "linked density", get(t, s, linked.ID).DensityGPerML, 42/(2*14.78676478125))
+	if got := get(t, s, byName.ID); got.USDAID != nil || got.DensityGPerML != nil {
+		t.Errorf("honey matched by name = %+v, want it left alone", got)
+	}
+	if rep.Filled != 1 {
+		t.Errorf("filled = %d, want 1", rep.Filled)
 	}
 }

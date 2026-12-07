@@ -13,8 +13,11 @@
 //     are written back exactly as read (ADR-00008 obligation 2).
 //   - Nothing is created: a food that matches no ingredient becomes an Offer in
 //     the Report, for the catalog cleanup flow to act on (obligation 3).
-//   - Only an exact match writes: a food fills an ingredient only when its whole
-//     description equals the ingredient's name or an alias. "Milk, dry, nonfat"
+//   - An ingredient linked to a food by its FDC id (curated on the seed,
+//     ADR-00061) takes a missing density from that food, whatever the food's
+//     name. Only an ingredient with no FDC id is matched by name.
+//   - Only an exact match writes: a food fills an unlinked ingredient only when
+//     its whole description equals the ingredient's name or an alias. "Milk, dry, nonfat"
 //     is not "milk"; matching on a leading segment would put the density of
 //     whichever family member sorts first onto the generic ingredient. Such a
 //     food is reported as a PartialMatch instead, and the owner opts it in by
@@ -70,6 +73,7 @@ type Catalog interface {
 	MatchIngredient(ctx context.Context, term string) (catalog.Ingredient, bool, error)
 	GetIngredient(ctx context.Context, id int64) (catalog.Ingredient, error)
 	UpdateIngredient(ctx context.Context, in catalog.Ingredient) error
+	ListIngredients(ctx context.Context) ([]catalog.Ingredient, error)
 }
 
 // Offer is a food that matched no catalog ingredient, suggested as a new
@@ -108,7 +112,7 @@ type Report struct {
 	// Foods is the number of non-branded foods read.
 	Foods int
 	// Matched is the number of distinct catalog ingredients that at least one
-	// food matched exactly.
+	// food matched exactly, or whose FDC id names a food with a density.
 	Matched int
 	// Filled is the number of ingredients that were updated.
 	Filled int
@@ -203,6 +207,30 @@ func Import(ctx context.Context, cat Catalog, fsys fs.FS) (Report, error) {
 	})
 	if err != nil {
 		return Report{}, err
+	}
+
+	// A linked ingredient takes its own food, whatever matched it by name:
+	// fill leaves an ingredient alone when the candidate is a different food.
+	all, err := cat.ListIngredients(ctx)
+	if err != nil {
+		return Report{}, fmt.Errorf("list ingredients linked to a food: %w", err)
+	}
+	linkedTo := map[int64]int64{} // FDC id to the ingredient linked to it
+	for _, in := range all {
+		if in.USDAID == nil {
+			continue
+		}
+		linkedTo[*in.USDAID] = in.ID
+		if d, ok := densities[*in.USDAID]; ok {
+			chosen[in.ID] = candidate{fdcID: *in.USDAID, density: d}
+		}
+	}
+	// A food already linked to one ingredient is not given to another by
+	// name: an FDC id links one ingredient at most.
+	for id, c := range chosen {
+		if owner, ok := linkedTo[c.fdcID]; ok && owner != id {
+			delete(chosen, id)
+		}
 	}
 
 	rep.Matched = len(chosen)
