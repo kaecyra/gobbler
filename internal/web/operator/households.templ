@@ -11,7 +11,9 @@ templ householdsStyle() {
 		.pg .hh-table td a { align-items: flex-start; font-weight: 600; }
 		.pg .hh-table .hint { font-size: 13px; }
 		.pg .hh-table .hh-note-row td { border-top: 0; padding-top: 0; }
-		.pg .hh-table .hh-note-row p { white-space: pre-line; overflow-wrap: anywhere; color: var(--ink-2); max-width: min(70ch, calc(100vw - 80px)); margin: 0; }
+		.pg .hh-table .hh-note-row .hh-note { display: flex; align-items: flex-start; gap: 6px; max-width: min(70ch, calc(100vw - 80px)); margin: 0; color: var(--ink-3); font-size: 14px; }
+		.pg .hh-table .hh-note svg { flex: none; width: 15px; height: 15px; margin-top: 2px; }
+		.pg .hh-table .hh-note-text { white-space: pre-line; overflow-wrap: anywhere; min-width: 0; }
 		.pg .hh-name { min-width: 9rem; }
 		.pg .hh-name .hh-suspended { margin-top: 4px; }
 		.pg .hh-founder { overflow-wrap: anywhere; min-width: 12rem; }
@@ -99,7 +101,13 @@ templ householdsPage(v householdsView) {
 									</tr>
 									if row.Note != "" {
 										<tr class="hh-note-row">
-											<td colspan="7"><p data-testid="household-note">{ row.Note }</p></td>
+											<td colspan="7">
+												<p class="hh-note">
+													@layout.Icon(layout.IconPencil)
+													<span class="sr">Note: </span>
+													<span class="hh-note-text" data-testid="household-note">{ row.Note }</span>
+												</p>
+											</td>
 										</tr>
 									}
 								</tbody>
