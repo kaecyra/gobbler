@@ -11,7 +11,9 @@
 // unit_additions.json instead, so units.json keeps matching migration 00001;
 // `genseed -unit-additions` renders the migration that ships them. Migration
 // 00017 is the exception: it is hand-written, and its two equipment aliases
-// are not in the JSON, which stays pinned to migration 00015.
+// are not in the JSON, which stays pinned to migration 00015. The ingredients'
+// FoodData Central ids came after the first migration too: SQL leaves them out,
+// and `genseed -fdc-links` renders the migration that sets them (00049).
 //
 // Unit factors, systems and dimensions are not repeated here. Units that
 // convert take them from internal/quantity, the single source of truth
@@ -30,12 +32,16 @@ var files embed.FS
 
 // Ingredient is one curated canonical ingredient. DensityGPerML is grams per
 // millilitre and is set only where the value can be justified; it is omitted
-// rather than guessed (ADR-00005).
+// rather than guessed (ADR-00005). USDAFDCID is the FoodData Central food the
+// ingredient is, chosen by hand where one SR Legacy food is plainly what a
+// home cook means; the catalog-densities task fills a missing density from it
+// (ADR-00061).
 type Ingredient struct {
 	Name          string   `json:"name"`
 	Aisle         string   `json:"aisle"`
 	Aliases       []string `json:"aliases"`
 	DensityGPerML *float64 `json:"density_g_per_ml,omitempty"`
+	USDAFDCID     *int64   `json:"usda_fdc_id,omitempty"`
 }
 
 // Unit is one seeded unit. A unit with Other unset is a convertible unit

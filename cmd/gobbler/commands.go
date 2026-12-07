@@ -9,5 +9,6 @@ func commands() []command {
 		importUSDACommand,
 		serveCommand,
 		backupCommand,
+		usdaExtractCommand,
 	}
 }

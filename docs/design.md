@@ -58,7 +58,7 @@ dependencies.
 
 | Package | Owns | Depends on |
 |---|---|---|
-| `cmd/gobbler` | Entry point, wiring, subcommands (`serve`, `migrate`, `import-usda`, `backup`) | everything below |
+| `cmd/gobbler` | Entry point, wiring, subcommands (`serve`, `migrate`, `import-usda`, `usda-extract`, `backup`) | everything below |
 | `config` | Environment-driven configuration, validated at start-up | — |
 | `db` | SQLite connection, WAL setup, embedded `goose` migrations, the shared transaction helpers (`WithTx`, `WithReadTx`) and constraint-error wrapper (`WrapWrite`) | `config` |
 | `auth` | The identity middleware: the sign-in session cookie, or the dev bypass on a loopback listener | `config`, `session` |

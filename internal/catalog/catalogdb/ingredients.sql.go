@@ -365,6 +365,33 @@ func (q *Queries) ListOverlayIngredientAliases(ctx context.Context, ingredientID
 	return items, nil
 }
 
+const listOverlayIngredientHouseholds = `-- name: ListOverlayIngredientHouseholds :many
+SELECT DISTINCT household_id FROM ingredients WHERE household_id IS NOT NULL ORDER BY household_id
+`
+
+func (q *Queries) ListOverlayIngredientHouseholds(ctx context.Context) ([]sql.NullInt64, error) {
+	rows, err := q.db.QueryContext(ctx, listOverlayIngredientHouseholds)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []sql.NullInt64
+	for rows.Next() {
+		var household_id sql.NullInt64
+		if err := rows.Scan(&household_id); err != nil {
+			return nil, err
+		}
+		items = append(items, household_id)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listPromotionDuplicates = `-- name: ListPromotionDuplicates :many
 SELECT d.id, d.household_id, d.name, d.aisle FROM ingredients d
 WHERE d.household_id IS NOT NULL AND d.id <> ?1 AND (

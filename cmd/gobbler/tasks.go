@@ -39,7 +39,11 @@ func maintenanceTasks(ctx context.Context, deps taskDeps) ([]maintenance.Task, e
 	if err != nil {
 		return nil, err
 	}
-	return []maintenance.Task{backups, sweeps, prices}, nil
+	densities, err := densitiesTask(deps.db)
+	if err != nil {
+		return nil, err
+	}
+	return []maintenance.Task{backups, sweeps, prices, densities}, nil
 }
 
 // startMaintenance builds the runner over the registered tasks and starts it.

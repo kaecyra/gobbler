@@ -7,6 +7,8 @@
 //	                                                   # units and aliases added after the first migration
 //	go run ./internal/catalog/seed/genseed -equipment-additions
 //	                                                   # equipment added after the first migration
+//	go run ./internal/catalog/seed/genseed -fdc-links
+//	                                                   # FoodData Central ids, as migration 00049's Up and Down
 package main
 
 import (
@@ -23,6 +25,12 @@ func main() {
 	}
 	if len(os.Args) == 2 && os.Args[1] == "-equipment-additions" {
 		render = seed.EquipmentAdditionsSQL
+	}
+	if len(os.Args) == 2 && os.Args[1] == "-fdc-links" {
+		render = func() (string, error) {
+			up, down, err := seed.FDCLinksSQL()
+			return "-- +goose Up\n" + up + "\n-- +goose Down\n" + down, err
+		}
 	}
 	out, err := render()
 	if err != nil {

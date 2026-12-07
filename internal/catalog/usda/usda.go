@@ -1,7 +1,10 @@
 // Package usda enriches the canonical ingredient catalog from a USDA FoodData
 // Central CSV download (ADR-00008). It fills a density and an FDC id on
 // ingredients that lack them, and offers a candidate for foods that match no
-// ingredient. It is an offline, operator-run import, never a start-up step.
+// ingredient. An operator runs it over a full download with `gobbler
+// import-usda`; the catalog-densities maintenance task runs it over the
+// extract embedded in the binary (Shipped, ADR-00061), which ExtractFiles
+// reduces from a download.
 //
 // These rules hold throughout:
 //
@@ -10,8 +13,11 @@
 //     are written back exactly as read (ADR-00008 obligation 2).
 //   - Nothing is created: a food that matches no ingredient becomes an Offer in
 //     the Report, for the catalog cleanup flow to act on (obligation 3).
-//   - Only an exact match writes: a food fills an ingredient only when its whole
-//     description equals the ingredient's name or an alias. "Milk, dry, nonfat"
+//   - An ingredient linked to a food by its FDC id (curated on the seed,
+//     ADR-00061) takes a missing density from that food, whatever the food's
+//     name. Only an ingredient with no FDC id is matched by name.
+//   - Only an exact match writes: a food fills an unlinked ingredient only when
+//     its whole description equals the ingredient's name or an alias. "Milk, dry, nonfat"
 //     is not "milk"; matching on a leading segment would put the density of
 //     whichever family member sorts first onto the generic ingredient. Such a
 //     food is reported as a PartialMatch instead, and the owner opts it in by
@@ -41,7 +47,6 @@ import (
 	"fmt"
 	"io/fs"
 	"log/slog"
-	"math"
 	"slices"
 	"strconv"
 	"strings"
@@ -68,6 +73,7 @@ type Catalog interface {
 	MatchIngredient(ctx context.Context, term string) (catalog.Ingredient, bool, error)
 	GetIngredient(ctx context.Context, id int64) (catalog.Ingredient, error)
 	UpdateIngredient(ctx context.Context, in catalog.Ingredient) error
+	ListIngredients(ctx context.Context) ([]catalog.Ingredient, error)
 }
 
 // Offer is a food that matched no catalog ingredient, suggested as a new
@@ -106,10 +112,13 @@ type Report struct {
 	// Foods is the number of non-branded foods read.
 	Foods int
 	// Matched is the number of distinct catalog ingredients that at least one
-	// food matched exactly.
+	// food matched exactly, or whose FDC id names a food with a density.
 	Matched int
 	// Filled is the number of ingredients that were updated.
 	Filled int
+	// Densities is the number of those updates that gave an ingredient a
+	// density it lacked; the rest only linked an FDC id.
+	Densities int
 	// SkippedCurated is the number of matched ingredients left untouched
 	// because every field the import could fill already held a value, or is
 	// linked to a different food.
@@ -148,6 +157,21 @@ func (c candidate) better(o candidate) bool {
 // read-then-write of one ingredient: only an edit landing between that read
 // and write (the store offers no field-level fill) can be lost.
 func Import(ctx context.Context, cat Catalog, fsys fs.FS) (Report, error) {
+	return importFoods(ctx, cat, fsys, false)
+}
+
+// FillOverlay is Import for the ingredients of the household ctx carries,
+// which only that household's scope can see (ADR-00018), such as the ones
+// ingestion creates. It fills a missing density, by the ingredient's own FDC
+// id or by an exact name, and touches only the household's own rows: central
+// rows are Import's. It links no FDC id: the id is unique across every
+// household, and a household's ingredient needs only the density.
+func FillOverlay(ctx context.Context, cat Catalog, fsys fs.FS) (Report, error) {
+	return importFoods(ctx, cat, fsys, true)
+}
+
+// importFoods is Import, or with overlay set FillOverlay.
+func importFoods(ctx context.Context, cat Catalog, fsys fs.FS, overlay bool) (Report, error) {
 	units, err := readMeasureUnits(fsys)
 	if err != nil {
 		return Report{}, err
@@ -161,7 +185,7 @@ func Import(ctx context.Context, cat Catalog, fsys fs.FS) (Report, error) {
 	chosen := map[int64]candidate{}
 	var partials []PartialMatch
 
-	err = readCSV(fsys, foodFile, []string{"fdc_id", "data_type", "description"}, func(r row) error {
+	err = readCSV(fsys, foodFile, foodColumns, func(r row) error {
 		if r.get("data_type") == brandedDataType {
 			return nil
 		}
@@ -190,6 +214,9 @@ func Import(ctx context.Context, cat Catalog, fsys fs.FS) (Report, error) {
 				FDCID: id, Description: desc, DensityGPerML: c.density,
 			})
 		case matchExact:
+			if overlay && m.ing.Central {
+				return nil
+			}
 			if prev, seen := chosen[m.ing.ID]; !seen || c.better(prev) {
 				chosen[m.ing.ID] = c
 			}
@@ -198,6 +225,30 @@ func Import(ctx context.Context, cat Catalog, fsys fs.FS) (Report, error) {
 	})
 	if err != nil {
 		return Report{}, err
+	}
+
+	// A linked ingredient takes its own food, whatever matched it by name:
+	// fill leaves an ingredient alone when the candidate is a different food.
+	all, err := cat.ListIngredients(ctx)
+	if err != nil {
+		return Report{}, fmt.Errorf("list ingredients linked to a food: %w", err)
+	}
+	linkedTo := map[int64]int64{} // FDC id to the ingredient linked to it
+	for _, in := range all {
+		if in.USDAID == nil || (overlay && in.Central) {
+			continue
+		}
+		linkedTo[*in.USDAID] = in.ID
+		if d, ok := densities[*in.USDAID]; ok {
+			chosen[in.ID] = candidate{fdcID: *in.USDAID, density: d}
+		}
+	}
+	// A food already linked to one ingredient is not given to another by
+	// name: an FDC id links one ingredient at most.
+	for id, c := range chosen {
+		if owner, ok := linkedTo[c.fdcID]; ok && owner != id && !overlay {
+			delete(chosen, id)
+		}
 	}
 
 	rep.Matched = len(chosen)
@@ -214,7 +265,7 @@ func Import(ctx context.Context, cat Catalog, fsys fs.FS) (Report, error) {
 		if err != nil {
 			return rep, fmt.Errorf("re-read ingredient %d before filling from FDC %d: %w", id, chosen[id].fdcID, err)
 		}
-		updated, changed := fill(current, chosen[id])
+		updated, changed := fill(current, chosen[id], !overlay)
 		if !changed {
 			rep.SkippedCurated++
 			continue
@@ -223,6 +274,9 @@ func Import(ctx context.Context, cat Catalog, fsys fs.FS) (Report, error) {
 			return rep, fmt.Errorf("fill ingredient %q from FDC %d: %w", updated.Name, chosen[id].fdcID, err)
 		}
 		rep.Filled++
+		if current.DensityGPerML == nil && updated.DensityGPerML != nil {
+			rep.Densities++
+		}
 	}
 
 	slices.SortFunc(rep.Offers, func(a, b Offer) int {
@@ -234,22 +288,22 @@ func Import(ctx context.Context, cat Catalog, fsys fs.FS) (Report, error) {
 	rep.PartialMatches = partials
 
 	slog.InfoContext(ctx, "usda import finished",
-		"foods", rep.Foods, "matched", rep.Matched, "filled", rep.Filled,
+		"foods", rep.Foods, "matched", rep.Matched, "filled", rep.Filled, "densities", rep.Densities,
 		"skipped_curated", rep.SkippedCurated, "unmatched", rep.Unmatched,
 		"offers", len(rep.Offers), "partial_matches", len(rep.PartialMatches))
 	return rep, nil
 }
 
-// fill returns in with its empty density and empty FDC id set from c, and
-// whether anything changed. Nothing else is touched. An ingredient already
-// linked to a different food is left alone entirely, so its density never
-// comes from a food it is not linked to.
-func fill(in catalog.Ingredient, c candidate) (catalog.Ingredient, bool) {
+// fill returns in with its empty density, and with linkID its empty FDC id,
+// set from c, and whether anything changed. Nothing else is touched. An
+// ingredient already linked to a different food is left alone entirely, so its
+// density never comes from a food it is not linked to.
+func fill(in catalog.Ingredient, c candidate, linkID bool) (catalog.Ingredient, bool) {
 	if in.USDAID != nil && *in.USDAID != c.fdcID {
 		return in, false
 	}
 	changed := false
-	if in.USDAID == nil {
+	if in.USDAID == nil && linkID {
 		id := c.fdcID
 		in.USDAID = &id
 		changed = true
@@ -318,68 +372,34 @@ func segments(desc string) []string {
 	return out
 }
 
-// readMeasureUnits returns measure_unit id to unit name. UNVERIFIED: "name" is
-// confirmed by a third-party catalogue of the download fields, but the "id"
-// column is assumed (that source omits it, though food_portion.measure_unit_id
-// must reference something). Neither was checked against the official Download
-// Field Descriptions PDF, which could not be read.
+// readMeasureUnits returns measure_unit id to unit name. The "id" and "name"
+// columns are the header of measure_unit.csv in the SR Legacy release the
+// shipped extract was made from (extract/RELEASE).
 func readMeasureUnits(fsys fs.FS) (map[string]string, error) {
 	units := map[string]string{}
-	err := readCSV(fsys, measureUnitFile, []string{"id", "name"}, func(r row) error {
+	err := readCSV(fsys, measureUnitFile, measureUnitColumns, func(r row) error {
 		units[r.get("id")] = r.get("name")
 		return nil
 	})
 	return units, err
 }
 
-// readDensities returns, per FDC id, the density from the food's first plain
-// volume portion in seq_num order (blank last; file order breaks ties). Portions without
-// an amount or gram weight, and portions that are not a plain volume, give no
-// density and are skipped; an unparsable number is an error.
+// readDensities returns, per FDC id, the density from the food's plain volume
+// portion of the largest volume: SR Legacy weighs portions to the whole gram,
+// so a teaspoon's weight is far coarser than a cup's (Ketchup's tablespoon
+// gives 272 g a cup, its cup 240 g). Equal volumes go to the lower seq_num
+// (blank last), then to the earlier row. Portions without an amount or gram
+// weight, and portions that are not a plain volume, give no density and are
+// skipped; an unparsable number is an error.
 func readDensities(fsys fs.FS, units map[string]string) (map[int64]*float64, error) {
-	type pick struct {
-		seq     int
-		density float64
-	}
-	best := map[int64]pick{}
-	required := []string{"fdc_id", "seq_num", "amount", "measure_unit_id", "portion_description", "modifier", "gram_weight"}
-	err := readCSV(fsys, foodPortionFile, required, func(r row) error {
-		id, err := strconv.ParseInt(r.get("fdc_id"), 10, 64)
-		if err != nil || id <= 0 {
-			return r.errAt("fdc_id %q is not a positive integer", r.get("fdc_id"))
+	best := map[int64]densityOf{}
+	err := readCSV(fsys, foodPortionFile, foodPortionColumns, func(r row) error {
+		p, ok, err := portionDensity(r, units)
+		if err != nil || !ok {
+			return err
 		}
-		amount, haveAmount, err := parseNumber(r.get("amount"))
-		if err != nil {
-			return r.errAt("food %d amount: %w", id, err)
-		}
-		grams, haveGrams, err := parseNumber(r.get("gram_weight"))
-		if err != nil {
-			return r.errAt("food %d gram_weight: %w", id, err)
-		}
-		// A blank seq_num sorts after every numbered portion.
-		seq := math.MaxInt
-		if s := r.get("seq_num"); s != "" {
-			if seq, err = strconv.Atoi(s); err != nil {
-				return r.errAt("food %d seq_num %q is not an integer", id, s)
-			}
-		}
-		if !haveAmount || !haveGrams {
-			return nil
-		}
-		measure := units[r.get("measure_unit_id")]
-		if r.get("measure_unit_id") == undeterminedUnit {
-			measure = ""
-		}
-		unit, ok := portionUnit(measure, r.get("modifier"), r.get("portion_description"))
-		if !ok {
-			return nil
-		}
-		d, ok := densityGPerML(amount, unit, grams)
-		if !ok {
-			return nil
-		}
-		if prev, seen := best[id]; !seen || seq < prev.seq {
-			best[id] = pick{seq: seq, density: d}
+		if prev, seen := best[p.fdcID]; !seen || p.ml > prev.ml || (p.ml == prev.ml && p.seq < prev.seq) {
+			best[p.fdcID] = p
 		}
 		return nil
 	})

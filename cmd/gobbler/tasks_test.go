@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/kaecyra/gobbler/internal/backup"
+	"github.com/kaecyra/gobbler/internal/catalog/usda"
 	"github.com/kaecyra/gobbler/internal/config"
 	"github.com/kaecyra/gobbler/internal/db"
 	"github.com/kaecyra/gobbler/internal/llmusage"
@@ -13,8 +14,9 @@ import (
 )
 
 // serve's tasks: the backup, the proposal and picture sweeps and the price
-// sync (ADR-00061 obligation 2), each with the schedule its setting gives.
-func TestServeRegistersTheBackupTheSweepsAndThePriceSync(t *testing.T) {
+// sync (ADR-00061 obligation 2), and the densities from the shipped extract,
+// each with the schedule its setting gives.
+func TestServeRegistersItsMaintenanceTasks(t *testing.T) {
 	cfg := serveConfig(t)
 	cfg.Backup = config.Backup{Schedule: "02:45", LocalRetention: 1, RemoteRetention: 1}
 	tasks, err := maintenanceTasks(testContext(t), taskDeps{cfg: cfg, prices: llmusage.NewSyncer(nil, "", nil)})
@@ -31,6 +33,7 @@ func TestServeRegistersTheBackupTheSweepsAndThePriceSync(t *testing.T) {
 		backup.TaskName + " (Backup): Daily at 02:45, retry 0s",
 		sweepsTaskName + " (Draft and picture clean-up): Every hour, retry 0s",
 		llmusage.TaskName + " (LLM price sync): Every 24 hours, retry 1h0m0s",
+		usda.TaskName + " (Ingredient densities): Every 24 hours, retry 0s",
 	}
 	if !slices.Equal(got, want) {
 		t.Fatalf("tasks = %q, want %q", got, want)
@@ -79,7 +82,7 @@ func TestStartMaintenanceListsTheRegisteredTasks(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(sts) != len(want) || len(want) != 3 {
+	if len(sts) != len(want) || len(want) != 4 {
 		t.Fatalf("the runner lists %d tasks, want the %d registered", len(sts), len(want))
 	}
 	for i, st := range sts {

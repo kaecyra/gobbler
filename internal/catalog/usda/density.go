@@ -36,22 +36,25 @@ const densityDecimals = 4
 // the modifier column. A record that carries any further qualifier (a
 // portion_description, or a modifier beyond the unit) describes a prepared or
 // shaped food ("cup, chopped"), whose weight is not the weight of a cup of the
-// ingredient, so it returns false.
+// ingredient, so it returns false. The one qualifier allowed is "packed" on a
+// cup: recipes measure brown sugar packed, and FoodData Central gives its cups
+// only packed or unpacked (ADR-00061).
 func portionUnit(measureName, modifier, description string) (quantity.Unit, bool) {
 	measureName = normalizeText(measureName)
 	modifier = normalizeText(modifier)
-	if normalizeText(description) != "" {
-		return quantity.Unit{}, false
-	}
+	description = normalizeText(description)
 	var spelled string
 	switch {
 	case measureName != "" && measureName != "undetermined":
-		if modifier != "" {
-			return quantity.Unit{}, false
-		}
-		spelled = measureName
+		spelled = strings.TrimSpace(measureName + " " + modifier)
 	default:
 		spelled = modifier
+	}
+	if description != "" {
+		spelled += " " + description
+	}
+	if base, ok := packedCup(spelled); ok {
+		spelled = base
 	}
 	canonical, ok := volumeUnitNames[spelled]
 	if !ok {
@@ -62,6 +65,19 @@ func portionUnit(measureName, modifier, description string) (quantity.Unit, bool
 		return quantity.Unit{}, false
 	}
 	return u, true
+}
+
+// packedCup returns the cup spelling of a cup marked packed ("cup packed",
+// "cup, packed"). "Firmly packed", "loosely packed" and "not packed" are not
+// plain packed cups and stay qualified.
+func packedCup(spelled string) (string, bool) {
+	for _, sep := range []string{" ", ", "} {
+		base, ok := strings.CutSuffix(spelled, sep+"packed")
+		if ok && volumeUnitNames[base] == "cup" {
+			return base, true
+		}
+	}
+	return "", false
 }
 
 // densityGPerML converts a portion (amount of unit weighing gramWeight grams)
