@@ -111,6 +111,12 @@ func errorView(r *http.Request, err error, status int, text string) ErrorView {
 			}
 		}
 	}
+	if errors.Is(err, apihouseholds.ErrSuspended) {
+		return ErrorView{
+			Status: status, Mascot: MascotHerbs, Label: "Invitation", Heading: "This household is suspended",
+			Body: "The invitation can be accepted once the suspension is lifted.", Actions: []ErrorAction{primary(toHome)},
+		}
+	}
 	if errors.Is(err, apirecipes.ErrNotFound) && isRecipePath(r.URL.Path) {
 		return ErrorView{
 			Status: status, Mascot: MascotMixingBowl, Heading: "That recipe isn't in your household",
