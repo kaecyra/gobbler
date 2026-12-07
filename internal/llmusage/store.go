@@ -13,6 +13,7 @@ import (
 	"github.com/kaecyra/gobbler/internal/db"
 	"github.com/kaecyra/gobbler/internal/llm"
 	"github.com/kaecyra/gobbler/internal/llmusage/llmusagedb"
+	"github.com/kaecyra/gobbler/internal/maintenance"
 )
 
 // timeFormat is how times are stored: UTC, fixed width, so text comparison
@@ -256,33 +257,27 @@ func checkModel(provider, model string) error {
 
 // SyncStatus is what is known about the price sync.
 type SyncStatus struct {
-	// LastSuccess and LastFailure are zero when there has been none.
+	// LastSuccess and LastFailure are when the last run that succeeded and the
+	// last that failed started; zero when there has been none.
 	LastSuccess time.Time
 	LastFailure time.Time
 	// LastError is why the last failure failed.
 	LastError string
 }
 
-// SyncStatus reads the sync's status.
+// SyncStatus reads the sync's status from the runs of its maintenance task
+// (ADR-00061).
 func (s *Store) SyncStatus(ctx context.Context) (SyncStatus, error) {
-	r, err := s.q.GetSyncStatus(ctx)
-	if errors.Is(err, sql.ErrNoRows) {
-		return SyncStatus{}, nil
-	}
+	h, err := maintenance.NewStore(s.db).History(ctx, TaskName, 0)
 	if err != nil {
 		return SyncStatus{}, fmt.Errorf("read price sync status: %w", err)
 	}
 	var st SyncStatus
-	if r.LastSuccessAt.Valid {
-		if st.LastSuccess, err = parseStamp(r.LastSuccessAt.String); err != nil {
-			return SyncStatus{}, err
-		}
+	if h.LastSuccess != nil {
+		st.LastSuccess = h.LastSuccess.Started
 	}
-	if r.LastFailureAt.Valid {
-		if st.LastFailure, err = parseStamp(r.LastFailureAt.String); err != nil {
-			return SyncStatus{}, err
-		}
+	if h.LastFailure != nil {
+		st.LastFailure, st.LastError = h.LastFailure.Started, h.LastFailure.Error
 	}
-	st.LastError = r.LastError.String
 	return st, nil
 }

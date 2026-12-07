@@ -98,6 +98,8 @@ type History struct {
 	Recent []Run
 	// LastSuccess is the latest run that ended ok; nil when none has.
 	LastSuccess *Run
+	// LastFailure is the latest run that failed; nil when none has.
+	LastFailure *Run
 }
 
 // Histories reads the latest recent runs and the last success of each task,
@@ -118,17 +120,13 @@ func (s *Store) Histories(ctx context.Context, tasks []string, recent int) (map[
 				}
 				h.Recent = append(h.Recent, r)
 			}
-			last, err := q.LastSuccess(ctx, task)
-			switch {
-			case errors.Is(err, sql.ErrNoRows):
-			case err != nil:
+			success, err := q.LastSuccess(ctx, task)
+			if h.LastSuccess, err = optionalRun(maintenancedb.RecentRunsRow(success), err); err != nil {
 				return fmt.Errorf("read last success of %s: %w", task, err)
-			default:
-				r, err := runOf(maintenancedb.RecentRunsRow(last))
-				if err != nil {
-					return err
-				}
-				h.LastSuccess = &r
+			}
+			failure, err := q.LastFailure(ctx, task)
+			if h.LastFailure, err = optionalRun(maintenancedb.RecentRunsRow(failure), err); err != nil {
+				return fmt.Errorf("read last failure of %s: %w", task, err)
 			}
 			out[task] = h
 		}
@@ -138,6 +136,32 @@ func (s *Store) Histories(ctx context.Context, tasks []string, recent int) (map[
 		return nil, err
 	}
 	return out, nil
+}
+
+// History reads the latest recent runs, the last success and the last failure
+// of one task.
+func (s *Store) History(ctx context.Context, task string, recent int) (History, error) {
+	hs, err := s.Histories(ctx, []string{task}, recent)
+	if err != nil {
+		return History{}, err
+	}
+	return hs[task], nil
+}
+
+// optionalRun is the run a query for at most one row read: nil when it found
+// none.
+func optionalRun(row maintenancedb.RecentRunsRow, err error) (*Run, error) {
+	switch {
+	case errors.Is(err, sql.ErrNoRows):
+		return nil, nil
+	case err != nil:
+		return nil, err
+	}
+	r, err := runOf(row)
+	if err != nil {
+		return nil, err
+	}
+	return &r, nil
 }
 
 func runOf(row maintenancedb.RecentRunsRow) (Run, error) {

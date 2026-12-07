@@ -30,15 +30,11 @@ import (
 	"github.com/kaecyra/gobbler/internal/web/signin"
 )
 
-// idleBackup stands in for the backup job, which the operator pages read. It
-// never runs: the routes are walked, never served.
+// idleBackup stands in for the backup's status, which the operator pages
+// read. The routes are walked, never served.
 type idleBackup struct{}
 
-func (idleBackup) Status() backup.Status { return backup.Status{} }
-
-func (idleBackup) Run(context.Context) (backup.Result, error) {
-	return backup.Result{}, fmt.Errorf("routes: the backup job does not run here")
-}
+func (idleBackup) Read(context.Context) (backup.Status, error) { return backup.Status{}, nil }
 
 type route struct {
 	Method  string `json:"method"`

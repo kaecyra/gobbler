@@ -229,6 +229,90 @@ func TestDueTasksRunOneAfterTheOther(t *testing.T) {
 	}
 }
 
+// A task with RetryAfter is tried again that soon after a failed run,
+// scheduled or asked for, and goes back to its schedule after a success.
+func TestFailedRunIsRetriedAfterItsRetryInterval(t *testing.T) {
+	var fail atomic.Bool
+	fail.Store(true)
+	var runs atomic.Int32
+	h := start(t, []Task{{Name: "sync", Schedule: every(t, 24*time.Hour), RetryAfter: time.Hour, Run: func(context.Context) (Result, error) {
+		runs.Add(1)
+		if fail.Load() {
+			return Result{}, errors.New("offline")
+		}
+		return Result{}, nil
+	}}})
+	// The start-up run fails: the next is an hour away, not a day.
+	if wait := h.clock.idle(t); wait != time.Hour {
+		t.Fatalf("after a failed run the wait = %s, want an hour", wait)
+	}
+	// The retry fails too, and is retried an hour later again.
+	h.clock.advance(time.Hour)
+	h.clock.fire <- h.clock.Now()
+	if wait := h.clock.idle(t); wait != time.Hour {
+		t.Fatalf("after a failed retry the wait = %s, want an hour", wait)
+	}
+	// The next retry succeeds, and the task is back on its daily interval.
+	fail.Store(false)
+	h.clock.advance(time.Hour)
+	h.clock.fire <- h.clock.Now()
+	if wait := h.clock.idle(t); wait != 24*time.Hour {
+		t.Fatalf("after a successful retry the wait = %s, want 24h", wait)
+	}
+	// A failed Run now brings the next run forward to the retry...
+	fail.Store(true)
+	if _, err := h.runner.RunWait(context.Background(), "sync"); err != nil {
+		t.Fatal(err)
+	}
+	if wait := h.clock.idle(t); wait != time.Hour {
+		t.Fatalf("after a failed Run now the wait = %s, want an hour", wait)
+	}
+	// ...and a successful one puts it back on the schedule.
+	fail.Store(false)
+	if _, err := h.runner.RunWait(context.Background(), "sync"); err != nil {
+		t.Fatal(err)
+	}
+	if wait := h.clock.idle(t); wait != 24*time.Hour {
+		t.Fatalf("after a successful Run now the wait = %s, want 24h", wait)
+	}
+	if n := runs.Load(); n != 5 {
+		t.Fatalf("ran %d times, want 5", n)
+	}
+}
+
+// A run whose result is Pending is recorded ok and brings the next run
+// forward to RetryAfter, as a failure does; once a run is done the task is
+// back on its schedule.
+func TestPendingRunIsRecordedOkAndRunsAgainAfterTheRetry(t *testing.T) {
+	var pending atomic.Bool
+	pending.Store(true)
+	h := start(t, []Task{{Name: "sync", Schedule: every(t, 24*time.Hour), RetryAfter: time.Hour, Run: func(context.Context) (Result, error) {
+		return Result{Summary: "not yet", Pending: pending.Load()}, nil
+	}}})
+	if wait := h.clock.idle(t); wait != time.Hour {
+		t.Fatalf("after a pending run the wait = %s, want an hour", wait)
+	}
+	if r := h.overview(t)["sync"]; len(r.Recent) != 1 || r.Recent[0].Outcome != OutcomeOK || r.LastSuccess == nil {
+		t.Fatalf("pending run = %+v, want it recorded ok", r)
+	}
+	pending.Store(false)
+	h.clock.advance(time.Hour)
+	h.clock.fire <- h.clock.Now()
+	if wait := h.clock.idle(t); wait != 24*time.Hour {
+		t.Fatalf("after a run that is done the wait = %s, want 24h", wait)
+	}
+}
+
+// Without RetryAfter a failed run waits for the next scheduled time.
+func TestFailedRunWithoutRetryKeepsTheSchedule(t *testing.T) {
+	h := start(t, []Task{{Name: "sweep", Schedule: every(t, 24*time.Hour), Run: func(context.Context) (Result, error) {
+		return Result{}, errors.New("offline")
+	}}})
+	if wait := h.clock.idle(t); wait != 24*time.Hour {
+		t.Fatalf("wait = %s, want 24h", wait)
+	}
+}
+
 func TestDailyTaskWaitsForItsTime(t *testing.T) {
 	daily, err := Daily("15:00")
 	if err != nil {
@@ -301,6 +385,107 @@ func TestRunNowWhileRunningQueuesOneMoreRunAndNeverOverlaps(t *testing.T) {
 	h.clock.idle(t)
 	if n := runs.Load(); n != 2 {
 		t.Fatalf("ran %d times, want 2", n)
+	}
+}
+
+// RunWait queues the same run as Run now and returns it as recorded; a failed
+// run is a run, not an error.
+func TestRunWaitReturnsTheRunItQueued(t *testing.T) {
+	daily, err := Daily("03:00")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var fail atomic.Bool
+	h := start(t, []Task{{Name: "nightly", Schedule: daily, Run: func(context.Context) (Result, error) {
+		if fail.Load() {
+			return Result{}, errors.New("disk full")
+		}
+		return Result{Summary: "did it", Counts: map[string]int64{"n": 1}}, nil
+	}}})
+	h.clock.idle(t)
+	ctx := context.Background()
+	run, err := h.runner.RunWait(ctx, "nightly")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if run.Outcome != OutcomeOK || run.Summary != "did it" || run.ID == "" {
+		t.Fatalf("run = %+v, want the ok run", run)
+	}
+	h.clock.idle(t)
+	fail.Store(true)
+	run, err = h.runner.RunWait(ctx, "nightly")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if run.Outcome != OutcomeFailed || run.Error != "disk full" {
+		t.Fatalf("run = %+v, want the failed run with its error", run)
+	}
+	h.clock.idle(t)
+	if st := h.overview(t)["nightly"]; len(st.Recent) != 2 {
+		t.Fatalf("recorded %d runs, want 2", len(st.Recent))
+	}
+	if _, err := h.runner.RunWait(ctx, "nope"); !errors.Is(err, ErrUnknownTask) {
+		t.Fatalf("RunWait(nope) = %v, want ErrUnknownTask", err)
+	}
+}
+
+// Two callers waiting on one queued run both get it; one that gives up stops
+// waiting and leaves the run to finish.
+func TestRunWaitSharesOneQueuedRunAndCanGiveUp(t *testing.T) {
+	entered, release := make(chan struct{}), make(chan struct{})
+	var runs atomic.Int32
+	h := start(t, []Task{{Name: "slow", Schedule: every(t, time.Hour), Run: func(context.Context) (Result, error) {
+		if runs.Add(1) == 1 {
+			close(entered)
+			<-release
+		}
+		return Result{}, nil
+	}}})
+	<-entered
+	gone, giveUp := context.WithCancel(context.Background())
+	gaveUp := make(chan error, 1)
+	go func() { _, err := h.runner.RunWait(gone, "slow"); gaveUp <- err }()
+	waited := make(chan Run, 2)
+	for range 2 {
+		go func() {
+			run, err := h.runner.RunWait(context.Background(), "slow")
+			if err != nil {
+				t.Error(err)
+			}
+			waited <- run
+		}()
+	}
+	giveUp()
+	if err := <-gaveUp; !errors.Is(err, context.Canceled) {
+		t.Fatalf("a cancelled wait = %v, want context.Canceled", err)
+	}
+	for h.overview(t)["slow"].Queued == false {
+		time.Sleep(time.Millisecond)
+	}
+	close(release)
+	a, b := <-waited, <-waited
+	if a.ID == "" || a.ID != b.ID {
+		t.Fatalf("waiters got runs %q and %q, want the same queued run", a.ID, b.ID)
+	}
+	h.clock.idle(t)
+	if n := runs.Load(); n != 2 {
+		t.Fatalf("ran %d times, want the scheduled run and one queued run", n)
+	}
+}
+
+func TestRunWaitEndsWhenTheRunnerStops(t *testing.T) {
+	daily, err := Daily("03:00")
+	if err != nil {
+		t.Fatal(err)
+	}
+	r, err := NewRunner(NewStore(openDB(t)), []Task{{Name: "nightly", Schedule: daily, Run: func(context.Context) (Result, error) { return Result{}, nil }}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.Start(context.Background())
+	r.Stop()
+	if _, err := r.RunWait(context.Background(), "nightly"); !errors.Is(err, ErrStopped) {
+		t.Fatalf("RunWait after Stop = %v, want ErrStopped", err)
 	}
 }
 
@@ -413,6 +598,7 @@ func TestNewRunnerRefusesBadTasks(t *testing.T) {
 		{"no schedule", []Task{{Name: "a", Run: ok}}},
 		{"no run", []Task{{Name: "a", Schedule: hourly}}},
 		{"twice", []Task{{Name: "a", Schedule: hourly, Run: ok}, {Name: "a", Schedule: hourly, Run: ok}}},
+		{"negative retry", []Task{{Name: "a", Schedule: hourly, Run: ok, RetryAfter: -time.Minute}}},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -442,4 +628,19 @@ func TestStopBeforeStartIsSafe(t *testing.T) {
 		t.Fatal(err)
 	}
 	r.Stop()
+}
+
+// The overview names each task by its label, or by its name when it has none.
+func TestOverviewLabelsTheTasks(t *testing.T) {
+	daily, err := Daily("03:00")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ok := func(context.Context) (Result, error) { return Result{}, nil }
+	h := start(t, []Task{{Name: "backup", Label: "Backup", Schedule: daily, Run: ok}, {Name: "plain", Schedule: daily, Run: ok}})
+	h.clock.idle(t)
+	ov := h.overview(t)
+	if ov["backup"].Label != "Backup" || ov["plain"].Label != "plain" {
+		t.Fatalf("labels = %q, %q, want Backup and plain", ov["backup"].Label, ov["plain"].Label)
+	}
 }

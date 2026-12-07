@@ -49,23 +49,6 @@ func (q *Queries) GetPrice(ctx context.Context, arg GetPriceParams) (LlmPrice, e
 	return i, err
 }
 
-const getSyncStatus = `-- name: GetSyncStatus :one
-SELECT last_success_at, last_failure_at, last_error FROM llm_price_sync WHERE id = 1
-`
-
-type GetSyncStatusRow struct {
-	LastSuccessAt sql.NullString
-	LastFailureAt sql.NullString
-	LastError     sql.NullString
-}
-
-func (q *Queries) GetSyncStatus(ctx context.Context) (GetSyncStatusRow, error) {
-	row := q.db.QueryRowContext(ctx, getSyncStatus)
-	var i GetSyncStatusRow
-	err := row.Scan(&i.LastSuccessAt, &i.LastFailureAt, &i.LastError)
-	return i, err
-}
-
 const insertCall = `-- name: InsertCall :exec
 
 INSERT INTO llm_calls (called_at, task, provider, model, household_id, input_tokens, output_tokens, latency_ms, outcome, error, cost_micros)
@@ -86,7 +69,7 @@ type InsertCallParams struct {
 	CostMicros   sql.NullInt64
 }
 
-// LLM calls, prices and the price sync (ADR-00058). Per deployment: the
+// LLM calls and prices (ADR-00058). Per deployment: the
 // household is a column of the record, not a scope of the query.
 func (q *Queries) InsertCall(ctx context.Context, arg InsertCallParams) error {
 	_, err := q.db.ExecContext(ctx, insertCall,
@@ -195,31 +178,6 @@ func (q *Queries) RecentFailures(ctx context.Context, arg RecentFailuresParams) 
 		return nil, err
 	}
 	return items, nil
-}
-
-const recordSyncFailure = `-- name: RecordSyncFailure :exec
-INSERT INTO llm_price_sync (id, last_failure_at, last_error) VALUES (1, ?, ?)
-ON CONFLICT (id) DO UPDATE SET last_failure_at = excluded.last_failure_at, last_error = excluded.last_error
-`
-
-type RecordSyncFailureParams struct {
-	LastFailureAt sql.NullString
-	LastError     sql.NullString
-}
-
-func (q *Queries) RecordSyncFailure(ctx context.Context, arg RecordSyncFailureParams) error {
-	_, err := q.db.ExecContext(ctx, recordSyncFailure, arg.LastFailureAt, arg.LastError)
-	return err
-}
-
-const recordSyncSuccess = `-- name: RecordSyncSuccess :exec
-INSERT INTO llm_price_sync (id, last_success_at) VALUES (1, ?)
-ON CONFLICT (id) DO UPDATE SET last_success_at = excluded.last_success_at
-`
-
-func (q *Queries) RecordSyncSuccess(ctx context.Context, lastSuccessAt sql.NullString) error {
-	_, err := q.db.ExecContext(ctx, recordSyncSuccess, lastSuccessAt)
-	return err
 }
 
 const setManualPrice = `-- name: SetManualPrice :exec

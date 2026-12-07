@@ -8,12 +8,11 @@ import (
 	"fmt"
 	"log/slog"
 	"path/filepath"
-	"sync"
-	"time"
 
 	"github.com/kaecyra/gobbler/internal/backup"
 	"github.com/kaecyra/gobbler/internal/config"
 	"github.com/kaecyra/gobbler/internal/db"
+	"github.com/kaecyra/gobbler/internal/maintenance"
 )
 
 // backupDirName is the snapshot directory inside the data directory.
@@ -36,6 +35,9 @@ var backupCommand = command{
 	},
 }
 
+// backupNow runs the backup task once through a maintenance runner of its
+// own, so the run is recorded and logged as a scheduled one is (ADR-00061),
+// and returns the run's error when it failed.
 func backupNow(ctx context.Context, cfg config.Config) (err error) {
 	d, err := db.Open(ctx, cfg)
 	if err != nil {
@@ -46,12 +48,37 @@ func backupNow(ctx context.Context, cfg config.Config) (err error) {
 			err = errors.Join(err, fmt.Errorf("close database: %w", cerr))
 		}
 	}()
-	r, err := newBackupRunner(cfg, d)
+	task, err := backupTask(ctx, cfg, d)
 	if err != nil {
 		return err
 	}
-	_, err = r.Run(ctx)
-	return err
+	r, err := maintenance.NewRunner(maintenance.NewStore(d), []maintenance.Task{task}, maintenance.WithLogger(slog.Default()))
+	if err != nil {
+		return err
+	}
+	r.Start(ctx)
+	defer r.Stop() // before the database closes
+	run, err := r.RunWait(ctx, backup.TaskName)
+	if err != nil {
+		return err
+	}
+	if run.Outcome == maintenance.OutcomeFailed {
+		return fmt.Errorf("backup failed: %s", run.Error)
+	}
+	return nil
+}
+
+// backupTask is the nightly backup as a maintenance task, daily at the
+// configured time (GOBBLER_BACKUP_SCHEDULE).
+func backupTask(ctx context.Context, cfg config.Config, d *sql.DB) (maintenance.Task, error) {
+	r, err := newBackupRunner(cfg, d)
+	if err != nil {
+		return maintenance.Task{}, err
+	}
+	if !cfg.Backup.S3.Configured() {
+		slog.InfoContext(ctx, "no S3 endpoint configured; backups stay local", "dir", r.Dir)
+	}
+	return r.Task(cfg.Backup.Schedule)
 }
 
 // newBackupRunner wires the job from configuration. Without an S3 endpoint
@@ -74,46 +101,8 @@ func newBackupRunner(cfg config.Config, d *sql.DB) (*backup.Runner, error) {
 	return r, nil
 }
 
-// backupService is the running backup schedule. Runner is the one job the
-// scheduler uses; a manual "back up now" or a status read must go through the
-// same Runner so runs are serialised and status is the live state (ADR-00010).
-type backupService struct {
-	Runner *backup.Runner
-	stop   func()
-}
-
-// Stop ends the schedule and waits for it to exit. Call it before closing the
-// database, including on error paths where the serve context is still live.
-func (b *backupService) Stop() { b.stop() }
-
-// startBackups runs the daily schedule in the background until ctx ends or
-// Stop is called. A failed night is logged by the job and does not stop the app.
-func startBackups(ctx context.Context, cfg config.Config, d *sql.DB) (*backupService, error) {
-	r, err := newBackupRunner(cfg, d)
-	if err != nil {
-		return nil, err
-	}
-	if !cfg.Backup.S3.Configured() {
-		slog.InfoContext(ctx, "no S3 endpoint configured; backups stay local", "dir", r.Dir)
-	}
-	return runSchedule(ctx, r, cfg.Backup.Schedule, backup.ScheduleDeps{
-		Now:   time.Now,
-		Sleep: backup.SleepContext,
-	}), nil
-}
-
-// runSchedule drives r from the schedule in deps; deps.Run is set to r.Run.
-func runSchedule(ctx context.Context, r *backup.Runner, schedule string, deps backup.ScheduleDeps) *backupService {
-	deps.Run = func(ctx context.Context) error { _, err := r.Run(ctx); return err }
-	ctx, cancel := context.WithCancel(ctx)
-	var wg sync.WaitGroup
-	wg.Add(1)
-	go func() {
-		defer wg.Done()
-		err := backup.Schedule(ctx, schedule, deps)
-		if !errors.Is(err, context.Canceled) { // Schedule never returns nil
-			slog.ErrorContext(ctx, "backup schedule stopped", "error", err.Error())
-		}
-	}()
-	return &backupService{Runner: r, stop: func() { cancel(); wg.Wait() }}
+// backupStatuses reads the backup's status from the backup task's runs, for
+// the Deployment page, the operator overview and the health check.
+func backupStatuses(cfg config.Config, d *sql.DB) backup.Statuses {
+	return backup.Statuses{Runs: maintenance.NewStore(d), Remote: cfg.Backup.S3.Configured()}
 }

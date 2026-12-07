@@ -104,11 +104,21 @@ func TestHistories(t *testing.T) {
 	if !a.LastSuccess.Started.Equal(base) || !a.LastSuccess.Finished.Equal(base.Add(time.Second)) {
 		t.Errorf("a1 times = %v..%v", a.LastSuccess.Started, a.LastSuccess.Finished)
 	}
-	if b := h["b"]; b.LastSuccess != nil || len(b.Recent) != 1 || b.Recent[0].Error != "nope" {
+	if a.LastFailure == nil || a.LastFailure.ID != "a3" {
+		t.Fatalf("a last failure = %+v, want a3", a.LastFailure)
+	}
+	if b := h["b"]; b.LastSuccess != nil || len(b.Recent) != 1 || b.Recent[0].Error != "nope" || b.LastFailure == nil || b.LastFailure.ID != "b1" {
 		t.Fatalf("b = %+v, want one failed run and no success", b)
 	}
-	if c := h["c"]; c.LastSuccess != nil || len(c.Recent) != 0 {
+	if c := h["c"]; c.LastSuccess != nil || c.LastFailure != nil || len(c.Recent) != 0 {
 		t.Fatalf("c = %+v, want nothing", c)
+	}
+	one, err := s.History(ctx, "a", 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(one.Recent) != 0 || one.LastSuccess == nil || one.LastSuccess.ID != "a1" || one.LastFailure == nil || one.LastFailure.ID != "a3" {
+		t.Fatalf("History(a, 0) = %+v, want no recent runs, a1 and a3", one)
 	}
 }
 

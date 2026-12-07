@@ -25,9 +25,11 @@ func testContext(t *testing.T) context.Context {
 
 func serveConfig(t *testing.T) config.Config {
 	t.Helper()
-	return config.Config{Server: config.Server{
-		ListenAddr: "127.0.0.1:0", DataDir: t.TempDir(), DevAuthBypass: true,
-	}}
+	return config.Config{
+		Server: config.Server{ListenAddr: "127.0.0.1:0", DataDir: t.TempDir(), DevAuthBypass: true},
+		// config.Load's default; serve's backup task is daily at this time.
+		Backup: config.Backup{Schedule: "03:00", LocalRetention: 7, RemoteRetention: 30},
+	}
 }
 
 func TestServeFailedMigrationNeverListens(t *testing.T) {
@@ -102,6 +104,7 @@ func TestServeWiresSignIn(t *testing.T) {
 		Server:  config.Server{ListenAddr: "127.0.0.1:0", DataDir: t.TempDir()},
 		OIDC:    config.OIDC{Issuer: "https://issuer.invalid", ClientID: "c", PublicBaseURL: "https://gobbler.test"},
 		Session: config.Session{Lifetime: time.Hour},
+		Backup:  serveConfig(t).Backup,
 	}
 	addrc := make(chan string, 1)
 	live := func(ctx context.Context, addr string) (net.Listener, error) {

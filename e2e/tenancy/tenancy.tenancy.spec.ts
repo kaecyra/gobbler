@@ -146,7 +146,7 @@ const PROBES: Probe[] = [
   refusedToBoth('GET', () => '/operator/settings'),
   // The deployment page's old address, which redirects an operator alone.
   refusedToBoth('GET', () => '/settings'),
-  refusedToBoth('POST', () => '/operator/settings/backup'),
+  refusedToBoth('POST', () => '/operator/settings/maintenance/backup/run'),
   refusedToBoth('POST', () => '/operator/settings/secrets/mail/password/clear'),
   refusedToBoth('POST', () => '/operator/settings/values/mail'),
   refusedToBoth('GET', () => '/operator'),

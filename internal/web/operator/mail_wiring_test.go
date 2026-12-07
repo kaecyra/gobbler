@@ -2,7 +2,6 @@ package operator_test
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"io"
 	"log/slog"
@@ -33,13 +32,10 @@ func (m *recordingMailer) SendInvitation(_ context.Context, in mail.InvitationEm
 	return m.err
 }
 
-// idleBackup is a backup job that has never run.
+// idleBackup is a backup that has never run.
 type idleBackup struct{}
 
-func (idleBackup) Status() backup.Status { return backup.Status{} }
-func (idleBackup) Run(context.Context) (backup.Result, error) {
-	return backup.Result{}, errors.New("not used")
-}
+func (idleBackup) Read(context.Context) (backup.Status, error) { return backup.Status{}, nil }
 
 // Through the real router: an operator's invitation is emailed by the mailer
 // the server was given, a failed send leaves it pending with the error on the

@@ -231,11 +231,12 @@ func mountHouseholds(r chi.Router, d Deps) {
 func mountOperator(r chi.Router, d Deps, households operator.Households, admin operator.HouseholdAdmin) {
 	cat, err := apicatalog.New(apicatalog.Deps{Catalog: apicatalog.NewStore(d.DB), Members: apihouseholds.NewStore(d.DB), Operators: d.Config.Operator})
 	if err == nil && d.Backup == nil {
-		err = errors.New("the backup job is required")
+		err = errors.New("the backup status reader is required")
 	}
 	if err != nil {
-		// Production always passes the backup job (cmd/gobbler); a router
-		// built without one serves this error rather than a nil dereference.
+		// Production always passes the backup status reader (cmd/gobbler); a
+		// router built without one serves this error rather than a nil
+		// dereference.
 		log := d.Logger
 		if log == nil {
 			log = slog.Default()

@@ -59,7 +59,13 @@ func (f fakeSuggestions) OperatorListSuggestedIngredients(context.Context) ([]ap
 
 type fakeBackup backup.Status
 
-func (f fakeBackup) Status() backup.Status { return backup.Status(f) }
+func (f fakeBackup) Read(context.Context) (backup.Status, error) { return backup.Status(f), nil }
+
+type unreadableBackup struct{}
+
+func (unreadableBackup) Read(context.Context) (backup.Status, error) {
+	return backup.Status{}, errors.New("database is locked")
+}
 
 func serveOverview(t *testing.T, d Deps, asOperator bool) *httptest.ResponseRecorder {
 	t.Helper()
@@ -102,5 +108,14 @@ func TestOverviewFailsLoudWhenTheCatalogFails(t *testing.T) {
 	rec := serveOverview(t, Deps{Households: fakeHouseholds{}, Suggestions: fakeSuggestions{err: errors.New("db gone")}, Backup: fakeBackup{}}, true)
 	if rec.Code < http.StatusInternalServerError {
 		t.Errorf("= %d, want a 5xx rather than an overview with a guessed count", rec.Code)
+	}
+}
+
+// A backup status that cannot be read fails the overview, rather than showing
+// a guess about the backup.
+func TestOverviewFailsLoudWhenTheBackupCannotBeRead(t *testing.T) {
+	rec := serveOverview(t, Deps{Households: fakeHouseholds{}, Suggestions: fakeSuggestions{}, Backup: unreadableBackup{}}, true)
+	if rec.Code < http.StatusInternalServerError {
+		t.Errorf("= %d, want a 5xx rather than an overview with a guessed backup line", rec.Code)
 	}
 }

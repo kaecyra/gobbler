@@ -4,12 +4,15 @@ import (
 	"context"
 	"database/sql"
 	"errors"
-	"log/slog"
-	"sync"
+	"fmt"
 	"time"
 
+	"github.com/kaecyra/gobbler/internal/maintenance"
 	"github.com/kaecyra/gobbler/internal/store"
 )
+
+// sweepsTaskName is the maintenance task of the proposal and picture sweeps.
+const sweepsTaskName = "sweeps"
 
 // proposalSweepEvery is how often finished proposals are cleared out and old
 // pending ones expire. A proposal's lifetimes are counted in days
@@ -17,27 +20,20 @@ import (
 // they need and cheap: the sweep reads only the proposals table.
 const proposalSweepEvery = time.Hour
 
-// proposalSweeper is what the sweep calls on the store.
-type proposalSweeper interface {
-	Sweep(ctx context.Context) (store.SweepResult, error)
-}
-
-// proposalSweeps runs the proposal sweep in the background.
-type proposalSweeps struct {
-	stop func()
-}
-
-// Stop ends the sweeps and waits for one in progress, so the database can close.
-func (p proposalSweeps) Stop() { p.stop() }
-
-// startProposalSweeps sweeps the proposals table now, at start-up, and then
-// every proposalSweepEvery until ctx ends or Stop is called (ADR-00035), with
-// the pictures offered on edit pages that have expired (ADR-00051). A sweep
-// that fails is logged and tried again at the next tick: it is housekeeping,
-// nothing a person is waiting on, and an expired proposal that lingers an hour
-// longer harms no one. pictures nil leaves the picture objects and rows alone.
-func startProposalSweeps(ctx context.Context, d *sql.DB, pictures pictureReaper) proposalSweeps {
-	return runProposalSweeps(ctx, pictureSweeper{proposals: store.New(d), db: d, pictures: pictures}, proposalSweepEvery)
+// sweepsTask sweeps the proposals table at start-up and then every
+// proposalSweepEvery (ADR-00035), removing the picture candidates of the drafts
+// it prunes (ADR-00039) and the pictures offered on edit pages that have
+// expired (ADR-00051). A failed sweep is recorded and tried again at the next
+// run: it is housekeeping, nothing a person is waiting on, and an expired
+// proposal that lingers an hour longer harms no one. pictures nil leaves the
+// picture objects and rows alone.
+func sweepsTask(d *sql.DB, pictures pictureReaper) (maintenance.Task, error) {
+	every, err := maintenance.Every(proposalSweepEvery)
+	if err != nil {
+		return maintenance.Task{}, err
+	}
+	s := pictureSweeper{proposals: store.New(d), db: d, pictures: pictures}
+	return maintenance.Task{Name: sweepsTaskName, Label: "Draft and picture clean-up", Schedule: every, Run: s.run}, nil
 }
 
 // pictureReaper is what the sweep calls on the picture package's reaper
@@ -63,48 +59,34 @@ type pictureSweeper struct {
 	pictures  pictureReaper
 }
 
-func (p pictureSweeper) Sweep(ctx context.Context) (store.SweepResult, error) {
+// sweepResult is what one sweep changed.
+type sweepResult struct {
+	store.SweepResult
+	// Pictures are the offered pictures deleted.
+	Pictures int
+}
+
+func (p pictureSweeper) Sweep(ctx context.Context) (sweepResult, error) {
 	if p.pictures == nil {
-		return p.proposals.SweepWithPictures(ctx, nil)
+		res, err := p.proposals.SweepWithPictures(ctx, nil)
+		return sweepResult{SweepResult: res}, err
 	}
 	// Both run whatever the other did: a failing proposal sweep must not keep
 	// expired offered pictures, or the reverse.
 	res, proposalErr := p.proposals.SweepWithPictures(ctx, p.pictures)
 	n, foundErr := p.pictures.SweepFound(ctx, p.db, time.Now())
-	if n > 0 {
-		slog.InfoContext(ctx, "offered picture sweep", "deleted", n)
-	}
-	return res, errors.Join(proposalErr, foundErr)
+	return sweepResult{SweepResult: res, Pictures: n}, errors.Join(proposalErr, foundErr)
 }
 
-func runProposalSweeps(ctx context.Context, s proposalSweeper, every time.Duration) proposalSweeps {
-	ctx, cancel := context.WithCancel(ctx)
-	var wg sync.WaitGroup
-	wg.Add(1)
-	go func() {
-		defer wg.Done()
-		t := time.NewTicker(every)
-		defer t.Stop()
-		for {
-			sweepProposals(ctx, s)
-			select {
-			case <-ctx.Done():
-				return
-			case <-t.C:
-			}
-		}
-	}()
-	return proposalSweeps{stop: func() { cancel(); wg.Wait() }}
-}
-
-func sweepProposals(ctx context.Context, s proposalSweeper) {
-	res, err := s.Sweep(ctx)
-	switch {
-	case ctx.Err() != nil:
-		return
-	case err != nil:
-		slog.ErrorContext(ctx, "proposal sweep failed; trying again next time", "error", err.Error())
-	case res.Expired > 0 || res.Deleted > 0:
-		slog.InfoContext(ctx, "proposal sweep", "expired", res.Expired, "deleted", res.Deleted)
+// run is the sweeps task: one sweep, reported as the proposals it expired and
+// deleted and the offered pictures it removed.
+func (p pictureSweeper) run(ctx context.Context) (maintenance.Result, error) {
+	res, err := p.Sweep(ctx)
+	if err != nil {
+		return maintenance.Result{}, err
 	}
+	return maintenance.Result{
+		Summary: fmt.Sprintf("Proposals: %d expired, %d deleted. Offered pictures: %d removed.", res.Expired, res.Deleted, res.Pictures),
+		Counts:  map[string]int64{"expired": int64(res.Expired), "deleted": int64(res.Deleted), "pictures": int64(res.Pictures)},
+	}, nil
 }

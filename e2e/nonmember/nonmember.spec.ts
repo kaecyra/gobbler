@@ -36,7 +36,7 @@ test.describe('an authenticated non-member', () => {
   });
 
   test('is refused a write as well', async ({ request }) => {
-    const res = await request.post('/operator/settings/backup');
+    const res = await request.post('/operator/settings/maintenance/backup/run');
     expect(res.status()).toBe(403);
     expect(await res.text()).toContain(NOT_A_MEMBER);
   });

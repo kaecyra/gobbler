@@ -71,17 +71,6 @@ func serve(ctx context.Context, cfg config.Config, migrations fs.FS, listen list
 	if err != nil {
 		return fmt.Errorf("open media storage: %w", err)
 	}
-	sweeps := startProposalSweeps(ctx, d, picture.NewReaper(pictureMedia, slog.Default()))
-	defer sweeps.Stop() // before the database closes
-
-	backups, err := startBackups(ctx, cfg, d)
-	if err != nil {
-		return err
-	}
-	defer backups.Stop()
-	// backups.Runner is the live job: hand it to anything that triggers a
-	// backup or reads its status, never build a second Runner.
-
 	// The Deployment page lists the settings integrations register: the LLM
 	// (ADR-00056) and mail (ADR-00055).
 	integrationSettings, err := openSettings(ctx, cfg, d, slog.Default())
@@ -89,12 +78,14 @@ func serve(ctx context.Context, cfg config.Config, migrations fs.FS, listen list
 		return err
 	}
 
-	deps := web.Deps{Config: cfg, DB: d, Media: pictureMedia, Backup: backups.Runner, BackupSecrets: backupSecrets(cfg), HealthDetails: settings.HealthDetails(backups.Runner)}
+	// The backup's status is read from its task's runs (ADR-00061).
+	backups := backupStatuses(cfg, d)
+	deps := web.Deps{Config: cfg, DB: d, Media: pictureMedia, Backup: backups, BackupSecrets: backupSecrets(cfg), HealthDetails: settings.HealthDetails(backups, slog.Default())}
 	// The LLM is read from the same settings on every call, so a change on the
 	// Deployment page is in force on the next one (ADR-00056).
 	//
 	// Every call is recorded with its cost, and the model prices are synced
-	// daily from OpenRouter (ADR-00058).
+	// daily from OpenRouter by a maintenance task (ADR-00058).
 	usage := llmusage.New(d, llmusage.Configured{Values: integrationSettings})
 	llmRouter := router.New(integrationSettings, slog.Default(), router.WithRecorder(usage))
 	deps.LLM = llmRouter
@@ -103,8 +94,6 @@ func serve(ctx context.Context, cfg config.Config, migrations fs.FS, listen list
 	deps.Descriptions = newDescriptions(cfg, integrationSettings, slog.Default())
 	priceSyncer := llmusage.NewSyncer(usage, cfg.LLMUsage.OpenRouterURL, slog.Default())
 	deps.LLMUsage, deps.PriceSync = usage, priceSyncer
-	priceSync := startPriceSync(ctx, dueSyncer{store: usage, syncer: priceSyncer}, priceSyncCheckEvery)
-	defer priceSync.Stop() // before the database closes
 	deps.Integrations = settings.Integrations{Store: integrationSettings, Sections: []settings.Section{
 		settings.LLMSection(settings.LLMDeps{Values: integrationSettings, Models: llmRouter}),
 		settings.MailSection(),
@@ -112,8 +101,11 @@ func serve(ctx context.Context, cfg config.Config, migrations fs.FS, listen list
 		settings.SignupSection(),
 	}}
 	// The maintenance runner runs every task maintenanceTasks registers, one at
-	// a time, and the Deployment page lists them with Run now (ADR-00061).
-	maintenanceRunner, err := startMaintenance(ctx, taskDeps{db: d}, integrationSettings)
+	// a time: the backup, the proposal and picture sweeps and the price sync.
+	// The Deployment page lists them with Run now (ADR-00061).
+	maintenanceRunner, err := startMaintenance(ctx, taskDeps{
+		cfg: cfg, db: d, pictures: picture.NewReaper(pictureMedia, slog.Default()), prices: priceSyncer,
+	}, integrationSettings)
 	if err != nil {
 		return err
 	}

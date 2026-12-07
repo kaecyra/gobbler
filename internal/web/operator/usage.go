@@ -19,8 +19,8 @@ import (
 const UsagePath = Pattern + "/usage"
 
 // Usage is what the usage page reads and sets: the report over a window, the
-// price list and the sync status, and the operator's prices. *llmusage.Store
-// satisfies it.
+// price list and the sync status, read from the price sync task's runs
+// (ADR-00061), and the operator's prices. *llmusage.Store satisfies it.
 type Usage interface {
 	Report(ctx context.Context, w llmusage.Window) (llmusage.Report, error)
 	Prices(ctx context.Context) ([]llmusage.PriceRow, error)
@@ -29,7 +29,9 @@ type Usage interface {
 	ClearPrice(ctx context.Context, provider, model string) error
 }
 
-// PriceSyncer fetches model prices now. *llmusage.Syncer satisfies it.
+// PriceSyncer syncs model prices now. *llmusage.Syncer satisfies it; serve has
+// it run the price sync task through the maintenance runner, so a sync asked
+// for here is recorded like the daily one.
 type PriceSyncer interface {
 	Sync(ctx context.Context) error
 }
@@ -121,9 +123,9 @@ func (h *handler) syncPrices(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	win := formWindow(r)
-	// A failed sync is logged and recorded by the syncer, and the page shows it
-	// as the last failure; the redirect lands on it. Anything else, such as a
-	// failure that could not be recorded, is an error.
+	// A failed sync is recorded as a failed run of the price sync task, and the
+	// page shows it as the last failure; the redirect lands on it. Anything
+	// else, such as a sync that could not be run, is an error.
 	if err := h.PriceSync.Sync(r.Context()); err != nil && !errors.Is(err, llmusage.ErrSyncFailed) {
 		layout.Fail(w, r, err)
 		return
@@ -264,6 +266,17 @@ func costCell(t llmusage.Totals) string {
 	return llmusage.FormatCost(t.CostMicros)
 }
 
+// costStat is a cost as a stat: the cost cell, and when some of the calls but
+// not all had no price, a note that they are left out of it. The usage page's
+// cost and each household's recent cost read the same way.
+func costStat(t llmusage.Totals) stat {
+	s := stat{Value: costCell(t)}
+	if t.Unpriced > 0 && t.Unpriced < t.Calls {
+		s.Note = number(t.Unpriced) + " unpriced, not in this total"
+	}
+	return s
+}
+
 func rowOf(t llmusage.Totals) usageRow {
 	return usageRow{
 		Calls: number(t.Calls), In: number(t.InputTokens), Out: number(t.OutputTokens),
@@ -282,10 +295,8 @@ func newUsageView(rep llmusage.Report, prices []llmusage.PriceRow, st llmusage.S
 	}
 
 	t := rep.Totals
-	cost := stat{TestID: "usage-cost", Label: "Cost", Value: costCell(t)}
-	if t.Unpriced > 0 && t.Unpriced < t.Calls {
-		cost.Note = number(t.Unpriced) + " unpriced, not in this total"
-	}
+	cost := costStat(t)
+	cost.TestID, cost.Label = "usage-cost", "Cost"
 	failed := stat{TestID: "usage-failed", Label: "Failed", Value: number(t.Failed)}
 	if t.Calls > 0 {
 		failed.Note = strconv.FormatFloat(t.FailedShare()*100, 'f', 1, 64) + "% of calls"

@@ -41,6 +41,40 @@ func (q *Queries) InsertRun(ctx context.Context, arg InsertRunParams) error {
 	return err
 }
 
+const lastFailure = `-- name: LastFailure :one
+SELECT run_id, task, started_at, finished_at, outcome, summary, counts, error
+FROM maintenance_runs WHERE task = ? AND outcome = 'failed'
+ORDER BY started_at DESC, id DESC
+LIMIT 1
+`
+
+type LastFailureRow struct {
+	RunID      string
+	Task       string
+	StartedAt  string
+	FinishedAt string
+	Outcome    string
+	Summary    string
+	Counts     string
+	Error      string
+}
+
+func (q *Queries) LastFailure(ctx context.Context, task string) (LastFailureRow, error) {
+	row := q.db.QueryRowContext(ctx, lastFailure, task)
+	var i LastFailureRow
+	err := row.Scan(
+		&i.RunID,
+		&i.Task,
+		&i.StartedAt,
+		&i.FinishedAt,
+		&i.Outcome,
+		&i.Summary,
+		&i.Counts,
+		&i.Error,
+	)
+	return i, err
+}
+
 const lastSuccess = `-- name: LastSuccess :one
 SELECT run_id, task, started_at, finished_at, outcome, summary, counts, error
 FROM maintenance_runs WHERE task = ? AND outcome = 'ok'

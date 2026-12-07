@@ -18,3 +18,9 @@ SELECT run_id, task, started_at, finished_at, outcome, summary, counts, error
 FROM maintenance_runs WHERE task = ? AND outcome = 'ok'
 ORDER BY started_at DESC, id DESC
 LIMIT 1;
+
+-- name: LastFailure :one
+SELECT run_id, task, started_at, finished_at, outcome, summary, counts, error
+FROM maintenance_runs WHERE task = ? AND outcome = 'failed'
+ORDER BY started_at DESC, id DESC
+LIMIT 1;

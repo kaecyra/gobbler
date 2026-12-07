@@ -192,13 +192,6 @@ type LlmPrice struct {
 	UpdatedAt    string
 }
 
-type LlmPriceSync struct {
-	ID            int64
-	LastSuccessAt sql.NullString
-	LastFailureAt sql.NullString
-	LastError     sql.NullString
-}
-
 type MadeIt struct {
 	ID          int64
 	HouseholdID int64

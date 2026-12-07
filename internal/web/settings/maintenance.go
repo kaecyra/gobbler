@@ -43,7 +43,8 @@ type maintenanceView struct {
 }
 
 type taskView struct {
-	Name, Schedule string
+	// Name keys the task's forms and ids; Label is what the page calls it.
+	Name, Label, Schedule string
 	// State is "Running", "Queued" or empty.
 	State string
 	// Recent are the latest runs, newest first; the first is the last run.
@@ -77,7 +78,7 @@ func (h *handler) maintenanceView(ctx context.Context, problem string) (maintena
 	}
 	for _, st := range sts {
 		tv := taskView{
-			Name: st.Name, Schedule: st.Schedule,
+			Name: st.Name, Label: st.Label, Schedule: st.Schedule,
 			RunAction:  maintenancePath + "/" + st.Name + "/run",
 			PushAction: maintenancePath + "/" + st.Name + "/push-url",
 		}
@@ -111,7 +112,7 @@ func (h *handler) runView(r maintenance.Run) runView {
 	v := runView{
 		Started: r.Started.UTC().Format(timeLayout),
 		Outcome: string(r.Outcome),
-		Took:    r.Finished.Sub(r.Started).Round(time.Second).String(),
+		Took:    tookText(r.Finished.Sub(r.Started)),
 		Summary: r.Summary,
 	}
 	if r.Outcome == maintenance.OutcomeFailed {
@@ -119,6 +120,15 @@ func (h *handler) runView(r maintenance.Run) runView {
 		v.Summary = h.redact(r.Error)
 	}
 	return v
+}
+
+// tookText is how long a run took, to the second; "<1s" for a run that took
+// less, which rounding would show as 0s.
+func tookText(d time.Duration) string {
+	if d < time.Second {
+		return "<1s"
+	}
+	return d.Round(time.Second).String()
 }
 
 // task returns the name in the URL when it is a registered task.
@@ -218,5 +228,10 @@ func (h *handler) maintenanceOutcome(w http.ResponseWriter, r *http.Request, sta
 		layout.WriteError(w, r, err)
 		return
 	}
-	layout.Render(w, r, status, settingsPage(h.view(outcomeNone), iv, mv))
+	bv, err := h.view(r.Context())
+	if err != nil {
+		layout.WriteError(w, r, err)
+		return
+	}
+	layout.Render(w, r, status, settingsPage(bv, iv, mv))
 }

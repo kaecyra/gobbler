@@ -4,20 +4,34 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
-	"time"
 
 	"github.com/kaecyra/gobbler/internal/backup"
 	"github.com/kaecyra/gobbler/internal/config"
 	"github.com/kaecyra/gobbler/internal/db"
 )
 
-func TestBackupNowWritesLocalSnapshot(t *testing.T) {
+// The backup command takes a snapshot through the backup task and records the
+// run, so the Deployment page and the health check see it as they see a
+// scheduled one.
+func TestBackupNowWritesLocalSnapshotAndRecordsTheRun(t *testing.T) {
+	ctx := context.Background()
 	cfg := config.Config{}
 	cfg.Server.DataDir = t.TempDir()
 	cfg.Backup = config.Backup{Schedule: "03:30", LocalRetention: 3, RemoteRetention: 3}
+	d, err := db.Open(ctx, cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Migrate(ctx, d, db.Migrations()); err != nil {
+		t.Fatal(err)
+	}
+	if err := d.Close(); err != nil {
+		t.Fatal(err)
+	}
 
-	if err := backupNow(context.Background(), cfg); err != nil {
+	if err := backupNow(ctx, cfg); err != nil {
 		t.Fatal(err)
 	}
 	entries, err := os.ReadDir(filepath.Join(cfg.Server.DataDir, backupDirName))
@@ -33,87 +47,59 @@ func TestBackupNowWritesLocalSnapshot(t *testing.T) {
 	if snaps != 1 {
 		t.Fatalf("backup dir holds %v, want one snapshot", entries)
 	}
+
+	d, err = db.Open(ctx, cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = d.Close() })
+	st, err := backupStatuses(cfg, d).Read(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if st.LastSuccess.IsZero() || st.LastError != "" || st.Destination != backup.DestinationLocalOnly {
+		t.Fatalf("status after the command = %+v, want a recorded local success", st)
+	}
 }
 
-func TestStartBackupsStopsWithContext(t *testing.T) {
+// A run that fails makes the command fail with the run's error.
+func TestBackupNowFailsWithTheRunsError(t *testing.T) {
 	cfg := config.Config{}
 	cfg.Server.DataDir = t.TempDir()
 	cfg.Backup = config.Backup{Schedule: "03:30", LocalRetention: 3, RemoteRetention: 3}
-	ctx, cancel := context.WithCancel(context.Background())
-	d, err := db.Open(ctx, cfg)
-	if err != nil {
+	// The backup directory is a file, so no snapshot can be written into it.
+	if err := os.WriteFile(filepath.Join(cfg.Server.DataDir, backupDirName), nil, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	defer func() { _ = d.Close() }()
-
-	svc, err := startBackups(ctx, cfg, d)
-	if err != nil {
-		t.Fatal(err)
+	err := backupNow(context.Background(), cfg)
+	if err == nil || !strings.Contains(err.Error(), "backup failed") {
+		t.Fatalf("backupNow = %v, want the failed run's error", err)
 	}
-	defer cancel()
-	svc.Stop() // ctx is still live: wait must stop the schedule itself, not hang
 }
 
-func TestStartBackupsRejectsBadEndpoint(t *testing.T) {
+func TestBackupTaskRejectsBadEndpointAndSchedule(t *testing.T) {
 	cfg := config.Config{}
 	cfg.Backup.S3.Endpoint = "ftp://x"
-	if _, err := startBackups(context.Background(), cfg, nil); err == nil {
+	if _, err := backupTask(context.Background(), cfg, nil); err == nil {
 		t.Fatal("want error for unsupported endpoint scheme")
+	}
+	cfg = config.Config{}
+	cfg.Backup.Schedule = "25:00"
+	if _, err := backupTask(context.Background(), cfg, nil); err == nil {
+		t.Fatal("want error for a schedule of 25:00")
 	}
 }
 
-// The scheduler must drive the same Runner the service exposes: a second
-// Runner would split status and defeat the run lock.
-func TestScheduledRunUsesTheExposedRunner(t *testing.T) {
+// The backup task keeps GOBBLER_BACKUP_SCHEDULE's meaning: daily at that time.
+func TestBackupTaskRunsDailyAtTheConfiguredTime(t *testing.T) {
 	cfg := config.Config{}
 	cfg.Server.DataDir = t.TempDir()
-	cfg.Backup = config.Backup{Schedule: "03:30", LocalRetention: 3, RemoteRetention: 3}
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
-	d, err := db.Open(ctx, cfg)
+	cfg.Backup = config.Backup{Schedule: "04:15", LocalRetention: 3, RemoteRetention: 3}
+	task, err := backupTask(context.Background(), cfg, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer func() { _ = d.Close() }()
-	r, err := newBackupRunner(cfg, d)
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	slept := false
-	svc := runSchedule(ctx, r, cfg.Backup.Schedule, backup.ScheduleDeps{
-		Now: time.Now,
-		Sleep: func(ctx context.Context, _ time.Duration) error {
-			if !slept { // fire once immediately, then wait for shutdown
-				slept = true
-				return nil
-			}
-			<-ctx.Done()
-			return ctx.Err()
-		},
-	})
-	defer svc.Stop()
-	if svc.Runner != r {
-		t.Fatal("service exposes a different Runner than the one scheduled")
-	}
-
-	statusFile := filepath.Join(r.Dir, "status.json")
-	deadline := time.Now().Add(10 * time.Second)
-	for {
-		if _, err := os.Stat(statusFile); err == nil {
-			break
-		}
-		if time.Now().After(deadline) {
-			t.Fatal("scheduled run never completed")
-		}
-		time.Sleep(10 * time.Millisecond)
-	}
-	// Remove the persisted copy so only the Runner's live state can answer: a
-	// different Runner over this directory would report no success.
-	if err := os.Remove(statusFile); err != nil {
-		t.Fatal(err)
-	}
-	if svc.Runner.Status().LastSuccess.IsZero() {
-		t.Fatal("the exposed Runner has no record of the scheduled run")
+	if task.Name != backup.TaskName || task.Schedule.String() != "Daily at 04:15" {
+		t.Fatalf("task = %s %q, want %s daily at 04:15", task.Name, task.Schedule, backup.TaskName)
 	}
 }
