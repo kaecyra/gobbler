@@ -1,6 +1,7 @@
 package main
 
 import (
+	"fmt"
 	"slices"
 	"testing"
 
@@ -22,9 +23,15 @@ func TestServeRegistersTheBackupTheSweepsAndThePriceSync(t *testing.T) {
 	}
 	var got []string
 	for _, task := range tasks {
-		got = append(got, task.Name+": "+task.Schedule.String())
+		got = append(got, fmt.Sprintf("%s (%s): %s, retry %s", task.Name, task.Label, task.Schedule, task.RetryAfterFailure))
 	}
-	want := []string{backup.TaskName + ": Daily at 02:45", sweepsTaskName + ": Every hour", llmusage.TaskName + ": Every 24 hours"}
+	// The price sync retries a failure within the hour, as the hourly check
+	// that ran it before the runner did; the others wait for their schedule.
+	want := []string{
+		backup.TaskName + " (Backup): Daily at 02:45, retry 0s",
+		sweepsTaskName + " (Draft and picture clean-up): Every hour, retry 0s",
+		llmusage.TaskName + " (LLM price sync): Every 24 hours, retry 1h0m0s",
+	}
 	if !slices.Equal(got, want) {
 		t.Fatalf("tasks = %q, want %q", got, want)
 	}

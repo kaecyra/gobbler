@@ -43,6 +43,8 @@ const (
 	maxListingBytes = 16 << 20
 	// SyncEvery is the interval of the sync's task: once a day (ADR-00058).
 	SyncEvery = 24 * time.Hour
+	// SyncRetryAfter is how soon a failed sync is tried again.
+	SyncRetryAfter = time.Hour
 )
 
 // openRouterPrefix is what OpenRouter puts before the provider's own model id.

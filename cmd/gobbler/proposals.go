@@ -33,7 +33,7 @@ func sweepsTask(d *sql.DB, pictures pictureReaper) (maintenance.Task, error) {
 		return maintenance.Task{}, err
 	}
 	s := pictureSweeper{proposals: store.New(d), db: d, pictures: pictures}
-	return maintenance.Task{Name: sweepsTaskName, Schedule: every, Run: s.run}, nil
+	return maintenance.Task{Name: sweepsTaskName, Label: "Draft and picture clean-up", Schedule: every, Run: s.run}, nil
 }
 
 // pictureReaper is what the sweep calls on the picture package's reaper

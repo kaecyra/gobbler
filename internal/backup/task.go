@@ -24,7 +24,7 @@ func (r *Runner) Task(hhmm string) (maintenance.Task, error) {
 	if err != nil {
 		return maintenance.Task{}, fmt.Errorf("backup schedule: %w", err)
 	}
-	return maintenance.Task{Name: TaskName, Schedule: schedule, Run: r.RunTask}, nil
+	return maintenance.Task{Name: TaskName, Label: "Backup", Schedule: schedule, Run: r.RunTask}, nil
 }
 
 // RunTask runs the backup once and reports the snapshot's size, whether it was

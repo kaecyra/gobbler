@@ -184,6 +184,7 @@ func (r *Runner) Tasks() []string {
 // Status is a task as the Deployment page shows it.
 type Status struct {
 	Name     string
+	Label    string
 	Schedule string
 	// Running is true while the task runs, Queued while a Run now waits.
 	Running, Queued bool
@@ -205,7 +206,7 @@ func (r *Runner) Overview(ctx context.Context, recent int) ([]Status, error) {
 	out := make([]Status, len(r.tasks))
 	for i, t := range r.tasks {
 		out[i] = Status{
-			Name: t.Name, Schedule: t.Schedule.String(),
+			Name: t.Name, Label: t.label(), Schedule: t.Schedule.String(),
 			Running: r.running == t.Name, Queued: r.pending[t.Name] != nil,
 			History: hist[t.Name],
 		}
@@ -215,6 +216,9 @@ func (r *Runner) Overview(ctx context.Context, recent int) ([]Status, error) {
 
 func (r *Runner) loop(ctx context.Context) {
 	next := make([]time.Time, len(r.tasks))
+	// retrying marks a task whose next run is a retry after a failure, so a
+	// success in between puts it back on its schedule.
+	retrying := make([]bool, len(r.tasks))
 	start := r.now()
 	for i, t := range r.tasks {
 		next[i] = t.Schedule.first(start)
@@ -229,9 +233,7 @@ func (r *Runner) loop(ctx context.Context) {
 			for _, w := range waiters {
 				w <- run // buffered, one run per waiter
 			}
-			if !next[i].After(run.Started) {
-				next[i] = r.tasks[i].Schedule.next(r.now())
-			}
+			next[i], retrying[i] = r.tasks[i].after(run, next[i], retrying[i], r.now())
 		}
 		if ctx.Err() != nil {
 			return
@@ -247,6 +249,26 @@ func (r *Runner) loop(ctx context.Context) {
 		case <-timer:
 		}
 	}
+}
+
+// after is when t is due next once run has ended at now. due is when it was
+// due before the run, retrying whether that was a retry. A run that was due
+// moves the task on to its next scheduled time. A failed run of a task with a
+// RetryAfterFailure brings it forward to the retry, whether the run was due
+// or asked for with Run now. A success puts a retrying task back on its
+// schedule.
+func (t Task) after(run Run, due time.Time, retrying bool, now time.Time) (time.Time, bool) {
+	if run.Outcome == OutcomeFailed && t.RetryAfterFailure > 0 {
+		retry := now.Add(t.RetryAfterFailure)
+		if !due.After(run.Started) || retry.Before(due) {
+			return retry, true
+		}
+		return due, retrying
+	}
+	if !due.After(run.Started) || retrying {
+		return t.Schedule.next(now), false
+	}
+	return due, false
 }
 
 // take picks the task to run next and marks it running: the first one Run now
