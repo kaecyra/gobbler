@@ -5283,7 +5283,9 @@
         "internal/web/web.go",
         "e2e/fixtures/routes/main.go",
         "e2e/nonmember/**",
-        "e2e/tenancy/tenancy.tenancy.spec.ts"
+        "e2e/tenancy/tenancy.tenancy.spec.ts",
+        "internal/web/operator/mail_wiring_test.go",
+        "internal/web/operator/overview_test.go"
       ],
       "needs_migration": "schema",
       "adrs": [],
