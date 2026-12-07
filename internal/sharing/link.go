@@ -51,20 +51,44 @@ func NewToken() (string, error) {
 	return randcode.New(rand.Reader, store.ShareTokenLength)
 }
 
+// Suspensions says whether a household is suspended (ADR-00062).
+// *household.Store satisfies it.
+type Suspensions interface {
+	IsSuspended(ctx context.Context, householdID int64) (bool, error)
+}
+
 // Links makes, lists, revokes and resolves share links (ADR-00060). Making,
 // listing and revoking act for the household on the request context;
 // resolving acts for no household, because the token is the whole credential.
+// A token of a suspended household resolves as an unknown one does
+// (ADR-00062).
 type Links struct {
-	store   LinkStore
-	token   TokenSource
-	catalog LinkCatalog
+	store     LinkStore
+	token     TokenSource
+	catalog   LinkCatalog
+	suspended Suspensions
 }
 
-// NewLinks returns Links over s, drawing tokens from t. The catalog is needed
-// only to add or read a shared recipe; a nil one makes those fail
+// NewLinks returns Links over s, drawing tokens from t and reading whether a
+// token's household is suspended from h, which is required. The catalog is
+// needed only to add or read a shared recipe; a nil one makes those fail
 // (ErrNoCatalog) and leaves making, listing, revoking and resolving as they are.
-func NewLinks(s LinkStore, t TokenSource, c LinkCatalog) *Links {
-	return &Links{store: s, token: t, catalog: c}
+func NewLinks(s LinkStore, t TokenSource, c LinkCatalog, h Suspensions) *Links {
+	return &Links{store: s, token: t, catalog: c, suspended: h}
+}
+
+// open returns err, ErrNotFound when the household that made the link is
+// suspended, and nil when the link may be opened. Suspension is read on every
+// call, so lifting it reopens the link at once.
+func (l *Links) open(ctx context.Context, householdID int64) error {
+	suspended, err := l.suspended.IsSuspended(ctx, householdID)
+	if err != nil {
+		return fmt.Errorf("read whether the household of a share link is suspended: %w", err)
+	}
+	if suspended {
+		return fmt.Errorf("%w: share link of a suspended household", store.ErrNotFound)
+	}
+	return nil
 }
 
 // ErrNoCatalog is adding or reading a shared recipe on Links built without a
@@ -99,9 +123,17 @@ func (l *Links) Revoke(ctx context.Context, id int64) error {
 }
 
 // Resolve finds the recipe a live token names. An unknown, a revoked and an
-// expired token are store.ErrNotFound alike.
+// expired token, and a token of a suspended household, are store.ErrNotFound
+// alike.
 func (l *Links) Resolve(ctx context.Context, token string) (store.SharedRecipe, error) {
-	return l.store.ResolveShareLink(ctx, token)
+	link, err := l.store.ResolveShareLink(ctx, token)
+	if err != nil {
+		return store.SharedRecipe{}, err
+	}
+	if err := l.open(ctx, link.HouseholdID); err != nil {
+		return store.SharedRecipe{}, err
+	}
+	return link, nil
 }
 
 // Shared is what the public page of a live link shows (ADR-00060): the link,
@@ -144,13 +176,17 @@ func (c *SharedCatalog) GetEquipment(ctx context.Context, id int64) (catalog.Equ
 }
 
 // Read reads the recipe a live token names. An unknown, revoked or expired
-// token is store.ErrNotFound alike. It needs no identity and no household.
+// token, and a token of a suspended household, are store.ErrNotFound alike. It
+// needs no identity and no household.
 func (l *Links) Read(ctx context.Context, token string) (Shared, error) {
 	if l.catalog == nil {
 		return Shared{}, ErrNoCatalog
 	}
 	got, err := l.store.ReadShared(ctx, token)
 	if err != nil {
+		return Shared{}, err
+	}
+	if err := l.open(ctx, got.Link.HouseholdID); err != nil {
 		return Shared{}, err
 	}
 	c := &SharedCatalog{
@@ -169,8 +205,12 @@ func (l *Links) Read(ctx context.Context, token string) (Shared, error) {
 }
 
 // Thumbnail returns the stored preview image of the video of the recipe a live
-// token names (store.SharedThumbnail).
+// token names (store.SharedThumbnail). A token of a suspended household is
+// store.ErrNotFound.
 func (l *Links) Thumbnail(ctx context.Context, token string) (store.Thumbnail, error) {
+	if _, err := l.Resolve(ctx, token); err != nil {
+		return store.Thumbnail{}, err
+	}
 	return l.store.SharedThumbnail(ctx, token)
 }
 
@@ -179,10 +219,14 @@ func (l *Links) Thumbnail(ctx context.Context, token string) (store.Thumbnail, e
 // sender's own ingredients is matched against this household's catalog, its own
 // overlay first and the central layer second; one that matches neither is
 // added to its overlay as unreviewed, inside the same transaction, so a failed
-// add leaves the catalog as it was.
+// add leaves the catalog as it was. A token of a suspended household is
+// store.ErrNotFound.
 func (l *Links) Add(ctx context.Context, token string) (int64, error) {
 	if l.catalog == nil {
 		return 0, ErrNoCatalog
+	}
+	if _, err := l.Resolve(ctx, token); err != nil {
+		return 0, err
 	}
 	return l.store.AddSharedRecipe(ctx, token, resolveIn(l.catalog))
 }

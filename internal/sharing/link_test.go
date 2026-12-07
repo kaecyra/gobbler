@@ -21,6 +21,11 @@ type fakeLinks struct {
 	tried   []string
 	read    store.SharedRead
 	readErr error
+	// live, when set, is the link every token resolves to; otherwise every
+	// token is unknown.
+	live *store.SharedRecipe
+	// thumbs and adds count the calls that reached the store.
+	thumbs, adds int
 }
 
 func (f *fakeLinks) MakeShareLink(_ context.Context, id int64, token string) (store.ShareLink, error) {
@@ -33,6 +38,9 @@ func (f *fakeLinks) MakeShareLink(_ context.Context, id int64, token string) (st
 func (f *fakeLinks) ShareLinks(context.Context, int64) ([]store.ShareLink, error) { return nil, nil }
 func (f *fakeLinks) RevokeShareLink(context.Context, int64) error                 { return nil }
 func (f *fakeLinks) ResolveShareLink(context.Context, string) (store.SharedRecipe, error) {
+	if f.live != nil {
+		return *f.live, nil
+	}
 	return store.SharedRecipe{}, store.ErrNotFound
 }
 
@@ -40,10 +48,78 @@ func (f *fakeLinks) ReadShared(context.Context, string) (store.SharedRead, error
 	return f.read, f.readErr
 }
 func (f *fakeLinks) SharedThumbnail(context.Context, string) (store.Thumbnail, error) {
+	f.thumbs++
+	if f.live != nil {
+		return store.Thumbnail{Content: []byte("jpeg"), ContentType: "image/jpeg"}, nil
+	}
 	return store.Thumbnail{}, store.ErrNoThumbnail
 }
 func (f *fakeLinks) AddSharedRecipe(context.Context, string, store.ResolveIngredient) (int64, error) {
+	f.adds++
+	if f.live != nil {
+		return 99, nil
+	}
 	return 0, errors.New("not used")
+}
+
+// suspensions is the set of suspended households; any other is not.
+type suspensions map[int64]bool
+
+func (s suspensions) IsSuspended(_ context.Context, id int64) (bool, error) { return s[id], nil }
+
+type brokenSuspensions struct{}
+
+func (brokenSuspensions) IsSuspended(context.Context, int64) (bool, error) {
+	return false, errors.New("disk gone")
+}
+
+// ADR-00062: a suspended household's link answers as an unknown token does,
+// on every path that opens it, and lifting the suspension reopens it.
+func TestASuspendedHouseholdsLinkIsNotFoundUntilUnsuspended(t *testing.T) {
+	link := store.SharedRecipe{HouseholdID: 9, RecipeID: 3}
+	s := &fakeLinks{live: &link, read: store.SharedRead{Link: link, Household: "Smiths"}}
+	susp := suspensions{9: true}
+	l := NewLinks(s, sequence(), &fakeCatalog{}, susp)
+	ctx := context.Background()
+
+	if _, err := l.Resolve(ctx, "tok"); !errors.Is(err, store.ErrNotFound) {
+		t.Errorf("Resolve = %v, want ErrNotFound", err)
+	}
+	if _, err := l.Read(ctx, "tok"); !errors.Is(err, store.ErrNotFound) {
+		t.Errorf("Read = %v, want ErrNotFound", err)
+	}
+	if _, err := l.Thumbnail(ctx, "tok"); !errors.Is(err, store.ErrNotFound) {
+		t.Errorf("Thumbnail = %v, want ErrNotFound", err)
+	}
+	if _, err := l.Add(ctx, "tok"); !errors.Is(err, store.ErrNotFound) {
+		t.Errorf("Add = %v, want ErrNotFound", err)
+	}
+	if s.thumbs != 0 || s.adds != 0 {
+		t.Errorf("the store was reached while suspended: %d thumbnail reads, %d adds", s.thumbs, s.adds)
+	}
+
+	delete(susp, 9)
+	if _, err := l.Resolve(ctx, "tok"); err != nil {
+		t.Errorf("Resolve after unsuspending: %v", err)
+	}
+	if _, err := l.Read(ctx, "tok"); err != nil {
+		t.Errorf("Read after unsuspending: %v", err)
+	}
+	if _, err := l.Thumbnail(ctx, "tok"); err != nil {
+		t.Errorf("Thumbnail after unsuspending: %v", err)
+	}
+	if id, err := l.Add(ctx, "tok"); err != nil || id != 99 {
+		t.Errorf("Add after unsuspending = %d, %v", id, err)
+	}
+}
+
+// A suspension that cannot be read is an error, not an open link.
+func TestALinkWhoseSuspensionCannotBeReadIsAnError(t *testing.T) {
+	link := store.SharedRecipe{HouseholdID: 9}
+	l := NewLinks(&fakeLinks{live: &link}, sequence(), nil, brokenSuspensions{})
+	if _, err := l.Resolve(context.Background(), "tok"); err == nil || errors.Is(err, store.ErrNotFound) {
+		t.Errorf("Resolve = %v, want the read's error", err)
+	}
 }
 
 // fakeCatalog answers any id it is asked about, so a test sees which ids the
@@ -76,7 +152,7 @@ func sequence(tokens ...string) TokenSource {
 
 func TestMakeDrawsAgainWhenATokenIsTaken(t *testing.T) {
 	s := &fakeLinks{taken: map[string]bool{"first": true, "second": true}}
-	link, err := NewLinks(s, sequence("first", "second", "third"), nil).Make(context.Background(), 7)
+	link, err := NewLinks(s, sequence("first", "second", "third"), nil, suspensions{}).Make(context.Background(), 7)
 	if err != nil {
 		t.Fatalf("Make: %v", err)
 	}
@@ -88,7 +164,7 @@ func TestMakeDrawsAgainWhenATokenIsTaken(t *testing.T) {
 func TestMakeGivesUpWhenEveryDrawCollides(t *testing.T) {
 	s := &fakeLinks{taken: map[string]bool{"x": true}}
 	src := func() (string, error) { return "x", nil }
-	_, err := NewLinks(s, src, nil).Make(context.Background(), 7)
+	_, err := NewLinks(s, src, nil, suspensions{}).Make(context.Background(), 7)
 	if err == nil || !strings.Contains(err.Error(), "already in use") {
 		t.Fatalf("err = %v", err)
 	}
@@ -98,7 +174,7 @@ func TestMakeGivesUpWhenEveryDrawCollides(t *testing.T) {
 }
 
 func TestMakeReportsAFailedSource(t *testing.T) {
-	_, err := NewLinks(&fakeLinks{}, sequence(), nil).Make(context.Background(), 7)
+	_, err := NewLinks(&fakeLinks{}, sequence(), nil, suspensions{}).Make(context.Background(), 7)
 	if err == nil || !strings.Contains(err.Error(), "source exhausted") {
 		t.Fatalf("err = %v", err)
 	}
@@ -134,7 +210,7 @@ func TestReadGivesACatalogLimitedToTheRecipesOwnReferences(t *testing.T) {
 		},
 	}}
 	cat := &fakeCatalog{}
-	got, err := NewLinks(s, sequence(), cat).Read(context.Background(), "tok")
+	got, err := NewLinks(s, sequence(), cat, suspensions{}).Read(context.Background(), "tok")
 	if err != nil {
 		t.Fatalf("Read: %v", err)
 	}
@@ -157,7 +233,7 @@ func TestReadGivesACatalogLimitedToTheRecipesOwnReferences(t *testing.T) {
 }
 
 func TestReadAndAddNeedACatalog(t *testing.T) {
-	l := NewLinks(&fakeLinks{}, sequence(), nil)
+	l := NewLinks(&fakeLinks{}, sequence(), nil, suspensions{})
 	if _, err := l.Read(context.Background(), "tok"); !errors.Is(err, ErrNoCatalog) {
 		t.Errorf("Read = %v, want ErrNoCatalog", err)
 	}
