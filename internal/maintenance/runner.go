@@ -229,11 +229,11 @@ func (r *Runner) loop(ctx context.Context) {
 			if !ok {
 				break
 			}
-			run := r.runOne(ctx, r.tasks[i])
+			run, pending := r.runOne(ctx, r.tasks[i])
 			for _, w := range waiters {
 				w <- run // buffered, one run per waiter
 			}
-			next[i], retrying[i] = r.tasks[i].after(run, next[i], retrying[i], r.now())
+			next[i], retrying[i] = r.tasks[i].after(run, pending, next[i], retrying[i], r.now())
 		}
 		if ctx.Err() != nil {
 			return
@@ -251,15 +251,16 @@ func (r *Runner) loop(ctx context.Context) {
 	}
 }
 
-// after is when t is due next once run has ended at now. due is when it was
-// due before the run, retrying whether that was a retry. A run that was due
-// moves the task on to its next scheduled time. A failed run of a task with a
-// RetryAfterFailure brings it forward to the retry, whether the run was due
-// or asked for with Run now. A success puts a retrying task back on its
-// schedule.
-func (t Task) after(run Run, due time.Time, retrying bool, now time.Time) (time.Time, bool) {
-	if run.Outcome == OutcomeFailed && t.RetryAfterFailure > 0 {
-		retry := now.Add(t.RetryAfterFailure)
+// after is when t is due next once run has ended at now. pending is whether
+// the run's Result said its work is not done yet; due is when the task was due
+// before the run, retrying whether that was a retry. A run that was due moves
+// the task on to its next scheduled time. A run that failed or is pending,
+// for a task with a RetryAfter, brings it forward to the retry, whether the
+// run was due or asked for with Run now. A run that is done puts a retrying
+// task back on its schedule.
+func (t Task) after(run Run, pending bool, due time.Time, retrying bool, now time.Time) (time.Time, bool) {
+	if (run.Outcome == OutcomeFailed || pending) && t.RetryAfter > 0 {
+		retry := now.Add(t.RetryAfter)
 		if !due.After(run.Started) || retry.Before(due) {
 			return retry, true
 		}
@@ -302,8 +303,8 @@ func (r *Runner) take(next []time.Time) (int, []chan<- Run, bool) {
 }
 
 // runOne runs t, logs and records the run, prunes old runs and pushes the
-// outcome, and returns the run.
-func (r *Runner) runOne(ctx context.Context, t Task) Run {
+// outcome, and returns the run and whether its Result was Pending.
+func (r *Runner) runOne(ctx context.Context, t Task) (Run, bool) {
 	defer func() {
 		r.mu.Lock()
 		r.running = ""
@@ -313,7 +314,7 @@ func (r *Runner) runOne(ctx context.Context, t Task) Run {
 	id, err := r.newID()
 	if err != nil {
 		r.log.ErrorContext(ctx, "maintenance run skipped: no run id", "task", t.Name, "error", err.Error())
-		return Run{Task: t.Name, Started: started, Finished: started, Outcome: OutcomeFailed, Error: "the run was skipped: " + err.Error()}
+		return Run{Task: t.Name, Started: started, Finished: started, Outcome: OutcomeFailed, Error: "the run was skipped: " + err.Error()}, false
 	}
 	r.log.InfoContext(ctx, "maintenance run started", "task", t.Name, "run_id", id)
 	res, err := call(ctx, t)
@@ -355,7 +356,7 @@ func (r *Runner) runOne(ctx context.Context, t Task) Run {
 			r.log.WarnContext(ctx, "uptime kuma push failed", "task", t.Name, "run_id", id, "error", err.Error())
 		}
 	}
-	return run
+	return run, run.Outcome == OutcomeOK && res.Pending
 }
 
 // call runs t, turning a panic into an error so one broken task cannot take

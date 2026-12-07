@@ -229,13 +229,13 @@ func TestDueTasksRunOneAfterTheOther(t *testing.T) {
 	}
 }
 
-// A task with RetryAfterFailure is tried again that soon after a failed run,
+// A task with RetryAfter is tried again that soon after a failed run,
 // scheduled or asked for, and goes back to its schedule after a success.
 func TestFailedRunIsRetriedAfterItsRetryInterval(t *testing.T) {
 	var fail atomic.Bool
 	fail.Store(true)
 	var runs atomic.Int32
-	h := start(t, []Task{{Name: "sync", Schedule: every(t, 24*time.Hour), RetryAfterFailure: time.Hour, Run: func(context.Context) (Result, error) {
+	h := start(t, []Task{{Name: "sync", Schedule: every(t, 24*time.Hour), RetryAfter: time.Hour, Run: func(context.Context) (Result, error) {
 		runs.Add(1)
 		if fail.Load() {
 			return Result{}, errors.New("offline")
@@ -280,7 +280,30 @@ func TestFailedRunIsRetriedAfterItsRetryInterval(t *testing.T) {
 	}
 }
 
-// Without RetryAfterFailure a failed run waits for the next scheduled time.
+// A run whose result is Pending is recorded ok and brings the next run
+// forward to RetryAfter, as a failure does; once a run is done the task is
+// back on its schedule.
+func TestPendingRunIsRecordedOkAndRunsAgainAfterTheRetry(t *testing.T) {
+	var pending atomic.Bool
+	pending.Store(true)
+	h := start(t, []Task{{Name: "sync", Schedule: every(t, 24*time.Hour), RetryAfter: time.Hour, Run: func(context.Context) (Result, error) {
+		return Result{Summary: "not yet", Pending: pending.Load()}, nil
+	}}})
+	if wait := h.clock.idle(t); wait != time.Hour {
+		t.Fatalf("after a pending run the wait = %s, want an hour", wait)
+	}
+	if r := h.overview(t)["sync"]; len(r.Recent) != 1 || r.Recent[0].Outcome != OutcomeOK || r.LastSuccess == nil {
+		t.Fatalf("pending run = %+v, want it recorded ok", r)
+	}
+	pending.Store(false)
+	h.clock.advance(time.Hour)
+	h.clock.fire <- h.clock.Now()
+	if wait := h.clock.idle(t); wait != 24*time.Hour {
+		t.Fatalf("after a run that is done the wait = %s, want 24h", wait)
+	}
+}
+
+// Without RetryAfter a failed run waits for the next scheduled time.
 func TestFailedRunWithoutRetryKeepsTheSchedule(t *testing.T) {
 	h := start(t, []Task{{Name: "sweep", Schedule: every(t, 24*time.Hour), Run: func(context.Context) (Result, error) {
 		return Result{}, errors.New("offline")
@@ -575,7 +598,7 @@ func TestNewRunnerRefusesBadTasks(t *testing.T) {
 		{"no schedule", []Task{{Name: "a", Run: ok}}},
 		{"no run", []Task{{Name: "a", Schedule: hourly}}},
 		{"twice", []Task{{Name: "a", Schedule: hourly, Run: ok}, {Name: "a", Schedule: hourly, Run: ok}}},
-		{"negative retry", []Task{{Name: "a", Schedule: hourly, Run: ok, RetryAfterFailure: -time.Minute}}},
+		{"negative retry", []Task{{Name: "a", Schedule: hourly, Run: ok, RetryAfter: -time.Minute}}},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {

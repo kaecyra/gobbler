@@ -16,9 +16,10 @@ type Task struct {
 	// Name.
 	Label    string
 	Schedule Schedule
-	// RetryAfterFailure, when positive, is how soon a failed run is tried
-	// again, instead of at the next scheduled time when that is later.
-	RetryAfterFailure time.Duration
+	// RetryAfter, when positive, is how soon the task runs again after a run
+	// that failed or whose Result is Pending, instead of at the next
+	// scheduled time when that is later.
+	RetryAfter time.Duration
 	// Run does the work. It returns a short summary and named counts, or an
 	// error, which records the run as failed. It must stop when ctx ends.
 	Run func(ctx context.Context) (Result, error)
@@ -30,6 +31,10 @@ type Result struct {
 	Summary string
 	// Counts are named numbers, such as {"filled": 12}; nil for none.
 	Counts map[string]int64
+	// Pending says the run succeeded but its work is not done yet, so the
+	// task runs again after its RetryAfter, as after a failure. The run is
+	// still recorded ok.
+	Pending bool
 }
 
 var namePattern = regexp.MustCompile(`^[a-z0-9]+(-[a-z0-9]+)*$`)
@@ -44,8 +49,8 @@ func (t Task) validate() error {
 	if t.Run == nil {
 		return fmt.Errorf("task %s: no run function", t.Name)
 	}
-	if t.RetryAfterFailure < 0 {
-		return fmt.Errorf("task %s: retry after failure %s is negative", t.Name, t.RetryAfterFailure)
+	if t.RetryAfter < 0 {
+		return fmt.Errorf("task %s: retry interval %s is negative", t.Name, t.RetryAfter)
 	}
 	return nil
 }

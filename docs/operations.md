@@ -608,10 +608,10 @@ The sync is the `price-sync` task of the [maintenance runner](#maintenance): it
 runs at start-up and then 24 hours after each run ends. **Sync now** and **Use
 synced price** run the same task and wait for it, so every sync, failed or not,
 is a recorded run, and the page's last success and last failure are read from
-those runs. A failed sync, scheduled or asked for, is tried again an hour
-later, and a success puts the task back on its daily interval. A run with no model to price succeeds without
-fetching, so a model chosen after it is priced by the next run or by **Sync
-now**.
+those runs. A sync that fails, scheduled or asked for, runs again an hour
+later. So does one with no model to price yet: it fetches nothing and is
+recorded as a success, so a model chosen after it is priced within the hour.
+A sync that prices the models puts the task back on its daily interval.
 
 ## Maintenance
 
@@ -630,7 +630,7 @@ The page names each task by its label; the name in the first column is the
 |---|---|---|---|---|---|
 | `backup` | Backup | Daily at `GOBBLER_BACKUP_SCHEDULE` | [Backups](#backups) | Snapshot, upload, retention | `size_bytes`, `uploaded` (1 or 0), `kept_local`, and `kept_remote` when S3 is configured |
 | `sweeps` | Draft and picture clean-up | Every hour | none | Expires old pending proposals and deletes finished ones with their unattached snapshots and picture candidates ([ADR-00035](./adr/00035-reviewing-agent-recipe-edits.md), [ADR-00039](./adr/00039-recipe-pictures.md)), then deletes offered pictures past their lifetime ([ADR-00051](./adr/00051-edit-page-picture-picker.md)) | `expired`, `deleted`, `pictures` |
-| `price-sync` | LLM price sync | Every 24 hours, and an hour after a failed run | `GOBBLER_OPENROUTER_URL` | Syncs model prices from OpenRouter ([LLM usage and cost](#llm-usage-and-cost)) | `wanted`, `listed`, `priced` |
+| `price-sync` | LLM price sync | Every 24 hours; an hour after a run that failed or had no model to price | `GOBBLER_OPENROUTER_URL` | Syncs model prices from OpenRouter ([LLM usage and cost](#llm-usage-and-cost)) | `wanted`, `listed`, `priced` |
 
 - One task runs at a time. A task that comes due while another runs waits its
   turn, and a task never runs twice at once.

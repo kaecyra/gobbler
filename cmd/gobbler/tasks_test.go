@@ -23,7 +23,7 @@ func TestServeRegistersTheBackupTheSweepsAndThePriceSync(t *testing.T) {
 	}
 	var got []string
 	for _, task := range tasks {
-		got = append(got, fmt.Sprintf("%s (%s): %s, retry %s", task.Name, task.Label, task.Schedule, task.RetryAfterFailure))
+		got = append(got, fmt.Sprintf("%s (%s): %s, retry %s", task.Name, task.Label, task.Schedule, task.RetryAfter))
 	}
 	// The price sync retries a failure within the hour, as the hourly check
 	// that ran it before the runner did; the others wait for their schedule.

@@ -264,7 +264,7 @@ func TestWithNoModelUsedOrChosenTheSyncFetchesNothingAndSaysSo(t *testing.T) {
 	if *hits != 0 {
 		t.Errorf("the listing was fetched %d times, want none: there is nothing to price", *hits)
 	}
-	if res.Summary != "No model used or chosen; nothing fetched" || res.Counts["wanted"] != 0 {
+	if res.Summary != "No model used or chosen; nothing fetched" || res.Counts["wanted"] != 0 || !res.Pending {
 		t.Errorf("result = %+v, want it to say nothing was fetched", res)
 	}
 	// Once a model is in use the same syncer fetches.

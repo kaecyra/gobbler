@@ -43,7 +43,8 @@ const (
 	maxListingBytes = 16 << 20
 	// SyncEvery is the interval of the sync's task: once a day (ADR-00058).
 	SyncEvery = 24 * time.Hour
-	// SyncRetryAfter is how soon a failed sync is tried again.
+	// SyncRetryAfter is how soon the sync runs again after one that failed
+	// or had no model to price yet.
 	SyncRetryAfter = time.Hour
 )
 
@@ -139,8 +140,10 @@ func (s *Syncer) sync(ctx context.Context) (maintenance.Result, error) {
 	}
 	if len(wanted) == 0 {
 		// Nothing has been used and no task is set to use a model, so there is
-		// nothing to price and nothing is fetched.
-		return maintenance.Result{Summary: "No model used or chosen; nothing fetched", Counts: map[string]int64{"wanted": 0}}, nil
+		// nothing to price and nothing is fetched. The run is pending: a model
+		// chosen next must be priced within the hour, not the next day, since a
+		// call's cost is fixed when it is recorded (ADR-00058).
+		return maintenance.Result{Summary: "No model used or chosen; nothing fetched", Counts: map[string]int64{"wanted": 0}, Pending: true}, nil
 	}
 	l, err := s.fetch(ctx)
 	if err != nil {
