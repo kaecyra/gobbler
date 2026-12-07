@@ -379,3 +379,44 @@ func TestDeleteWithPicturesCollectsBeforeTheCascadeAndRemovesAfter(t *testing.T)
 		t.Errorf("removed = %v, want the collected key", r.removed)
 	}
 }
+
+// The operator's delete needs no membership and no last member, only the
+// household's name; it collects the pictures before the cascade as a member's
+// delete does.
+func TestOperatorDeleteWithPictures(t *testing.T) {
+	ctx := context.Background()
+	f := newFixture(t)
+	h := f.create("Alpha Kitchen", "ann@example.com")
+	code := f.invite(Invite{Kind: KindJoin, Email: "cy@example.com", HouseholdID: h.ID, IssuedBy: "ann@example.com"})
+	if _, err := f.s.Accept(ctx, code, "cy@example.com", ""); err != nil {
+		t.Fatal(err)
+	}
+	beta := f.create("Beta", "bob@example.com")
+	r := &fakeReaper{}
+
+	if err := f.s.OperatorDeleteWithPictures(ctx, 9999, "Alpha Kitchen", r); !errors.Is(err, ErrNotFound) {
+		t.Errorf("delete a household that does not exist = %v, want ErrNotFound", err)
+	}
+	for _, typed := range []string{"", "alpha kitchen", "Beta"} {
+		if err := f.s.OperatorDeleteWithPictures(ctx, h.ID, typed, r); !errors.Is(err, ErrConfirmation) {
+			t.Errorf("delete typing %q = %v, want ErrConfirmation", typed, err)
+		}
+	}
+	if len(r.collected) != 0 || len(r.removed) != 0 {
+		t.Fatalf("a refused delete touched pictures: collected %v, removed %v", r.collected, r.removed)
+	}
+	if err := f.s.OperatorDeleteWithPictures(ctx, h.ID, "Alpha Kitchen", r); err != nil {
+		t.Fatalf("delete: %v", err)
+	}
+	if !r.stillHere || len(r.removed) != 1 {
+		t.Errorf("pictures: collected while the household was there = %v, removed %v", r.stillHere, r.removed)
+	}
+	for _, e := range []string{"ann@example.com", "cy@example.com"} {
+		if _, err := f.s.ForEmail(ctx, e); !errors.Is(err, ErrNotFound) {
+			t.Errorf("%s still belongs to a household: %v", e, err)
+		}
+	}
+	if got, _ := f.s.Members(ctx, beta.ID); len(got) != 1 {
+		t.Errorf("Beta lost a member: %v", got)
+	}
+}

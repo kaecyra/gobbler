@@ -32,14 +32,23 @@ SELECT h.id, h.name, h.created_at, h.suspended_at, h.operator_note,
                       WHERE c.household_id = h.id AND c.called_at >= ?1), 0) AS INTEGER) AS recent_cost_micros,
        (SELECT count(*) FROM llm_calls c
         WHERE c.household_id = h.id AND c.called_at >= ?1 AND c.cost_micros IS NULL) AS recent_unpriced,
+       (SELECT count(*) FROM llm_calls c
+        WHERE c.household_id = h.id AND c.called_at >= ?1) AS recent_calls,
        CAST(COALESCE((SELECT SUM(c.cost_micros) FROM llm_calls c WHERE c.household_id = h.id), 0) AS INTEGER) AS lifetime_cost_micros,
-       (SELECT count(*) FROM llm_calls c WHERE c.household_id = h.id AND c.cost_micros IS NULL) AS lifetime_unpriced
+       (SELECT count(*) FROM llm_calls c WHERE c.household_id = h.id AND c.cost_micros IS NULL) AS lifetime_unpriced,
+       (SELECT count(*) FROM llm_calls c WHERE c.household_id = h.id) AS lifetime_calls
 FROM households h
 LEFT JOIN household_members f ON f.id = (
     SELECT x.id FROM household_members x WHERE x.household_id = h.id ORDER BY x.joined_at, x.id LIMIT 1)
 LEFT JOIN profiles p ON p.email = f.email
+WHERE h.id = ?2 OR ?2 IS NULL
 ORDER BY h.id
 `
+
+type ListForOperatorParams struct {
+	Since string
+	ID    sql.NullInt64
+}
 
 type ListForOperatorRow struct {
 	ID                 int64
@@ -54,8 +63,10 @@ type ListForOperatorRow struct {
 	LastSeenAt         string
 	RecentCostMicros   int64
 	RecentUnpriced     int64
+	RecentCalls        int64
 	LifetimeCostMicros int64
 	LifetimeUnpriced   int64
+	LifetimeCalls      int64
 }
 
 // ListForOperator is the operator's household list (ADR-00062): every
@@ -64,10 +75,13 @@ type ListForOperatorRow struct {
 // founder is the earliest-joined member still in the household, the lower
 // member id breaking a tie, and is NULL only for a household with no member.
 // LLM cost follows ADR-00058: an unpriced call (cost_micros NULL) is counted
-// apart, never as free. since is the start of the recent window, in the
-// llm_calls time format.
-func (q *Queries) ListForOperator(ctx context.Context, since string) ([]ListForOperatorRow, error) {
-	rows, err := q.db.QueryContext(ctx, listForOperator, since)
+// apart, never as free, and every call is counted, so a cost whose calls were
+// all unpriced can be told from one that was priced at nothing. since is the
+// start of the recent window, in the llm_calls time format. id NULL lists
+// every household; an id lists that one alone, so one household's page reads
+// one row through the same SELECT.
+func (q *Queries) ListForOperator(ctx context.Context, arg ListForOperatorParams) ([]ListForOperatorRow, error) {
+	rows, err := q.db.QueryContext(ctx, listForOperator, arg.Since, arg.ID)
 	if err != nil {
 		return nil, err
 	}
@@ -88,8 +102,10 @@ func (q *Queries) ListForOperator(ctx context.Context, since string) ([]ListForO
 			&i.LastSeenAt,
 			&i.RecentCostMicros,
 			&i.RecentUnpriced,
+			&i.RecentCalls,
 			&i.LifetimeCostMicros,
 			&i.LifetimeUnpriced,
+			&i.LifetimeCalls,
 		); err != nil {
 			return nil, err
 		}

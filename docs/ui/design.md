@@ -247,7 +247,7 @@ equipment review was linked from nowhere.
   suggestions to review, and the last backup, shown as an alert when it failed.
 - **Rail.** Every operator page is drawn in `layout.OperatorPage`, with a rail
   of the sections beside it: Overview, Invitations (`/operator/invitations`),
-  Suggested ingredients (`/operator/promotions`), Central ingredients
+  Households (`/operator/households`), Suggested ingredients (`/operator/promotions`), Central ingredients
   (`/operator/ingredients`), Equipment (`/operator/equipment`), Deployment
   (`/operator/settings`) and LLM usage (`/operator/usage`). The section of the page is marked current, subpages
   included. Below 768px the rail becomes a strip above the page that scrolls
@@ -255,6 +255,17 @@ equipment review was linked from nowhere.
 - **Breadcrumb.** Every page but the overview opens with the same `.crumbs`
   trail the recipe pages use: Operator, the section and, on a page inside a
   section (an ingredient's edit page, a suggestion's review), that page.
+- **Households.** `/operator/households` is a table of every household's
+  metadata (ADR-00062): name and created date, founder, member and recipe
+  counts, LLM cost over 30 days and lifetime, last activity, a Suspended mark,
+  and the operator's note on a line under the row. Costs read as the usage page
+  reads them: "Unpriced" when every call was unpriced, and a priced total with
+  "N unpriced, not in this total" under it, never folded in as free
+  (ADR-00058). The
+  household's name opens its page, `/operator/households/{id}`, with the same
+  metadata and the note, rename, suspend or unsuspend and delete forms; delete
+  needs the household's name typed. The table scrolls sideways in its panel on
+  a phone, as the usage page's do.
 - **No cross-links.** A page links only within its own section (a review page
   back to its list). Moving between sections is the rail's job.
 - `/settings`, the deployment page's old address, answers with a permanent

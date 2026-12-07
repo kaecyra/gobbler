@@ -11,6 +11,7 @@ const rail = (page: Page) => page.getByRole('navigation', { name: 'Operator' });
 const sections = [
   { name: 'Overview', path: '/operator', heading: 'Operator' },
   { name: 'Invitations', path: '/operator/invitations', heading: 'Household invitations' },
+  { name: 'Households', path: '/operator/households', heading: 'Households' },
   { name: 'Suggested ingredients', path: '/operator/promotions', heading: 'Suggested ingredients' },
   { name: 'Central ingredients', path: '/operator/ingredients', heading: 'Central ingredients' },
   { name: 'Equipment', path: '/operator/equipment', heading: 'Equipment catalog' },

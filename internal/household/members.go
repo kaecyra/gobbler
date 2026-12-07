@@ -252,27 +252,68 @@ func (s *Store) DeleteWithPictures(ctx context.Context, householdID int64, by, c
 	if err != nil {
 		return err
 	}
+	return s.deleteHousehold(ctx, householdID, confirm, r, func(q *householddb.Queries) (string, error) {
+		mine, err := lookup(ctx, q, e)
+		if errors.Is(err, ErrNotFound) || (err == nil && mine.ID != householdID) {
+			return "", fmt.Errorf("%w: %s is not a member of household %d", ErrNotFound, e, householdID)
+		}
+		if err != nil {
+			return "", err
+		}
+		members, err := q.CountMembers(ctx, householdID)
+		if err != nil {
+			return "", fmt.Errorf("count members of household %d: %w", householdID, err)
+		}
+		if members > 1 {
+			return "", fmt.Errorf("household %d: %w", householdID, ErrNotLastMember)
+		}
+		return mine.Name, nil
+	})
+}
+
+// OperatorDeleteWithPictures deletes the household for the operator
+// (ADR-00062): the same deletion a member's DeleteWithPictures runs, with
+// the same cascade and picture cleanup, but with no member or last-member
+// check, since the operator need not belong to the household and its members
+// may remain. confirm must still be the household's name. A household that
+// does not exist is ErrNotFound.
+//
+// Like a member's delete it runs no leave hooks: the members' sessions, API
+// keys and OAuth grants are not revoked by a hook here. Keys and grants are
+// the household's and go with its cascade; a remaining session carries an
+// email that now belongs to no household, which the membership middleware
+// admits only to the non-member pages.
+func (s *Store) OperatorDeleteWithPictures(ctx context.Context, householdID int64, confirm string, r PictureReaper) error {
+	return s.deleteHousehold(ctx, householdID, confirm, r, func(q *householddb.Queries) (string, error) {
+		row, err := q.GetHouseholdByID(ctx, householdID)
+		if err != nil {
+			return "", fmt.Errorf("read household %d: %w", householdID, err)
+		}
+		return row.Name, nil
+	})
+}
+
+// deleteHousehold is the one household deletion. In a transaction it locks the
+// household, asks check for its name (check refuses the caller, if it must),
+// compares confirm with that name, collects the picture keys and deletes the
+// row, from which everything the household holds cascades. The pictures are
+// removed after the commit (ADR-00039); r nil leaves them alone.
+func (s *Store) deleteHousehold(ctx context.Context, householdID int64, confirm string, r PictureReaper,
+	check func(q *householddb.Queries) (string, error)) error {
 	var keys []string
-	err = db.WithTx(ctx, s.db, s.q, func(q *householddb.Queries, tx *sql.Tx) error {
+	err := db.WithTx(ctx, s.db, s.q, func(q *householddb.Queries, tx *sql.Tx) error {
 		n, err := q.TouchHousehold(ctx, householdID)
 		if err != nil {
 			return fmt.Errorf("lock household %d: %w", householdID, err)
 		}
-		mine, err := lookup(ctx, q, e)
-		if n == 0 || errors.Is(err, ErrNotFound) || (err == nil && mine.ID != householdID) {
-			return fmt.Errorf("%w: %s is not a member of household %d", ErrNotFound, e, householdID)
+		if n == 0 {
+			return fmt.Errorf("%w: household %d", ErrNotFound, householdID)
 		}
+		name, err := check(q)
 		if err != nil {
 			return err
 		}
-		members, err := q.CountMembers(ctx, householdID)
-		if err != nil {
-			return fmt.Errorf("count members of household %d: %w", householdID, err)
-		}
-		if members > 1 {
-			return fmt.Errorf("household %d: %w", householdID, ErrNotLastMember)
-		}
-		if strings.TrimSpace(confirm) != mine.Name {
+		if strings.TrimSpace(confirm) != name {
 			return fmt.Errorf("household %d: %w", householdID, ErrConfirmation)
 		}
 		if r != nil {

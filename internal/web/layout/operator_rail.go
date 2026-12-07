@@ -14,6 +14,7 @@ const (
 	OperatorEquipment
 	OperatorDeployment
 	OperatorUsage
+	OperatorHouseholds
 )
 
 // operatorItem is one entry of the operator rail.
@@ -30,6 +31,7 @@ type operatorItem struct {
 var operatorSections = []operatorItem{
 	{OperatorOverview, "Overview", OperatorPath, IconInfo},
 	{OperatorInvitations, "Invitations", OperatorPath + "/invitations", IconMail},
+	{OperatorHouseholds, "Households", OperatorPath + "/households", IconHome},
 	{OperatorSuggestions, "Suggested ingredients", OperatorPath + "/promotions", IconBulb},
 	{OperatorIngredients, "Central ingredients", OperatorPath + "/ingredients", IconTag},
 	{OperatorEquipment, "Equipment", OperatorPath + "/equipment", IconPot},
