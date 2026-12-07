@@ -5277,7 +5277,11 @@
         "e2e/settings/**",
         "e2e/health/**",
         "internal/web/middleware_household_test.go",
-        "internal/web/operator/households.go"
+        "internal/web/operator/households.go",
+        "internal/web/operator/operator.go",
+        "internal/web/operator/overview.go",
+        "internal/web/web.go",
+        "e2e/fixtures/routes/main.go"
       ],
       "needs_migration": "schema",
       "adrs": [],
