@@ -204,3 +204,51 @@ func TestDeleteLeavesNothingOfTheHousehold(t *testing.T) {
 		}
 	}
 }
+
+// The operator's delete (ADR-00062) removes exactly the rows a member's delete
+// removes: over the same fixture both leave every table as it would be had the
+// household never existed. It does so with members still in the household, which
+// a member's delete refuses.
+func TestOperatorDeleteRemovesWhatAMembersDeleteRemoves(t *testing.T) {
+	ctx := context.Background()
+	without, _ := deletionDB(t, false)
+	want := rowCounts(t, without)
+
+	deletes := map[string]func(t *testing.T, d *sql.DB, alpha household.Household){
+		"a member's delete": func(t *testing.T, d *sql.DB, alpha household.Household) {
+			if err := household.New(d).Delete(ctx, alpha.ID, "ann@example.com", "Alpha"); err != nil {
+				t.Fatalf("Delete: %v", err)
+			}
+		},
+		"the operator's delete": func(t *testing.T, d *sql.DB, alpha household.Household) {
+			if err := household.New(d).OperatorDeleteWithPictures(ctx, alpha.ID, "Alpha", nil); err != nil {
+				t.Fatalf("OperatorDeleteWithPictures: %v", err)
+			}
+		},
+		"the operator's delete with two members": func(t *testing.T, d *sql.DB, alpha household.Household) {
+			hs := household.New(d)
+			pending, err := hs.PendingForHousehold(ctx, alpha.ID)
+			if err != nil || len(pending) != 1 {
+				t.Fatalf("pending invitations = %v, %v; want the fixture's one", pending, err)
+			}
+			if _, err := hs.Accept(ctx, pending[0].Code, "cy@example.com", ""); err != nil {
+				t.Fatal(err)
+			}
+			if err := hs.OperatorDeleteWithPictures(ctx, alpha.ID, " Alpha ", nil); err != nil {
+				t.Fatalf("OperatorDeleteWithPictures: %v", err)
+			}
+		},
+	}
+	for name, del := range deletes {
+		t.Run(name, func(t *testing.T) {
+			with, alpha := deletionDB(t, true)
+			del(t, with, alpha)
+			got := rowCounts(t, with)
+			for table, n := range want {
+				if got[table] != n {
+					t.Errorf("table %s has %d rows after the delete, want %d", table, got[table], n)
+				}
+			}
+		})
+	}
+}
