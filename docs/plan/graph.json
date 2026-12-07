@@ -5304,7 +5304,7 @@
       "wave": 15,
       "track": null,
       "issue": 683,
-      "status": "in_flight",
+      "status": "merged",
       "depends_on": [],
       "owns": [
         "internal/household/**",
@@ -5321,7 +5321,7 @@
       "wave": 15,
       "track": null,
       "issue": 684,
-      "status": "todo",
+      "status": "in_flight",
       "depends_on": [
         "h-household-store",
         "r-controls-row"
@@ -5346,7 +5346,7 @@
       "wave": 15,
       "track": null,
       "issue": 685,
-      "status": "todo",
+      "status": "in_flight",
       "depends_on": [
         "h-household-store"
       ],
@@ -6998,6 +6998,12 @@
       "id": "r-controls-row",
       "title": "Recipe controls row: servings inside the scale rail, Share as an icon button",
       "merged": "82ce88c4"
+    },
+    {
+      "id": "h-household-store",
+      "title": "Household admin store: last_seen_at, suspended_at, operator_note",
+      "merged": "ff6655bb",
+      "note": "ADR-00062. Owns every new household query, so the page and suspension nodes need no store changes."
     }
   ],
   "adr_sequence": {
