@@ -25,7 +25,7 @@
   },
   "migration_sequences": {
     "schema": {
-      "last_used": "00048",
+      "last_used": "00049",
       "contiguous": true
     }
   },
@@ -5303,9 +5303,11 @@
       ],
       "owns": [
         "internal/catalog/usda/**",
-        "docs/operations.md"
+        "docs/operations.md",
+        "internal/catalog/seed/**",
+        "e2e/operator/maintenance.spec.ts"
       ],
-      "needs_migration": null,
+      "needs_migration": "schema",
       "adrs": [],
       "note": "ADR-00061. The generator and import commands live in cmd/gobbler (append-only); the task registers in cmd/gobbler/tasks.go. Needs the FoodData Central download once, through the egress proxy."
     },
