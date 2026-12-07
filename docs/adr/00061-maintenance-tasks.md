@@ -96,7 +96,7 @@ download.
 
 ### Logs
 
-Gobbler already writes JSON logs to standard output. The deployment ships the
+Gobbler already writes JSON logs to standard error. The deployment ships the
 container's logs to the lab's Loki through Grafana Alloy, with a writer
 credential of its own. That is deployment configuration, recorded in the
 operations documentation, and needs no change to gobbler.
