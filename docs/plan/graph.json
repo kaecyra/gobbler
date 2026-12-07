@@ -5341,7 +5341,10 @@
         "internal/household/delete_test.go",
         "internal/web/layout/operator_rail.go",
         "internal/web/operator/doc.go",
-        "e2e/operator/overview.spec.ts"
+        "e2e/operator/overview.spec.ts",
+        "internal/household/operator.go",
+        "internal/household/operator_test.go",
+        "internal/household/queries/operator.sql"
       ],
       "needs_migration": null,
       "adrs": []
