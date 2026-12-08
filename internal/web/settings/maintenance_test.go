@@ -236,7 +236,7 @@ func TestSelectTask(t *testing.T) {
 	tasks := func(lasts ...string) []taskView {
 		var ts []taskView
 		for i, l := range lasts {
-			ts = append(ts, taskView{Name: string(rune('a' + i)), Last: l})
+			ts = append(ts, taskView{Name: string(rune('a' + i)), Last: maintenance.State(l)})
 		}
 		return ts
 	}

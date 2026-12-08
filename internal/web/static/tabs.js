@@ -36,7 +36,10 @@
 
   document.addEventListener('click', function (e) {
     var tab = e.target instanceof Element ? e.target.closest('[role="tab"]') : null;
-    if (tab && tab.closest('[role="tablist"]')) select(tab);
+    if (!tab || !tab.closest('[role="tablist"]')) return;
+    select(tab);
+    // Safari does not focus a button on click; the arrow keys need it focused.
+    tab.focus();
   });
 
   document.addEventListener('keydown', function (e) {

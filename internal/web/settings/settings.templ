@@ -230,7 +230,7 @@ templ maintenanceSection(v maintenanceView) {
 						}
 						data-testid={ "tab-" + t.Name }
 					>
-						<span class={ "dot", t.Last } aria-hidden="true" data-testid="tab-dot"></span>{ t.Label }<span class="sr">{ lastRunText(t.Last) }</span>
+						<span class={ "dot", string(t.Last) } aria-hidden="true" data-testid="tab-dot"></span>{ t.Label }<span class="sr">{ lastRunText(t.Last) }</span>
 					</button>
 				}
 			</div>

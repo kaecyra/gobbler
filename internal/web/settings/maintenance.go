@@ -23,11 +23,11 @@ const recentRuns = 5
 const tabsScriptPath = "/static/tabs.js"
 
 // lastRunText is what a tab's dot says, for its accessible name.
-func lastRunText(last string) string {
-	if last == string(maintenance.StateNever) {
+func lastRunText(last maintenance.State) string {
+	if last == maintenance.StateNever {
 		return ", not run yet"
 	}
-	return ", last run " + last
+	return ", last run " + string(last)
 }
 
 // Maintenance is what the page uses from the maintenance runner (ADR-00061).
@@ -57,9 +57,9 @@ type taskView struct {
 	// LastSuccess is when the last ok run started; empty when none has.
 	LastSuccess string
 	RunAction   string
-	// Last is the last run's outcome, "ok" or "failed", or "never" when the
-	// task has not run; it tints the tab's dot.
-	Last string
+	// Last is the last run's outcome, ok or failed, or never when the task
+	// has not run; it tints the tab's dot.
+	Last maintenance.State
 	// Selected marks the task whose tab is open (selectTask).
 	Selected bool
 }
@@ -88,7 +88,7 @@ func (h *handler) maintenanceView(ctx context.Context, problem, posted string) (
 		tv := taskView{
 			Name: st.Name, Label: st.Label, Schedule: st.Schedule,
 			RunAction: maintenancePath + "/" + st.Name + "/run",
-			Last:      string(maintenance.StateNever),
+			Last:      maintenance.StateNever,
 		}
 		switch {
 		case st.Running:
@@ -100,7 +100,10 @@ func (h *handler) maintenanceView(ctx context.Context, problem, posted string) (
 			tv.Recent = append(tv.Recent, h.runView(r))
 		}
 		if len(st.Recent) > 0 {
-			tv.Last = string(st.Recent[0].Outcome)
+			tv.Last = maintenance.StateOK
+			if st.Recent[0].Outcome == maintenance.OutcomeFailed {
+				tv.Last = maintenance.StateFailed
+			}
 		}
 		if st.LastSuccess != nil {
 			tv.LastSuccess = st.LastSuccess.Started.UTC().Format(timeLayout)
@@ -121,7 +124,7 @@ func selectTask(tasks []taskView, posted string) int {
 	if i := slices.IndexFunc(tasks, func(t taskView) bool { return t.Name == posted }); i >= 0 {
 		return i
 	}
-	if i := slices.IndexFunc(tasks, func(t taskView) bool { return t.Last == string(maintenance.OutcomeFailed) }); i >= 0 {
+	if i := slices.IndexFunc(tasks, func(t taskView) bool { return t.Last == maintenance.StateFailed }); i >= 0 {
 		return i
 	}
 	if len(tasks) == 0 {
