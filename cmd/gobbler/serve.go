@@ -94,11 +94,13 @@ func serve(ctx context.Context, cfg config.Config, migrations fs.FS, listen list
 	deps.Descriptions = newDescriptions(cfg, integrationSettings, slog.Default())
 	priceSyncer := llmusage.NewSyncer(usage, cfg.LLMUsage.OpenRouterURL, slog.Default())
 	deps.LLMUsage, deps.PriceSync = usage, priceSyncer
-	deps.Integrations = settings.Integrations{Store: integrationSettings, Sections: []settings.Section{
+	// The Features panel reads the same settings, with the checks the mailer
+	// and the router make, to say what is on; its sign-up switch is the
+	// household setting of ADR-00060.
+	deps.Integrations = settings.Integrations{Store: integrationSettings, Features: integrationSettings, Sections: []settings.Section{
 		settings.LLMSection(settings.LLMDeps{Values: integrationSettings, Models: llmRouter}),
 		settings.MailSection(),
 		settings.YouTubeSection(),
-		settings.SignupSection(),
 	}}
 	// The maintenance runner runs every task maintenanceTasks registers, one at
 	// a time: the backup, the proposal and picture sweeps and the price sync.

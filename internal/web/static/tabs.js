@@ -1,5 +1,5 @@
-// Tabs (the WAI-ARIA tabs pattern), first used by the Maintenance section of
-// the Deployment page (internal/web/settings/settings.templ). The server
+// Tabs (the WAI-ARIA tabs pattern), used by the Integrations and Maintenance
+// sections of the Deployment page (internal/web/settings/settings.templ). The server
 // renders every panel and marks the selected tab: aria-selected="true",
 // tabindex="0", its panel shown and the others hidden. This script only moves
 // that selection, on a click or with the arrow keys, Home and End, keeping one
@@ -34,7 +34,25 @@
     reveal(tab);
   }
 
+  // tabFor is the tab of a link to a tab panel, such as a Features row's link
+  // to an integration, or null.
+  function tabFor(link) {
+    var hash = link.getAttribute('href');
+    if (!hash || hash.charAt(0) !== '#' || hash.length < 2) return null;
+    var panel = document.getElementById(hash.slice(1));
+    if (!panel || panel.getAttribute('role') !== 'tabpanel') return null;
+    return document.querySelector('[role="tab"][aria-controls="' + panel.id + '"]');
+  }
+
   document.addEventListener('click', function (e) {
+    var link = e.target instanceof Element ? e.target.closest('a[href^="#"]') : null;
+    if (link) {
+      // Open the tab before the browser scrolls to its panel, which is hidden
+      // until then.
+      var linked = tabFor(link);
+      if (linked) select(linked);
+      return;
+    }
     var tab = e.target instanceof Element ? e.target.closest('[role="tab"]') : null;
     if (!tab || !tab.closest('[role="tablist"]')) return;
     select(tab);

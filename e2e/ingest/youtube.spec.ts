@@ -148,8 +148,12 @@ async function readLink(page: import('@playwright/test').Page, id: string) {
 
 test('the Deployment page shows the saved key as set and never shows its value', async ({ page }) => {
   await page.goto('/operator/settings');
+  // The saved key turns the feature on, and its tab's dot says so.
+  await expect(page.getByTestId('feature-youtube').getByTestId('feature-state')).toHaveText('On');
+  await expect(page.getByTestId('integration-tab-youtube').getByTestId('tab-dot')).toHaveClass(/\bok\b/);
+  await page.getByTestId('integration-tab-youtube').click();
   const section = page.getByTestId('integration-youtube');
-  await expect(section.getByRole('heading', { name: 'YouTube' })).toBeVisible();
+  await expect(section).toBeVisible();
   await expect(section.getByTestId('secret-state')).toHaveText('Saved');
   expect(await page.content()).not.toContain(API_KEY);
 });

@@ -9,6 +9,7 @@ import (
 
 	"github.com/go-chi/chi/v5"
 
+	"github.com/kaecyra/gobbler/internal/backup"
 	"github.com/kaecyra/gobbler/internal/maintenance"
 	"github.com/kaecyra/gobbler/internal/web/layout"
 )
@@ -19,7 +20,7 @@ const maintenancePath = Pattern + "/maintenance"
 // recentRuns is how many runs of a task the page lists.
 const recentRuns = 5
 
-// tabsScriptPath switches the Maintenance section's tabs.
+// tabsScriptPath switches the Integrations and Maintenance tabs.
 const tabsScriptPath = "/static/tabs.js"
 
 // lastRunText is what a tab's dot says, for its accessible name.
@@ -62,6 +63,9 @@ type taskView struct {
 	Last maintenance.State
 	// Selected marks the task whose tab is open (selectTask).
 	Selected bool
+	// Backup is where snapshots go and the last error, on the backup task's
+	// tab alone.
+	Backup *backupView
 }
 
 type runView struct {
@@ -107,6 +111,13 @@ func (h *handler) maintenanceView(ctx context.Context, problem, posted string) (
 		}
 		if st.LastSuccess != nil {
 			tv.LastSuccess = st.LastSuccess.Started.UTC().Format(timeLayout)
+		}
+		if st.Name == backup.TaskName {
+			bv, err := h.backupView(ctx)
+			if err != nil {
+				return maintenanceView{}, fmt.Errorf("read backup status: %w", err)
+			}
+			tv.Backup = &bv
 		}
 		v.Tasks = append(v.Tasks, tv)
 	}
@@ -188,24 +199,19 @@ func (h *handler) maintenanceOutcome(w http.ResponseWriter, r *http.Request, sta
 		http.Redirect(w, r, Pattern, http.StatusSeeOther)
 		return
 	}
-	mv, err := h.maintenanceView(r.Context(), problem, task)
-	if err != nil {
-		layout.WriteError(w, r, err)
-		return
-	}
 	if htmx {
+		mv, err := h.maintenanceView(r.Context(), problem, task)
+		if err != nil {
+			layout.WriteError(w, r, err)
+			return
+		}
 		layout.Render(w, r, http.StatusOK, maintenanceSection(mv))
 		return
 	}
-	iv, err := h.integrationsView(r.Context(), "", entered{})
+	p, err := h.pageView(r.Context(), pageInput{maintenanceProblem: problem, task: task})
 	if err != nil {
 		layout.WriteError(w, r, err)
 		return
 	}
-	bv, err := h.view(r.Context())
-	if err != nil {
-		layout.WriteError(w, r, err)
-		return
-	}
-	layout.Render(w, r, status, settingsPage(bv, iv, mv))
+	layout.Render(w, r, status, settingsPage(p))
 }

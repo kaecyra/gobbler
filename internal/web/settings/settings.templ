@@ -4,18 +4,16 @@ import (
 	"github.com/kaecyra/gobbler/internal/web/layout"
 )
 
-templ settingsPage(v backupView, iv integrationsView, mv maintenanceView) {
+templ settingsPage(p pageView) {
 	@layout.OperatorPage("Deployment", layout.OperatorDeployment, "") {
 		<style>
-			/* .pg > .panel + .panel (app.css) skips panels inside #integrations. */
-			#integrations > .panel { margin-top: 16px; }
 			/* A secret's label line: the label, its state tag, and Clear at the end. */
 			.integration .secret-h { display: flex; align-items: center; gap: 10px; max-width: 28rem; }
-			:is(.integration, #maintenance) .tag { display: inline-flex; align-items: center; gap: 4px; padding: 1px 8px; border-radius: var(--r-sm); font-size: 13px; font-weight: 600; }
+			:is(#features, .integration, #maintenance) .tag { display: inline-flex; align-items: center; gap: 4px; padding: 1px 8px; border-radius: var(--r-sm); font-size: 13px; font-weight: 600; }
 			.integration .tag svg { width: 13px; height: 13px; flex: none; }
-			:is(.integration, #maintenance) .tag.ok { color: var(--ok); background: color-mix(in srgb, var(--ok) 12%, transparent); }
+			:is(#features, .integration, #maintenance) .tag.ok { color: var(--ok); background: color-mix(in srgb, var(--ok) 12%, transparent); }
 			:is(.integration, #maintenance) .tag.unset { color: var(--ink-3); background: var(--sunk); }
-			.integration .tag.unreadable { color: var(--grain-ink); background: var(--grain-soft); }
+			:is(#features, .integration) .tag.unreadable { color: var(--grain-ink); background: var(--grain-soft); }
 			#maintenance .tag.failed { color: var(--maple-ink); background: var(--maple-soft); }
 			/* Link-style, with a full tap target that does not heighten the line. */
 			.integration .clear {
@@ -24,25 +22,60 @@ templ settingsPage(v backupView, iv integrationsView, mv maintenanceView) {
 			}
 			.integration .clear:hover { text-decoration: underline; }
 			.integration .secret input::placeholder { letter-spacing: 2px; }
-			/* One tab per task; on a phone the strip scrolls sideways. */
-			#maintenance .mt-tabs {
+			/* The LLM's providers and models, two to a row. */
+			/* minmax(0, …) so a long line in a cell, such as a listing's error
+			   with its URL, wraps instead of widening the page. */
+			.integration .grid2 { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 12px 16px; }
+			.integration .grid2 select { max-width: none; }
+			.integration .hint { overflow-wrap: anywhere; }
+			@media (max-width: 560px) { .integration .grid2 { grid-template-columns: minmax(0, 1fr); } }
+			/* One row per feature: what it is, then whether it is on, at the end. */
+			#features .feat { display: flex; align-items: center; gap: 16px; padding: 12px 0; }
+			#features .feat + .feat { border-top: 1px solid var(--line); }
+			#features .what { flex: 1; min-width: 0; }
+			#features .what b { display: block; font-weight: 600; }
+			#features .what span { font-size: 14px; }
+			#features .needs { font-size: 14px; white-space: nowrap; }
+			/* A full tap target that does not heighten the line. */
+			#features .needs a { display: inline-flex; align-items: center; min-height: var(--tap); margin: -12px 0; color: var(--wattle-ink); }
+			#features form { margin: 0; flex: none; }
+			/* The sign-up switch: a pill, --ok when on, its knob at the end. The
+			   button is the full tap target; the pill is drawn inside it. */
+			#features .switch {
+				position: relative; display: block; width: 44px; height: var(--tap); padding: 0; border: 0;
+				background: none; cursor: pointer;
+			}
+			#features .switch::before, #features .switch::after { content: ""; position: absolute; top: 50%; }
+			#features .switch::before { left: 0; width: 44px; height: 26px; margin-top: -13px; border-radius: 13px; background: var(--line); }
+			#features .switch::after {
+				left: 3px; width: 20px; height: 20px; margin-top: -10px; border-radius: 50%;
+				background: var(--card); box-shadow: 0 1px 2px color-mix(in srgb, var(--shade) 20%, transparent);
+			}
+			#features .switch[aria-checked="true"]::before { background: var(--ok); }
+			#features .switch[aria-checked="true"]::after { left: 21px; }
+			#features .switch:focus-visible { outline: none; }
+			#features .switch:focus-visible::before { outline: 2px solid var(--wattle); outline-offset: 2px; }
+			/* One tab per integration or task; on a phone the strip scrolls sideways. */
+			.pg .tab-strip {
 				position: relative; display: flex; gap: 2px; padding: 3px; margin-bottom: 16px;
 				background: var(--sunk); border-radius: var(--r); overflow-x: auto; scrollbar-width: none;
 			}
-			#maintenance [role="tab"] {
+			.pg .tab-strip [role="tab"] {
 				display: inline-flex; align-items: center; gap: 8px; min-height: var(--tap); padding: 6px 12px;
 				border: 0; border-radius: var(--r-sm); background: none; color: var(--ink-2);
 				font: 600 15px var(--f-body); white-space: nowrap; cursor: pointer;
 			}
-			#maintenance [role="tab"][aria-selected="true"] {
+			.pg .tab-strip [role="tab"][aria-selected="true"] {
 				background: var(--card); color: var(--ink); box-shadow: 0 1px 2px color-mix(in srgb, var(--shade) 12%, transparent);
 			}
-			#maintenance .dot { width: 9px; height: 9px; border-radius: 50%; flex: none; }
-			#maintenance .dot.ok { background: var(--ok); }
-			#maintenance .dot.failed { background: var(--maple); }
-			#maintenance .dot.never { background: var(--slate); }
-			/* The tab names the task; the heading is for the stacked page without scripts. */
-			#maintenance .task > h3 { display: none; }
+			.pg .tab-strip .dot { width: 9px; height: 9px; border-radius: 50%; flex: none; }
+			.pg .tab-strip .dot.ok { background: var(--ok); }
+			.pg .tab-strip .dot.failed { background: var(--maple); }
+			.pg .tab-strip .dot:is(.never, .off) { background: var(--slate); }
+			.pg .tab-strip .dot.unknown { background: var(--grain); }
+			/* The tab names the panel; the heading is for the stacked page without scripts. */
+			.pg [role="tabpanel"] > h3 { display: none; }
+			#maintenance .dest { font-size: 14px; margin: -4px 0 12px; }
 			#maintenance .mt-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 20px; margin-bottom: 12px; font-size: 15px; }
 			#maintenance .mt-meta b { color: var(--ink-2); font-weight: 600; }
 			#maintenance .mt-meta form { margin-left: auto; }
@@ -59,64 +92,163 @@ templ settingsPage(v backupView, iv integrationsView, mv maintenanceView) {
 				#maintenance .runs th:nth-child(1) { width: 32%; }
 				#maintenance .runs th:nth-child(2) { width: 22%; }
 				#maintenance .runs th:nth-child(3) { width: 13%; }
+				#features .feat { flex-wrap: wrap; gap: 8px 16px; }
+				#features .needs { white-space: normal; }
 			}
 		</style>
 		<noscript>
 			<style>
-				/* Without scripts the tabs cannot switch, so every task shows, stacked under its name. */
-				#maintenance .mt-tabs { display: none; }
-				#maintenance .task[hidden] { display: block; }
-				#maintenance .task > h3 { display: block; margin: 0 0 8px; font-size: 16px; }
-				#maintenance .task + .task { margin-top: 20px; padding-top: 20px; border-top: 1px solid var(--line); }
+				/* Without scripts the tabs cannot switch, so every panel shows, stacked under its name. */
+				.pg .tab-strip { display: none; }
+				.pg [role="tabpanel"][hidden] { display: block; }
+				.pg [role="tabpanel"] > h3 { display: block; margin: 0 0 8px; font-size: 16px; }
+				.pg [role="tabpanel"] + [role="tabpanel"] { margin-top: 20px; padding-top: 20px; border-top: 1px solid var(--line); }
 			</style>
 		</noscript>
 		<script src={ tabsScriptPath } defer></script>
 		<div class="pg">
 			<div class="screen-h"><h1>Deployment</h1></div>
-			@backupSection(v)
-			@integrationsSection(iv)
-			@maintenanceSection(mv)
+			@featuresSection(p.Features, false)
+			@integrationsSection(p.Integrations)
+			@maintenanceSection(p.Maintenance)
 		</div>
 	}
 }
 
-// backupSection is where snapshots go and, when the latest run failed, its
-// error. The last success and Run now are the backup task's, in the
-// Maintenance section (ADR-00061).
-templ backupSection(v backupView) {
-	<section id="backup" class="panel" aria-labelledby="backup-h" data-testid="backup">
-		<h2 id="backup-h">Backup</h2>
-		if v.LastError != "" {
-			<p class="alert" role="alert" data-testid="backup-error">Last backup failed: { v.LastError }</p>
-		}
-		if v.Remote {
-			<p class="muted" data-testid="backup-destination">Snapshots are kept on this machine and uploaded to S3.</p>
-		} else {
-			<p class="muted" data-testid="backup-destination">Local only: no S3 endpoint is configured, so snapshots stay on this machine.</p>
-		}
-	</section>
+// featuresSection is the Features panel and the sign-up switch's swap target:
+// one row per feature, saying whether it is on and, when it is not, which
+// integration's settings turn it on. oob marks it for an out-of-band swap, in
+// the answer to an integration's save, which can change what is on.
+templ featuresSection(v featuresView, oob bool) {
+	if len(v.Rows) > 0 {
+		<section
+			id="features"
+			class="panel"
+			aria-labelledby="features-h"
+			data-testid="features"
+			if oob {
+				hx-swap-oob="true"
+			}
+		>
+			<h2 id="features-h">Features</h2>
+			if v.Problem != "" {
+				<p class="alert" role="alert" data-testid="features-problem">{ v.Problem }</p>
+			}
+			for _, f := range v.Rows {
+				<div class="feat" data-testid={ "feature-" + f.Name }>
+					<div class="what">
+						<b id={ "feature-" + f.Name + "-label" }>{ f.Label }</b>
+						<span class="muted">{ f.Description }</span>
+					</div>
+					@featureEnd(f)
+				</div>
+			}
+		</section>
+	}
+}
+
+// featureEnd is the end of a feature's row: the sign-up switch, On, what an
+// off feature needs, or Unknown when its settings could not be read.
+templ featureEnd(f featureRowView) {
+	switch {
+		case f.State == featureUnknown:
+			<span class="needs"><span class="tag unreadable" data-testid="feature-state">Unknown</span></span>
+		case f.Switch:
+			<form method="post" action={ templ.SafeURL(f.Action) } hx-post={ f.Action } hx-target="#features" hx-swap="outerHTML" hx-disabled-elt="find button">
+				<input type="hidden" name={ signupFieldName } value={ f.Next }/>
+				<button
+					type="submit"
+					class="switch"
+					role="switch"
+					if f.State == featureOn {
+						aria-checked="true"
+					} else {
+						aria-checked="false"
+					}
+					aria-labelledby={ "feature-" + f.Name + "-label" }
+					data-testid="feature-switch"
+				></button>
+			</form>
+		case f.State == featureOn:
+			<span class="needs"><span class="tag ok" data-testid="feature-state">On</span></span>
+		default:
+			<span class="needs muted" data-testid="feature-state">{ f.Needs } <a href={ templ.SafeURL("#" + f.TabID) }>{ f.Tab }</a></span>
+	}
+}
+
+// integrationsAnswer is the answer to an integration's save or clear under
+// HTMX: the Integrations panel, which replaces itself, and the Features panel,
+// swapped out of band.
+templ integrationsAnswer(p pageView) {
+	@integrationsSection(p.Integrations)
+	@featuresSection(p.Features, true)
 }
 
 // integrationsSection is the swap target of the integration forms. It renders
 // nothing while no integration has registered, and never a secret's value.
-// Each section is one form; a secret's Clear button sits in it, on the
-// secret's label line, and submits a clear form after it through its form
-// attribute, since a form cannot hold another.
+// Each integration is a tab, its dot whether what it turns on is on, over a
+// panel holding its one form. Every panel is rendered; all but the selected
+// one are hidden, tabs.js switches them, and without scripts the page's
+// noscript style shows them all stacked. A secret's Clear button sits in the
+// form, on the secret's label line, and submits a clear form after it through
+// its form attribute, since a form cannot hold another.
 templ integrationsSection(v integrationsView) {
 	if len(v.Sections) > 0 {
-		<div id="integrations" data-testid="integrations">
+		<section id="integrations" class="panel" aria-labelledby="integrations-h" data-testid="integrations">
+			<h2 id="integrations-h">Integrations</h2>
 			if v.Problem != "" {
 				<p class="alert" role="alert" data-testid="integrations-problem">{ v.Problem }</p>
 			}
+			<div class="tab-strip" role="tablist" aria-label="Integrations" data-testid="integration-tabs">
+				for _, s := range v.Sections {
+					<button
+						type="button"
+						role="tab"
+						id={ "integration-tab-" + s.Integration }
+						aria-controls={ integrationPanelID(s.Integration) }
+						if s.Selected {
+							aria-selected="true"
+							tabindex="0"
+						} else {
+							aria-selected="false"
+							tabindex="-1"
+						}
+						data-testid={ "integration-tab-" + s.Integration }
+					>
+						if s.Dot != "" {
+							<span class={ "dot", s.Dot } aria-hidden="true" data-testid="tab-dot"></span>{ s.Title }<span class="sr">{ s.DotText }</span>
+						} else {
+							{ s.Title }
+						}
+					</button>
+				}
+			</div>
 			for _, s := range v.Sections {
-				<section class="panel integration" aria-labelledby={ "integration-" + s.Integration + "-h" } data-testid={ "integration-" + s.Integration }>
-					<h2 id={ "integration-" + s.Integration + "-h" }>{ s.Title }</h2>
+				<div
+					class="integration"
+					role="tabpanel"
+					id={ integrationPanelID(s.Integration) }
+					aria-labelledby={ "integration-tab-" + s.Integration }
+					hidden?={ !s.Selected }
+					data-testid={ "integration-" + s.Integration }
+				>
+					<h3>{ s.Title }</h3>
 					<form class="stack" method="post" action={ templ.SafeURL(s.Action) } hx-post={ s.Action } hx-target="#integrations" hx-swap="outerHTML" hx-disabled-elt="find button" data-testid={ "values-" + s.Integration }>
-						for _, row := range s.Rows {
-							if row.Secret != nil {
-								@secretField(s.Integration, *row.Secret)
+						for _, g := range s.groups() {
+							if g.Grid {
+								<div class="grid2">
+									for _, row := range g.Rows {
+										@plainField(*row.Field)
+									}
+								</div>
 							} else {
-								@plainField(*row.Field)
+								for _, row := range g.Rows {
+									if row.Secret != nil {
+										@secretField(s.Integration, *row.Secret)
+									} else {
+										@plainField(*row.Field)
+									}
+								}
 							}
 						}
 						<button type="submit" class="btn accent">Save</button>
@@ -126,9 +258,9 @@ templ integrationsSection(v integrationsView) {
 							<form id={ row.Secret.ClearForm } method="post" action={ templ.SafeURL(row.Secret.ClearAction) } hx-post={ row.Secret.ClearAction } hx-target="#integrations" hx-swap="outerHTML" hx-disabled-elt={ "[form=" + row.Secret.ClearForm + "]" }></form>
 						}
 					}
-				</section>
+				</div>
 			}
-		</div>
+		</section>
 	}
 }
 
@@ -201,10 +333,24 @@ templ secretInput(key, name string, f secretView) {
 	</div>
 }
 
+// backupNote heads the backup task's tab: when the latest run failed, its
+// error, then where snapshots go.
+templ backupNote(v backupView) {
+	if v.LastError != "" {
+		<p class="alert" role="alert" data-testid="backup-error">Last backup failed: { v.LastError }</p>
+	}
+	if v.Remote {
+		<p class="muted dest" data-testid="backup-destination">Snapshots are kept on this machine and uploaded to S3.</p>
+	} else {
+		<p class="muted dest" data-testid="backup-destination">Local only: no S3 endpoint is configured, so snapshots stay on this machine.</p>
+	}
+}
+
 // maintenanceSection is the swap target of the maintenance forms (ADR-00061).
 // It renders nothing while no task is registered. Each task is a tab, its
 // dot the last run's outcome, over a panel with its Run now and its runs
-// (docs/ui/maintenance-mockup.html). Every panel is rendered; all but the
+// (docs/ui/maintenance-mockup.html); the backup's tab also says where
+// snapshots go (docs/ui/deployment-mockup.html). Every panel is rendered; all but the
 // selected one are hidden, tabs.js switches them, and without scripts the
 // page's noscript style shows them all stacked.
 templ maintenanceSection(v maintenanceView) {
@@ -214,7 +360,7 @@ templ maintenanceSection(v maintenanceView) {
 			if v.Problem != "" {
 				<p class="alert" role="alert" data-testid="maintenance-problem">{ v.Problem }</p>
 			}
-			<div class="mt-tabs" role="tablist" aria-label="Maintenance tasks" data-testid="maintenance-tabs">
+			<div class="tab-strip" role="tablist" aria-label="Maintenance tasks" data-testid="maintenance-tabs">
 				for _, t := range v.Tasks {
 					<button
 						type="button"
@@ -244,6 +390,9 @@ templ maintenanceSection(v maintenanceView) {
 					data-testid={ "task-" + t.Name }
 				>
 					<h3>{ t.Label }</h3>
+					if t.Backup != nil {
+						@backupNote(*t.Backup)
+					}
 					<div class="mt-meta">
 						<span class="muted" data-testid="task-schedule">{ t.Schedule }</span>
 						if t.State != "" {

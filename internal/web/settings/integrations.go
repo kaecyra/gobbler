@@ -125,6 +125,9 @@ type Section struct {
 type Integrations struct {
 	Store    IntegrationStore
 	Sections []Section
+	// Features reads what the Features panel's checks read (FeatureReader).
+	// Nil shows no Features panel.
+	Features FeatureReader
 	// Maintenance is the maintenance runner, whose tasks the page lists with
 	// their runs and Run now (ADR-00061). It travels here rather than as a
 	// Deps field of its own. Nil shows no maintenance section.
@@ -167,44 +170,47 @@ func (h *handler) clearSecret(w http.ResponseWriter, r *http.Request) {
 		layout.WriteError(w, r, err)
 		return
 	}
-	h.savedOutcome(w, r)
+	h.savedOutcome(w, r, f.Integration)
 }
 
-// savedOutcome answers a save or a clear that succeeded: a redirect back to
-// the page for a browser without script, the integrations section for HTMX.
-func (h *handler) savedOutcome(w http.ResponseWriter, r *http.Request) {
+// savedOutcome answers a save or a clear of integration that succeeded: a
+// redirect back to the page for a browser without script, the integrations
+// section for HTMX.
+func (h *handler) savedOutcome(w http.ResponseWriter, r *http.Request, integration string) {
 	if r.Header.Get("HX-Request") != "true" {
 		http.Redirect(w, r, Pattern, http.StatusSeeOther)
 		return
 	}
-	h.renderIntegrations(w, r, http.StatusOK, "", entered{})
+	h.renderIntegrations(w, r, http.StatusOK, "", entered{Integration: integration})
 }
 
 // renderIntegrations answers with the integrations section for HTMX and with
-// the whole page otherwise. A refusal is a 200 for HTMX, which does not swap a
-// 4xx. entered carries the values the person typed, which a refusal keeps.
+// the whole page otherwise, the tab of in.Integration open. A refusal is a 200
+// for HTMX, which does not swap a 4xx. in carries the values the person typed,
+// which a refusal keeps.
+//
+// A save can turn a feature on or off, so the HTMX answer also carries the
+// Features panel, swapped out of band, and no stale state is left on the page.
 func (h *handler) renderIntegrations(w http.ResponseWriter, r *http.Request, status int, problem string, in entered) {
-	htmx := r.Header.Get("HX-Request") == "true"
-	v, err := h.integrationsView(r.Context(), problem, in)
+	if r.Header.Get("HX-Request") == "true" {
+		// Only the two panels the answer draws: Maintenance's reads would be
+		// thrown away, and a failing one would turn a committed save into an
+		// error.
+		fv := h.featuresView(r.Context(), "")
+		iv, err := h.integrationsView(r.Context(), problem, in, fv)
+		if err != nil {
+			layout.WriteError(w, r, err)
+			return
+		}
+		layout.Render(w, r, http.StatusOK, integrationsAnswer(pageView{Features: fv, Integrations: iv}))
+		return
+	}
+	p, err := h.pageView(r.Context(), pageInput{integrationsProblem: problem, entered: in})
 	if err != nil {
 		layout.WriteError(w, r, err)
 		return
 	}
-	if htmx {
-		layout.Render(w, r, http.StatusOK, integrationsSection(v))
-		return
-	}
-	mv, err := h.maintenanceView(r.Context(), "", "")
-	if err != nil {
-		layout.WriteError(w, r, err)
-		return
-	}
-	bv, err := h.view(r.Context())
-	if err != nil {
-		layout.WriteError(w, r, err)
-		return
-	}
-	layout.Render(w, r, status, settingsPage(bv, v, mv))
+	layout.Render(w, r, status, settingsPage(p))
 }
 
 // Secret states as the page words them.
@@ -214,9 +220,10 @@ const (
 	stateUnreadable = "Unreadable. Enter it again."
 )
 
-// entered is the values the person submitted for one integration's plain
-// fields, shown again when the save is refused. A typed secret is never among
-// them: it is not sent back to the browser (ADR-00057).
+// entered is the integration whose form was posted, and the values the person
+// submitted for its plain fields, shown again when the save is refused. A
+// typed secret is never among them: it is not sent back to the browser
+// (ADR-00057). After a save that succeeded Values is nil.
 type entered struct {
 	Integration string
 	Values      map[string]string
@@ -231,6 +238,13 @@ type integrationsView struct {
 type sectionView struct {
 	Integration string
 	Title       string
+	// Dot tints the tab's dot from the state of the feature the integration
+	// turns on (dotClass); DotText says the same for its accessible name.
+	// Both are empty for an integration that turns no feature on.
+	Dot, DotText string
+	// Selected marks the integration whose tab is open: the one just posted,
+	// otherwise the first.
+	Selected bool
 	// Action is where the section's one form posts.
 	Action string
 	// Rows are the form's fields in page order: each is a plain field or a
@@ -307,13 +321,20 @@ type secretView struct {
 // secret, nor its length.
 const savedPlaceholder = "••••••••••••"
 
-func (h *handler) integrationsView(ctx context.Context, problem string, in entered) (integrationsView, error) {
+// integrationsView is the Integrations panel with the tab of in.Integration
+// open, when it names a section; otherwise the first. The tabs' dots are the
+// states in fv.
+func (h *handler) integrationsView(ctx context.Context, problem string, in entered, fv featuresView) (integrationsView, error) {
 	v := integrationsView{Problem: problem}
 	if h.Integrations.Store == nil {
 		return v, nil
 	}
+	states := fv.integrationStates()
 	for _, s := range h.Integrations.Sections {
 		sv := sectionView{Integration: s.Integration, Title: s.Title, Action: valuesPath + "/" + s.Integration}
+		if st, ok := states[s.Integration]; ok {
+			sv.Dot, sv.DotText = dotClass(st), dotText(st)
+		}
 		var choices map[string]Choices
 		if s.Choices != nil {
 			choices = s.Choices(ctx)
@@ -353,8 +374,44 @@ func (h *handler) integrationsView(ctx context.Context, problem string, in enter
 		sv.Rows = append(sv.Rows, secrets[""]...)
 		v.Sections = append(v.Sections, sv)
 	}
+	if len(v.Sections) > 0 {
+		i := slices.IndexFunc(v.Sections, func(s sectionView) bool { return s.Integration == in.Integration })
+		v.Sections[max(i, 0)].Selected = true
+	}
 	return v, nil
 }
+
+// rowGroup is a run of a form's rows. Grid lays them out two to a row: a run of
+// two or more select fields, such as the LLM's providers and models.
+type rowGroup struct {
+	Grid bool
+	Rows []rowView
+}
+
+// groups are the section's rows in page order, each run of select fields
+// gathered into a grid.
+func (s sectionView) groups() []rowGroup {
+	var out []rowGroup
+	isSelect := func(r rowView) bool { return r.Field != nil && r.Field.Select }
+	for i := 0; i < len(s.Rows); {
+		j := i
+		for j < len(s.Rows) && isSelect(s.Rows[j]) {
+			j++
+		}
+		if j-i >= 2 {
+			out = append(out, rowGroup{Grid: true, Rows: s.Rows[i:j]})
+			i = j
+			continue
+		}
+		out = append(out, rowGroup{Rows: s.Rows[i : i+1]})
+		i++
+	}
+	return out
+}
+
+// integrationPanelID is the id of an integration's tab panel, which a Features
+// row links to.
+func integrationPanelID(integration string) string { return "integration-" + integration }
 
 func (h *handler) secretView(ctx context.Context, integration string, f SecretField) (secretView, error) {
 	st, err := h.Integrations.Store.SecretState(ctx, store.Field{Integration: integration, Name: f.Name})
@@ -390,7 +447,7 @@ func (h *handler) saveValues(w http.ResponseWriter, r *http.Request) {
 	}
 	r.Body = http.MaxBytesReader(w, r.Body, int64(len(sec.Fields)+len(sec.Secrets))*maxFormBytes)
 	if err := r.ParseForm(); err != nil {
-		h.renderIntegrations(w, r, http.StatusBadRequest, "That form could not be read.", entered{})
+		h.renderIntegrations(w, r, http.StatusBadRequest, "That form could not be read.", entered{Integration: integration})
 		return
 	}
 	values := make(map[string]string, len(sec.Fields))
@@ -484,5 +541,5 @@ func (h *handler) saveValues(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	h.savedOutcome(w, r)
+	h.savedOutcome(w, r, integration)
 }

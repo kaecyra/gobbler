@@ -149,6 +149,7 @@ const PROBES: Probe[] = [
   refusedToBoth('POST', () => '/operator/settings/maintenance/backup/run'),
   refusedToBoth('POST', () => '/operator/settings/secrets/mail/password/clear'),
   refusedToBoth('POST', () => '/operator/settings/values/mail'),
+  refusedToBoth('POST', () => '/operator/settings/features/signup'),
   refusedToBoth('GET', () => '/operator'),
   refusedToBoth('GET', () => '/operator/invitations'),
   refusedToBoth('GET', () => '/operator/promotions'),

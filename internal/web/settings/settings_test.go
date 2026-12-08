@@ -28,10 +28,16 @@ type fakeBackup struct {
 
 func (f *fakeBackup) Read(context.Context) (backup.Status, error) { return f.status, nil }
 
+// render draws the page with a backup task, whose tab carries v, and another
+// task, whose tab must not.
 func render(t *testing.T, v backupView) string {
 	t.Helper()
 	var b bytes.Buffer
-	if err := settingsPage(v, integrationsView{}, maintenanceView{}).Render(context.Background(), &b); err != nil {
+	mv := maintenanceView{Tasks: []taskView{
+		{Name: "sweeps", Label: "Sweeps", Selected: true, Last: maintenance.StateNever},
+		{Name: backup.TaskName, Label: "Backup", Backup: &v, Last: maintenance.StateNever},
+	}}
+	if err := settingsPage(pageView{Maintenance: mv}).Render(context.Background(), &b); err != nil {
 		t.Fatal(err)
 	}
 	return b.String()
@@ -64,7 +70,16 @@ func TestPageStates(t *testing.T) {
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			got := render(t, newBackupView(tc.status))
+			body := render(t, newBackupView(tc.status))
+			if strings.Contains(section(t, body, "sweeps"), "backup-destination") {
+				t.Errorf("another task's tab says where snapshots go:\n%s", body)
+			}
+			// The destination and the error are in the backup task's tab,
+			// above its meta line (docs/ui/deployment-mockup.html).
+			got := section(t, body, backup.TaskName)
+			if strings.Index(got, `data-testid="backup-destination"`) > strings.Index(got, `class="mt-meta"`) {
+				t.Errorf("the destination is not above the backup task's meta line:\n%s", got)
+			}
 			for _, w := range tc.want {
 				if !strings.Contains(got, w) {
 					t.Errorf("page lacks %q:\n%s", w, got)
@@ -128,14 +143,14 @@ func backupFixture(t *testing.T, failure error, secrets ...string) (http.Handler
 	return Routes(Deps{Backup: statuses, Secrets: secrets, Integrations: Integrations{Maintenance: r}}), r
 }
 
-// The backup section has no last success and no button of its own: the
-// backup task's entry in the Maintenance section has both, and its Run now
-// runs the backup (ADR-00061). After a run the section shows its error, if
-// any, and the task's entry its last success.
+// The backup has no panel, last success or button of its own: the backup
+// task's entry in the Maintenance section has them, and its Run now runs the
+// backup (ADR-00061). After a run the entry shows its error, if any, and its
+// last success.
 func TestTheBackupIsRunAndReportedThroughItsTask(t *testing.T) {
 	h, r := backupFixture(t, nil)
 	body := page(h)
-	if strings.Contains(body, "Back up now") || strings.Contains(body, "Last successful backup") || strings.Contains(body, `action="/operator/settings/backup"`) {
+	if strings.Contains(body, `data-testid="backup"`) || strings.Contains(body, "Back up now") || strings.Contains(body, "Last successful backup") || strings.Contains(body, `action="/operator/settings/backup"`) {
 		t.Fatalf("the backup section still has its own last success or button:\n%s", body)
 	}
 	if !strings.Contains(body, `action="/operator/settings/maintenance/backup/run"`) {
@@ -145,8 +160,8 @@ func TestTheBackupIsRunAndReportedThroughItsTask(t *testing.T) {
 		t.Fatal(err)
 	}
 	entry := section(t, page(h), backup.TaskName)
-	lastSuccess := entry[strings.Index(entry, `data-testid="task-last-success"`):]
-	if !strings.Contains(lastSuccess[:strings.Index(lastSuccess, "</b>")], "2026-06-01 12:00 UTC") {
+	lastSuccess := after(t, entry, `data-testid="task-last-success"`)
+	if !strings.Contains(lastSuccess[:indexOf(t, lastSuccess, "</b>")], "2026-06-01 12:00 UTC") {
 		t.Errorf("the backup task's last success is not the run:\n%s", entry)
 	}
 	if rec := serve(h, http.MethodPost, "/backup", true); rec.Code != http.StatusNotFound && rec.Code != http.StatusMethodNotAllowed {
@@ -260,8 +275,8 @@ func TestHealthDetailsLeakNothing(t *testing.T) {
 func TestErrorShownWithSecretsRedacted(t *testing.T) {
 	const keyID, secret = "AKIAE2EKEYID", "s3cr3t/Value+xyz"
 	msg := `upload "snap.db": Put "http://s3.local/b/snap.db": 403 InvalidAccessKeyId ` + keyID + ` signature ` + secret + ` for ` + keyID
-	// A run that fails with msg leaves it in the backup section and the
-	// task's runs table.
+	// A run that fails with msg leaves it in the backup task's alert and its
+	// runs table.
 	h, r := backupFixture(t, errors.New(msg), keyID, "", secret)
 	if _, err := r.RunWait(context.Background(), backup.TaskName); err != nil {
 		t.Fatal(err)
@@ -270,9 +285,11 @@ func TestErrorShownWithSecretsRedacted(t *testing.T) {
 	if strings.Contains(body, keyID) || strings.Contains(body, secret) {
 		t.Fatalf("response contains a secret:\n%s", body)
 	}
-	backupSection := body[strings.Index(body, `data-testid="backup"`):]
-	backupSection = backupSection[:strings.Index(backupSection, "</section>")]
-	for name, part := range map[string]string{"backup section": backupSection, "runs table": section(t, body, backup.TaskName)} {
+	entry := section(t, body, backup.TaskName)
+	alert := after(t, entry, `data-testid="backup-error"`)
+	alert = alert[:indexOf(t, alert, "</p>")]
+	runs := after(t, entry, `data-testid="task-runs"`)
+	for name, part := range map[string]string{"backup alert": alert, "runs table": runs} {
 		if !strings.Contains(part, "upload &#34;snap.db&#34;") || !strings.Contains(part, "[redacted]") {
 			t.Errorf("the %s should keep the rest of the error, with [redacted] in place of secrets:\n%s", name, part)
 		}
