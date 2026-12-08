@@ -42,8 +42,6 @@ templ settingsPage(v backupView, iv integrationsView, mv maintenanceView) {
 				#maintenance .runs th:nth-child(2) { width: 22%; }
 				#maintenance .runs th:nth-child(3) { width: 13%; }
 			}
-			/* The push URL and its Save on one line. */
-			#maintenance form.push { display: grid; grid-template-columns: minmax(0, 28rem) auto; justify-content: start; align-items: end; gap: 8px 12px; }
 		</style>
 		<div class="pg">
 			<div class="screen-h"><h1>Deployment</h1></div>
@@ -176,9 +174,8 @@ templ secretInput(key, name string, f secretView) {
 }
 
 // maintenanceSection is the swap target of the maintenance forms (ADR-00061).
-// It renders nothing while no task is registered. Each task has its Run now,
-// its runs and its Uptime Kuma push URL, a secret whose saved value never
-// reaches the page; its Clear submits a form after the task's push form.
+// It renders nothing while no task is registered. Each task has its Run now
+// and its runs.
 templ maintenanceSection(v maintenanceView) {
 	if len(v.Tasks) > 0 {
 		<section id="maintenance" class="panel" aria-labelledby="maintenance-h" data-testid="maintenance">
@@ -231,15 +228,6 @@ templ maintenanceSection(v maintenanceView) {
 								</tbody>
 							</table>
 						</div>
-					}
-					if t.Push != nil {
-						<form class="push" method="post" action={ templ.SafeURL(t.PushAction) } hx-post={ t.PushAction } hx-target="#maintenance" hx-swap="outerHTML" hx-disabled-elt="find button" data-testid={ "push-" + t.Name }>
-							@secretInput(t.Name, pushURLField, *t.Push)
-							<button type="submit" class="btn">Save</button>
-						</form>
-						if t.Push.Stored {
-							<form id={ t.Push.ClearForm } method="post" action={ templ.SafeURL(t.Push.ClearAction) } hx-post={ t.Push.ClearAction } hx-target="#maintenance" hx-swap="outerHTML" hx-disabled-elt={ "[form=" + t.Push.ClearForm + "]" }></form>
-						}
 					}
 				</div>
 			}

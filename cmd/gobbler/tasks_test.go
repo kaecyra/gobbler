@@ -10,7 +10,6 @@ import (
 	"github.com/kaecyra/gobbler/internal/config"
 	"github.com/kaecyra/gobbler/internal/db"
 	"github.com/kaecyra/gobbler/internal/llmusage"
-	"github.com/kaecyra/gobbler/internal/settings"
 )
 
 // serve's tasks: the backup, the proposal and picture sweeps and the price
@@ -62,14 +61,10 @@ func TestStartMaintenanceListsTheRegisteredTasks(t *testing.T) {
 	if err := db.Migrate(ctx, d, db.Migrations()); err != nil {
 		t.Fatal(err)
 	}
-	secrets, err := settings.New(d, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
 	// An OpenRouter that cannot be reached: the price sync due at start-up
 	// has nothing to price and fetches nothing.
 	deps := taskDeps{cfg: cfg, db: d, prices: llmusage.NewSyncer(llmusage.New(d, nil), "http://127.0.0.1:1", nil)}
-	r, err := startMaintenance(ctx, deps, secrets)
+	r, err := startMaintenance(ctx, deps)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -7,8 +7,7 @@ import (
 )
 
 // TaskName is the maintenance task that fills missing densities from the
-// shipped extract (ADR-00061). It keys the task's runs and its Uptime Kuma
-// push URL.
+// shipped extract (ADR-00061). It keys the task's runs.
 const TaskName = "catalog-densities"
 
 // ExtractDir is where the shipped extract lives, relative to this package: the

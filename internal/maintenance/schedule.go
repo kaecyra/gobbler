@@ -43,6 +43,14 @@ func (s Schedule) valid() error {
 	return nil
 }
 
+// period is how often the schedule runs the task: 24 hours for a daily one.
+func (s Schedule) period() time.Duration {
+	if s.daily {
+		return 24 * time.Hour
+	}
+	return s.every
+}
+
 // first is when the task is first due, for a runner started at now. An
 // interval task is due at once, as the sweeps were before the runner; a daily
 // task waits for its time of day, as the backup did.

@@ -526,63 +526,6 @@ func TestPanickingTaskIsRecordedAsFailed(t *testing.T) {
 	}
 }
 
-// fakePusher records pushes and fails with err.
-type fakePusher struct {
-	mu    sync.Mutex
-	calls []string
-	err   error
-}
-
-func (p *fakePusher) Push(_ context.Context, task string, outcome Outcome, msg string, _ time.Duration) (bool, error) {
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	p.calls = append(p.calls, task+" "+string(outcome)+" "+msg)
-	return true, p.err
-}
-
-// TestFailedPushIsLoggedAndLeavesTheOutcome is ADR-00061 obligation 5.
-func TestFailedPushIsLoggedAndLeavesTheOutcome(t *testing.T) {
-	tests := []struct {
-		name    string
-		runErr  error
-		pushErr error
-		want    Outcome
-		push    string
-	}{
-		{"ok run, push fails", nil, errors.New("connection refused"), OutcomeOK, "task ok all good"},
-		{"failed run, push fails", errors.New("boom"), errors.New("connection refused"), OutcomeFailed, "task failed failed"},
-		{"ok run, push works", nil, nil, OutcomeOK, "task ok all good"},
-	}
-	for _, tc := range tests {
-		t.Run(tc.name, func(t *testing.T) {
-			p := &fakePusher{err: tc.pushErr}
-			h := start(t, []Task{{Name: "task", Schedule: every(t, time.Hour), Run: func(context.Context) (Result, error) {
-				return Result{Summary: "all good"}, tc.runErr
-			}}}, WithPusher(p))
-			h.clock.idle(t)
-			r := h.overview(t)["task"].Recent
-			if len(r) != 1 || r[0].Outcome != tc.want {
-				t.Fatalf("runs = %+v, want one %s run", r, tc.want)
-			}
-			if len(p.calls) != 1 || p.calls[0] != tc.push {
-				t.Fatalf("pushes = %q, want %q", p.calls, tc.push)
-			}
-			logged := false
-			for _, m := range h.log.lines(t) {
-				if m["msg"] == "uptime kuma push failed" {
-					logged = true
-					if m["level"] != "WARN" || m["task"] != "task" || m["run_id"] == nil || m["error"] != "connection refused" {
-						t.Errorf("push failure line = %v", m)
-					}
-				}
-			}
-			if logged != (tc.pushErr != nil) {
-				t.Fatalf("push failure logged = %v, want %v", logged, tc.pushErr != nil)
-			}
-		})
-	}
-}
-
 func TestNewRunnerRefusesBadTasks(t *testing.T) {
 	ok := func(context.Context) (Result, error) { return Result{}, nil }
 	hourly, err := Every(time.Hour)

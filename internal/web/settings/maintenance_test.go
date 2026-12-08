@@ -179,96 +179,6 @@ func TestRunNowRecordsARun(t *testing.T) {
 	}
 }
 
-// The push URL is a write-only secret: it is saved, kept by a blank submit,
-// cleared, and never sent back.
-func TestPushURLIsWriteOnly(t *testing.T) {
-	const pushURL = "https://kuma.lab/api/push/T0kenValue123?status=up&msg=OK&ping="
-	ctx := context.Background()
-	h, _, _, s := maintenanceFixture(t, bytes.Repeat([]byte{1}, store.KeyBytes))
-	field := maintenance.KumaField("sweep")
-
-	body := section(t, page(h), "sweep")
-	if !strings.Contains(body, `name="push_url"`) || !strings.Contains(body, "Not set") {
-		t.Fatalf("the task should offer an empty push URL field:\n%s", body)
-	}
-
-	var bodies []string
-	rec := postForm(h, "/maintenance/sweep/push-url", false, "push_url", pushURL)
-	if rec.Code != http.StatusSeeOther {
-		t.Fatalf("save: %d", rec.Code)
-	}
-	bodies = append(bodies, rec.Body.String())
-	if got, err := s.Secret(ctx, field); err != nil || got != pushURL {
-		t.Fatalf("stored = %q, %v", got, err)
-	}
-	if other, _ := s.SecretState(ctx, maintenance.KumaField("prices")); other != store.StateUnset {
-		t.Fatal("saving one task's push URL set another's")
-	}
-	rec = postForm(h, "/maintenance/sweep/push-url", true, "push_url", "")
-	bodies = append(bodies, rec.Body.String(), page(h))
-	if got, _ := s.Secret(ctx, field); got != pushURL {
-		t.Fatalf("a blank submit changed the push URL to %q", got)
-	}
-	sweep := section(t, page(h), "sweep")
-	for _, want := range []string{" Saved</span>", `placeholder="` + savedPlaceholder + `"`, `<form id="clear-push-sweep"`} {
-		if !strings.Contains(sweep, want) {
-			t.Errorf("a saved push URL should show %s", want)
-		}
-	}
-	for _, b := range bodies {
-		if strings.Contains(b, "T0kenValue123") {
-			t.Fatalf("a response contains the push URL:\n%s", b)
-		}
-	}
-
-	rec = postForm(h, "/maintenance/sweep/push-url/clear", true)
-	if rec.Code != http.StatusOK || !strings.Contains(section(t, rec.Body.String(), "sweep"), "Not set") {
-		t.Fatalf("clear: %d\n%s", rec.Code, rec.Body)
-	}
-	if st, _ := s.SecretState(ctx, field); st != store.StateUnset {
-		t.Fatalf("after clear state = %v", st)
-	}
-	if rec := postForm(h, "/maintenance/nope/push-url", false, "push_url", pushURL); rec.Code != http.StatusNotFound {
-		t.Fatalf("push URL of an unknown task = %d, want 404", rec.Code)
-	}
-	if rec := postForm(h, "/maintenance/nope/push-url/clear", false); rec.Code != http.StatusNotFound {
-		t.Fatalf("clear of an unknown task = %d, want 404", rec.Code)
-	}
-}
-
-func TestPushURLRefusals(t *testing.T) {
-	tests := []struct {
-		name   string
-		key    []byte
-		value  string
-		status int
-		want   string
-	}{
-		{"not a URL", bytes.Repeat([]byte{1}, store.KeyBytes), "kuma.lab/api/push/abc", http.StatusUnprocessableEntity, "must be an http or https address"},
-		{"too long", bytes.Repeat([]byte{1}, store.KeyBytes), "https://kuma.lab/" + strings.Repeat("a", store.MaxValueBytes), http.StatusUnprocessableEntity, "too long"},
-		{"no key", nil, "https://kuma.lab/api/push/abc", http.StatusUnprocessableEntity, "encryption key is missing"},
-	}
-	for _, tc := range tests {
-		t.Run(tc.name, func(t *testing.T) {
-			h, _, _, s := maintenanceFixture(t, tc.key)
-			rec := postForm(h, "/maintenance/sweep/push-url", false, "push_url", tc.value)
-			if rec.Code != tc.status || !strings.Contains(rec.Body.String(), tc.want) {
-				t.Fatalf("%d, want %d with %q:\n%s", rec.Code, tc.status, tc.want, rec.Body)
-			}
-			if strings.Contains(rec.Body.String(), "api/push/abc") {
-				t.Fatal("the refusal repeats the push URL")
-			}
-			rec = postForm(h, "/maintenance/sweep/push-url", true, "push_url", tc.value)
-			if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `data-testid="maintenance-problem"`) {
-				t.Fatalf("htmx refusal: %d\n%s", rec.Code, rec.Body)
-			}
-			if st, err := s.SecretState(context.Background(), maintenance.KumaField("sweep")); err != nil || st != store.StateUnset {
-				t.Fatalf("a refused push URL was stored: %v %v", st, err)
-			}
-		})
-	}
-}
-
 // overviewFailing is a runner whose overview cannot be read.
 type overviewFailing struct{}
 
@@ -294,9 +204,6 @@ func TestRunningAndQueuedAreShown(t *testing.T) {
 	}
 	if v.Tasks[0].State != "Running" || v.Tasks[1].State != "Queued" {
 		t.Fatalf("states = %q, %q", v.Tasks[0].State, v.Tasks[1].State)
-	}
-	if v.Tasks[0].Push != nil {
-		t.Fatal("with no settings store the page should offer no push URL field")
 	}
 }
 

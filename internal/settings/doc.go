@@ -1,6 +1,5 @@
 // Package settings stores a deployment's integration settings (ADR-00057): the
-// mail, LLM and YouTube settings and the maintenance tasks' Uptime Kuma push
-// URLs (ADR-00061) an operator edits on the Deployment page. A setting is
+// mail, LLM and YouTube settings an operator edits on the Deployment page. A setting is
 // addressed by an integration name and a field name. Plain settings are kept
 // as text. Secrets are sealed with AES-256-GCM under a key derived with
 // HKDF-SHA256 from the environment's encryption key, with a fresh nonce per

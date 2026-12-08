@@ -80,7 +80,7 @@ func serve(ctx context.Context, cfg config.Config, migrations fs.FS, listen list
 
 	// The backup's status is read from its task's runs (ADR-00061).
 	backups := backupStatuses(cfg, d)
-	deps := web.Deps{Config: cfg, DB: d, Media: pictureMedia, Backup: backups, BackupSecrets: backupSecrets(cfg), HealthDetails: settings.HealthDetails(backups, slog.Default())}
+	deps := web.Deps{Config: cfg, DB: d, Media: pictureMedia, Backup: backups, BackupSecrets: backupSecrets(cfg)}
 	// The LLM is read from the same settings on every call, so a change on the
 	// Deployment page is in force on the next one (ADR-00056).
 	//
@@ -105,12 +105,15 @@ func serve(ctx context.Context, cfg config.Config, migrations fs.FS, listen list
 	// The Deployment page lists them with Run now (ADR-00061).
 	maintenanceRunner, err := startMaintenance(ctx, taskDeps{
 		cfg: cfg, db: d, pictures: picture.NewReaper(pictureMedia, slog.Default()), prices: priceSyncer,
-	}, integrationSettings)
+	})
 	if err != nil {
 		return err
 	}
 	defer maintenanceRunner.Stop() // before the database closes
 	deps.Integrations.Maintenance = maintenanceRunner
+	// The health check reports each task's state beside the backup's, for
+	// monitoring to poll (ADR-00063).
+	deps.HealthDetails = settings.HealthDetails(backups, maintenanceRunner, slog.Default())
 	deps.Mail = mail.NewMailer(integrationSettings, ratelimit.New(cfg.Mail.Rate, cfg.Mail.Burst, time.Now), cfg.OIDC.PublicBaseURL, slog.Default())
 	var authOpts []auth.Option
 	if cfg.OIDC.Configured() {
