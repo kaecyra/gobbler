@@ -1,6 +1,6 @@
 # ADR-00057: Integration settings live in the database, and their secrets are encrypted there under a key from the environment
 
-**Status:** Amended by [ADR-00054](00054-youtube-description-ingest.md), [ADR-00061](00061-maintenance-tasks.md)
+**Status:** Amended by [ADR-00054](00054-youtube-description-ingest.md), [ADR-00061](00061-maintenance-tasks.md), [ADR-00063](00063-health-check-reports-maintenance-tasks.md)
 
 **Date:** 2026-11-10
 
@@ -50,6 +50,9 @@ settings of ADR-00056. This is per deployment, not per household.
 
 > Amended by [ADR-00061](00061-maintenance-tasks.md): each maintenance task's Uptime Kuma push URL is also an
 > integration secret, edited on the Deployment page and sealed the same way.
+
+> Amended by [ADR-00063](00063-health-check-reports-maintenance-tasks.md): the
+> push URLs are removed again; monitoring polls `/healthz`.
 
 What the binary needs to start, to sign people in and to protect the data
 stays in the environment: the OIDC client secret, the S3 credentials, the

@@ -10,7 +10,7 @@ import (
 // Task is one recurring piece of maintenance.
 type Task struct {
 	// Name is stable: it keys the task's runs, its Run now address and its
-	// Uptime Kuma push URL. Lowercase letters, digits and single hyphens.
+	// health entry. Lowercase letters, digits and single hyphens.
 	Name string
 	// Label is the task as a person reads it, such as "Backup"; empty shows
 	// Name.

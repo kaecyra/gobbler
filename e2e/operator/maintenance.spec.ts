@@ -44,18 +44,9 @@ test.describe('maintenance', () => {
     await expect(page.getByTestId('task-backup').getByTestId('task-last-success')).not.toHaveText('Never');
   });
 
-  test('Run now and the push URL refuse a task that is not registered', async ({ request }) => {
+  test('Run now refuses a task that is not registered', async ({ request }) => {
     const headers = { 'Sec-Fetch-Site': 'same-origin' };
     const run = await request.post('/operator/settings/maintenance/no-such-task/run', { headers, maxRedirects: 0 });
     expect(run.status()).toBe(404);
-    const save = await request.post('/operator/settings/maintenance/no-such-task/push-url', {
-      headers,
-      form: { push_url: 'https://kuma.example/api/push/e2etoken' },
-      maxRedirects: 0,
-    });
-    expect(save.status()).toBe(404);
-    expect(await save.text()).not.toContain('e2etoken');
-    const clear = await request.post('/operator/settings/maintenance/no-such-task/push-url/clear', { headers, maxRedirects: 0 });
-    expect(clear.status()).toBe(404);
   });
 });

@@ -180,7 +180,7 @@ func TestHealthDetails(t *testing.T) {
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			got := HealthDetails(tc.status, quietLog())(context.Background())
+			got := HealthDetails(tc.status, nil, quietLog())(context.Background())
 			if len(got) != len(tc.want) {
 				t.Fatalf("got %v, want %v", got, tc.want)
 			}
@@ -198,7 +198,7 @@ func TestHealthDetails(t *testing.T) {
 func TestHealthDetailsReadTheBackupTasksRuns(t *testing.T) {
 	_, _, d := integrationsFixture(t, bytes.Repeat([]byte{1}, store.KeyBytes))
 	runs := maintenance.NewStore(d)
-	details := HealthDetails(backup.Statuses{Runs: runs}, quietLog())
+	details := HealthDetails(backup.Statuses{Runs: runs}, nil, quietLog())
 	if got := details(context.Background()); got[HealthBackupKey] != BackupNever {
 		t.Fatalf("before any run: %v", got)
 	}
@@ -222,7 +222,7 @@ func TestHealthDetailsSayUnknownWhenTheRunsCannotBeRead(t *testing.T) {
 	if _, err := d.Exec(`DROP TABLE maintenance_runs`); err != nil {
 		t.Fatal(err)
 	}
-	got := HealthDetails(backup.Statuses{Runs: runs}, quietLog())(context.Background())
+	got := HealthDetails(backup.Statuses{Runs: runs}, nil, quietLog())(context.Background())
 	if len(got) != 1 || got[HealthBackupKey] != BackupUnknown {
 		t.Fatalf("details = %v, want only backup=unknown", got)
 	}
@@ -237,7 +237,7 @@ func TestHealthDetailsLeakNothing(t *testing.T) {
 		LastError:   strings.Join(secrets, " "),
 		Destination: backup.DestinationRemote,
 	}
-	b, err := json.Marshal(HealthDetails(st, quietLog())(context.Background()))
+	b, err := json.Marshal(HealthDetails(st, nil, quietLog())(context.Background()))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -276,5 +276,78 @@ func TestErrorShownWithSecretsRedacted(t *testing.T) {
 		if !strings.Contains(part, "upload &#34;snap.db&#34;") || !strings.Contains(part, "[redacted]") {
 			t.Errorf("the %s should keep the rest of the error, with [redacted] in place of secrets:\n%s", name, part)
 		}
+	}
+}
+
+// fixedHealth is a TaskHealthReader with set answers.
+type fixedHealth struct {
+	names  []string
+	health []maintenance.TaskHealth
+	err    error
+}
+
+func (f fixedHealth) Tasks() []string { return f.names }
+func (f fixedHealth) Health(context.Context) ([]maintenance.TaskHealth, error) {
+	return f.health, f.err
+}
+
+// Each task's state and last success appear beside the backup's, and nothing
+// but a state word and a timestamp (ADR-00063).
+func TestHealthDetailsReportEachTask(t *testing.T) {
+	tasks := fixedHealth{
+		names: []string{"backup", "catalog-densities", "sweeps"},
+		health: []maintenance.TaskHealth{
+			{Name: "backup", State: maintenance.StateOK, LastSuccess: lastOK},
+			{Name: "catalog-densities", State: maintenance.StateNever},
+			{Name: "sweeps", State: maintenance.StateFailed, LastSuccess: lastOK.Add(-48 * time.Hour)},
+		},
+	}
+	got := HealthDetails(staticStatus{LastSuccess: lastOK}, tasks, quietLog())(context.Background())
+	want := map[string]string{
+		"backup": "ok", "backup_last_success": "2026-03-09T02:30:00Z",
+		"task.backup": "ok", "task.backup.last_success": "2026-03-09T02:30:00Z",
+		"task.catalog-densities": "never",
+		"task.sweeps":            "failed", "task.sweeps.last_success": "2026-03-07T02:30:00Z",
+	}
+	if len(got) != len(want) {
+		t.Fatalf("got %v, want %v", got, want)
+	}
+	for k, v := range want {
+		if got[k] != v {
+			t.Errorf("%s = %q, want %q", k, got[k], v)
+		}
+	}
+}
+
+// With the runs unreadable every task is "unknown", and the failure's text is
+// logged, not served.
+func TestHealthDetailsSayUnknownForTasksWhenTheRunsCannotBeRead(t *testing.T) {
+	tasks := fixedHealth{names: []string{"backup", "sweeps"}, err: errors.New("database is locked: /data/gobbler.db")}
+	got := HealthDetails(staticStatus{LastSuccess: lastOK}, tasks, quietLog())(context.Background())
+	if got["task.backup"] != "unknown" || got["task.sweeps"] != "unknown" || got["backup"] != "ok" {
+		t.Fatalf("details = %v", got)
+	}
+	b, err := json.Marshal(got)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(b), "locked") || strings.Contains(string(b), "/data") {
+		t.Fatalf("health leaks the read error: %s", b)
+	}
+}
+
+// With the real runner and store, the tasks' states come from maintenance_runs.
+func TestHealthDetailsReadTheRunnersTasks(t *testing.T) {
+	_, runner, runs, _ := maintenanceFixture(t, bytes.Repeat([]byte{1}, store.KeyBytes))
+	details := HealthDetails(staticStatus{}, runner, quietLog())
+	got := details(context.Background())
+	for _, name := range runner.Tasks() {
+		if st := got[HealthTaskPrefix+name]; st != "never" {
+			t.Errorf("task %s = %q before any recorded run, want never", name, st)
+		}
+	}
+	recordRun(t, runs, maintenance.Run{ID: "x1", Task: "sweep", Started: noon.Add(-time.Hour), Outcome: maintenance.OutcomeFailed, Error: "x"})
+	if got := details(context.Background()); got["task.sweep"] != "failed" {
+		t.Fatalf("after a failed run, task.sweep = %q", got["task.sweep"])
 	}
 }

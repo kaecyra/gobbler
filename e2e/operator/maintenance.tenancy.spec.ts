@@ -11,8 +11,6 @@ import { OTHER, STRANGER, asIdentity } from '../fixtures/identity';
 // method and the path, and no other path literal may appear here.
 const PROBES = [
   { method: 'POST', path: '/operator/settings/maintenance/sweep/run' },
-  { method: 'POST', path: '/operator/settings/maintenance/sweep/push-url' },
-  { method: 'POST', path: '/operator/settings/maintenance/sweep/push-url/clear' },
 ];
 
 function refusesEveryProbe() {
@@ -20,7 +18,6 @@ function refusesEveryProbe() {
     test(`${probe.method} ${probe.path} is refused`, async ({ request }) => {
       const res = await request.fetch(probe.path, {
         method: probe.method,
-        form: { push_url: 'https://kuma.example/api/push/tenancy' },
         headers: { 'Sec-Fetch-Site': 'same-origin' },
         maxRedirects: 0,
       });

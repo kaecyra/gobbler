@@ -1,6 +1,6 @@
 # ADR-00061: Recurring maintenance runs as tasks in one in-app runner, and ingredient densities ship in the binary
 
-**Status:** Accepted
+**Status:** Amended by [ADR-00063](00063-health-check-reports-maintenance-tasks.md)
 
 **Date:** 2026-12-06
 
@@ -70,6 +70,9 @@ a short summary and named counts, or an error.
   with status `up` or `down` and the summary. The URL holds a token, so it is
   stored encrypted and set on the Deployment page like the other integration
   secrets (ADR-00057). A failed push is logged and does not fail the run.
+
+  > Amended by [ADR-00063](00063-health-check-reports-maintenance-tasks.md): the
+  > push is removed. `/healthz` reports each task and monitoring polls it.
 
 The backup, the proposal and picture sweeps and the OpenRouter price sync
 become tasks of this runner. Their schedules and their settings keep their

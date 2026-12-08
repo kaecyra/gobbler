@@ -25,7 +25,7 @@ type taskDeps struct {
 
 // maintenanceTasks returns the tasks `gobbler serve` runs (ADR-00061). It is
 // the one place a task is registered: the runner, the Deployment page and the
-// Uptime Kuma pushes all list what this returns, in this order.
+// health check all list what this returns, in this order.
 func maintenanceTasks(ctx context.Context, deps taskDeps) ([]maintenance.Task, error) {
 	backups, err := backupTask(ctx, deps.cfg, deps.db)
 	if err != nil {
@@ -47,15 +47,14 @@ func maintenanceTasks(ctx context.Context, deps taskDeps) ([]maintenance.Task, e
 }
 
 // startMaintenance builds the runner over the registered tasks and starts it.
-// Stop it before the database closes. secrets holds the tasks' Uptime Kuma
-// push URLs. The price syncer's Sync now runs through the runner from here on.
-func startMaintenance(ctx context.Context, deps taskDeps, secrets maintenance.SecretReader) (*maintenance.Runner, error) {
+// Stop it before the database closes. The price syncer's Sync now runs
+// through the runner from here on.
+func startMaintenance(ctx context.Context, deps taskDeps) (*maintenance.Runner, error) {
 	tasks, err := maintenanceTasks(ctx, deps)
 	if err != nil {
 		return nil, fmt.Errorf("build maintenance tasks: %w", err)
 	}
-	r, err := maintenance.NewRunner(maintenance.NewStore(deps.db), tasks,
-		maintenance.WithPusher(maintenance.NewKuma(secrets, nil)), maintenance.WithLogger(slog.Default()))
+	r, err := maintenance.NewRunner(maintenance.NewStore(deps.db), tasks, maintenance.WithLogger(slog.Default()))
 	if err != nil {
 		return nil, fmt.Errorf("start maintenance runner: %w", err)
 	}

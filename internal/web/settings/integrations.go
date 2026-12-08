@@ -126,10 +126,8 @@ type Integrations struct {
 	Store    IntegrationStore
 	Sections []Section
 	// Maintenance is the maintenance runner, whose tasks the page lists with
-	// their Run now and their Uptime Kuma push URLs, which are integration
-	// secrets in Store (ADR-00061, amending ADR-00057). It travels here, with
-	// the store its push URLs live in, rather than as a Deps field of its own.
-	// Nil shows no maintenance section.
+	// their runs and Run now (ADR-00061). It travels here rather than as a
+	// Deps field of its own. Nil shows no maintenance section.
 	Maintenance Maintenance
 }
 

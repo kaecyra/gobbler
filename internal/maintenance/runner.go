@@ -21,19 +21,11 @@ var ErrUnknownTask = errors.New("no such maintenance task")
 // share one in the retention window.
 const runIDLength = 12
 
-// Pusher reports a run's outcome to a task's monitor. *Kuma satisfies it.
-type Pusher interface {
-	// Push reports the outcome when the task has a monitor, and returns
-	// whether it had one.
-	Push(ctx context.Context, task string, outcome Outcome, msg string, took time.Duration) (bool, error)
-}
-
 // Runner runs the tasks, one at a time. Create it with NewRunner, then Start
 // it; Stop it before the database closes.
 type Runner struct {
 	tasks []Task
 	store *Store
-	push  Pusher
 	log   *slog.Logger
 	now   func() time.Time
 	after func(d time.Duration) <-chan time.Time
@@ -56,9 +48,6 @@ type Runner struct {
 
 // Option changes a Runner from its defaults.
 type Option func(*Runner)
-
-// WithPusher reports each run's outcome through p.
-func WithPusher(p Pusher) Option { return func(r *Runner) { r.push = p } }
 
 // WithLogger logs to l instead of slog.Default().
 func WithLogger(l *slog.Logger) Option { return func(r *Runner) { r.log = l } }
@@ -302,8 +291,8 @@ func (r *Runner) take(next []time.Time) (int, []chan<- Run, bool) {
 	return pick, waiters, true
 }
 
-// runOne runs t, logs and records the run, prunes old runs and pushes the
-// outcome, and returns the run and whether its Result was Pending.
+// runOne runs t, logs and records the run, prunes old runs, and returns the
+// run and whether its Result was Pending.
 func (r *Runner) runOne(ctx context.Context, t Task) (Run, bool) {
 	defer func() {
 		r.mu.Lock()
@@ -346,16 +335,6 @@ func (r *Runner) runOne(ctx context.Context, t Task) (Run, bool) {
 		r.log.DebugContext(ctx, "pruned maintenance runs", "deleted", n)
 	}
 
-	if r.push != nil {
-		msg := run.Summary
-		if msg == "" {
-			msg = string(run.Outcome)
-		}
-		// The push reports the run; it never changes the run's outcome.
-		if _, err := r.push.Push(ctx, t.Name, run.Outcome, msg, took); err != nil {
-			r.log.WarnContext(ctx, "uptime kuma push failed", "task", t.Name, "run_id", id, "error", err.Error())
-		}
-	}
 	return run, run.Outcome == OutcomeOK && res.Pending
 }
 

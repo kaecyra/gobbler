@@ -83,7 +83,7 @@ dependencies.
 | `shopping` | List generation, merging, pantry, check state, text export | `quantity`, `recipe`, `catalog` |
 | `sharing` | Sending a copy of a recipe to another household and accepting or declining the offers received ([ADR-00018](adr/00018-households-as-tenants.md)); share links, a 22-character token that anyone holding it may open for 30 days to read one recipe as it is now, or add to their own household ([ADR-00060](adr/00060-recipe-share-links.md)) | `household`, `catalog`, `shopping`, `store` |
 | `backup` | Nightly `VACUUM INTO`, S3 upload, retention, run as a maintenance task, and the backup's status read from that task's runs ([ADR-00010](adr/00010-backups.md)) | `db`, `config`, `maintenance` |
-| `maintenance` | The runner inside `gobbler serve` that runs the recurring tasks one at a time, records every run in `maintenance_runs`, and pushes each outcome to the task's Uptime Kuma monitor; the tasks are registered in `cmd/gobbler` ([ADR-00061](adr/00061-maintenance-tasks.md)) | `db`, `settings` |
+| `maintenance` | The runner inside `gobbler serve` that runs the recurring tasks one at a time, records every run in `maintenance_runs`, and reports each task's state for the health check to serve; the tasks are registered in `cmd/gobbler` ([ADR-00061](adr/00061-maintenance-tasks.md), [ADR-00063](adr/00063-health-check-reports-maintenance-tasks.md)) | `db`, `settings` |
 | `web` | Server, chi router, middleware (including the bearer path that keeps `/mcp` off the session), health check, static assets; `web/layout` shared templ layout; `web/sharing` the Share dialog on the recipe page (send a copy, make and revoke links) and the share inbox; `web/shared` the public page of a share link, `/shared/{token}`; `web/signin` OpenID Connect sign-in, its callback and sign-out ([ADR-00030](adr/00030-google-sign-in.md)), with `web/signin/signintest` the fake issuer its tests sign in against; one `web/<area>` package per feature with its handlers and templ components ([ADR-00012](adr/00012-web-subpackage-per-feature.md)) | all domain packages |
 
 `api/<resource>` packages ([ADR-00043](adr/00043-discrete-api.md); `api/shopping` is the first) hold each resource's
@@ -143,9 +143,8 @@ Secrets are never in the repository.
 | Backup | schedule, local retention, S3 endpoint, region, bucket, prefix, credentials, remote retention |
 | Encryption | the key integration secrets are sealed under: 32 random bytes, base64 ([ADR-00057](adr/00057-integration-settings-in-the-database.md)) |
 
-Integration settings (mail, LLM, the YouTube Data API key, the maintenance
-tasks' Uptime Kuma push URLs) are not in this table, except the mail row's
-send rate, which is environment. They live in the
+Integration settings (mail, LLM, the YouTube Data API key) are not in this
+table, except the mail row's send rate, which is environment. They live in the
 database, in `internal/settings`, and an operator edits them on the Deployment
 page; their secrets are encrypted there under the key above
 ([ADR-00057](adr/00057-integration-settings-in-the-database.md)). The LLM
@@ -154,10 +153,10 @@ call without a restart ([ADR-00056](adr/00056-llm-provider-per-task.md)). The
 former `GOBBLER_LLM_*` and provider key variables are ignored, and startup logs
 each one that is still set. The YouTube Data API key is one more secret of the
 same kind: with none saved, a YouTube link is ingested as any page
-([ADR-00054](adr/00054-youtube-description-ingest.md)). So is each maintenance
-task's Uptime Kuma push URL, which holds the monitor's token: with none saved,
-the task's runs are not pushed anywhere
-([ADR-00061](adr/00061-maintenance-tasks.md)).
+([ADR-00054](adr/00054-youtube-description-ingest.md)). Monitoring of the
+maintenance tasks is not configured here: `/healthz` reports each task's state
+and the monitoring stack polls it
+([ADR-00063](adr/00063-health-check-reports-maintenance-tasks.md)).
 
 ## Testing
 

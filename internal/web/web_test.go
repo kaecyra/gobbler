@@ -143,6 +143,27 @@ func TestHealthOpenWithoutTokenAndReportsDetails(t *testing.T) {
 	}
 }
 
+// A failed or overdue maintenance task is reported in the body; the route keeps
+// answering 200 with status ok, so the container is not marked unhealthy for it
+// (ADR-00063).
+func TestHealthStaysOKWhileATaskIsFailed(t *testing.T) {
+	r := testRouter(t, prodConfig(), Deps{
+		HealthDetails: func(context.Context) map[string]string {
+			return map[string]string{"task.sweeps": "failed", "task.backup": "overdue"}
+		},
+	})
+	rec := get(r, HealthPath)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("health status = %d, want 200", rec.Code)
+	}
+	body := rec.Body.String()
+	for _, want := range []string{`"status":"ok"`, `"task.sweeps":"failed"`, `"task.backup":"overdue"`} {
+		if !strings.Contains(body, want) {
+			t.Errorf("health body = %s, want %s", body, want)
+		}
+	}
+}
+
 func TestHealthBodyOmitsDetailsByDefault(t *testing.T) {
 	body := get(testRouter(t, prodConfig(), Deps{}), HealthPath).Body.String()
 	if strings.Contains(body, "details") {

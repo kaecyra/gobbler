@@ -43,8 +43,6 @@ func Routes(d Deps) chi.Router {
 	r.Post("/secrets/{integration}/{field}/clear", h.clearSecret)
 	r.Post("/values/{integration}", h.saveValues)
 	r.Post("/maintenance/{task}/run", h.runTask)
-	r.Post("/maintenance/{task}/push-url", h.savePushURL)
-	r.Post("/maintenance/{task}/push-url/clear", h.clearPushURL)
 	return r
 }
 

@@ -624,7 +624,7 @@ start-up and then that long after each run ends. The tasks are registered in
 `cmd/gobbler/tasks.go`, and no other recurring loop runs in `gobbler serve`:
 
 The page names each task by its label; the name in the first column is the
-`task` in the logs, the table and the push URL field.
+`task` in the logs, the table and the health check.
 
 | Task | Label | Schedule | Setting | What a run does | Counts |
 |---|---|---|---|---|---|
@@ -654,29 +654,31 @@ recorded like a scheduled run. Pressing it again before the run starts queues
 nothing more. A run error on the page has the configured S3 credentials
 replaced, as the backup's does.
 
-### Uptime Kuma
+### Monitoring the tasks
 
-A task can report each run to an Uptime Kuma push monitor, which alerts when a
-run fails or when no run arrives in its heartbeat interval.
+Gobbler does not call a monitor. `/healthz` reports each task under `details`,
+and monitoring polls it ([ADR-00063](./adr/00063-health-check-reports-maintenance-tasks.md)).
+Each task has two entries, named by its `task` name:
 
-1. In Uptime Kuma, add a monitor of type **Push** for the task. Set its
-   heartbeat interval a little longer than the task's schedule (for a daily
-   task, 25 hours). Copy its push URL, which looks like
-   `https://kuma.example/api/push/<token>?status=up&msg=OK&ping=`.
-2. On the Deployment page, paste the URL into the task's **Uptime Kuma push
-   URL** field and save. The URL holds the monitor's token, so it is stored
-   encrypted like the other [integration secrets](#integration-secrets), needs
-   `GOBBLER_ENCRYPTION_KEY`, and is never shown again. A blank save keeps it;
-   **Clear** removes it.
+- `task.<name>` is `ok`, `failed`, `overdue`, `never` or `unknown`. `ok` means the
+  last run succeeded and finished within the task's period plus an hour (24
+  hours for a daily task); `failed` means the last run failed; `overdue` means
+  the last run succeeded but longer ago than that, so the runner is not running
+  the task; `never` means no run is recorded; `unknown` means the runs could not
+  be read, which is logged.
+- `task.<name>.last_success` is when the last successful run finished, RFC 3339
+  in UTC, and is absent until there has been one.
 
-After each run gobbler requests the URL with `status=up` for an `ok` run or
-`status=down` for a failed one, `msg` set to the run's summary (or the outcome
-when there is none; never the error), and `ping` set to the run's duration in
-milliseconds. Those three parameters replace the ones in the saved URL. The
-request is a plain `GET` with a 10-second timeout, made from the container, so
-the monitor must be reachable from it. A failed push is logged at `WARN` as
-`uptime kuma push failed`, without the URL, and does not change the run's
-outcome.
+The route answers `200` with `"status":"ok"` whatever a task's state, so a
+failing task does not mark the container unhealthy. The entries are states and
+timestamps only; a run's error is on the Deployment page and in the logs.
+
+To alert on a task, add an Uptime Kuma monitor of type **HTTP(s) - Json Query**
+(or **Keyword**) on `/healthz` that expects `task.<name>` to be `ok`. Monitors
+belong to the deployment's monitoring setup, not to gobbler: nothing is
+configured on the Deployment page. A task shows `never` from a fresh deploy
+until its first run, so a daily task's monitor alerts for up to a day after one.
+The backup's `backup` and `backup_last_success` entries are still reported.
 
 ### Ingredient densities
 
@@ -818,8 +820,9 @@ Design and reasoning: [ADR-00010](./adr/00010-backups.md).
   task's runs in `maintenance_runs`. The backup task's entry in the
   Maintenance section shows its last success and runs; the Backup section
   shows where snapshots go and the latest run's error when it failed; and
-  `/healthz` reports both under `details`. A `status.json` left in the backup
-  directory by an earlier version is no longer read and can be deleted.
+  `/healthz` reports both under `details`, with every other task
+  ([Monitoring the tasks](#monitoring-the-tasks)). A `status.json` left in the
+  backup directory by an earlier version is no longer read and can be deleted.
 
 ## Media
 
