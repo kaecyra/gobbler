@@ -2,6 +2,7 @@ package settings
 
 import (
 	"context"
+	"log/slog"
 	"net/http"
 	"slices"
 	"strings"
@@ -33,6 +34,9 @@ type Deps struct {
 	// Integrations are the integration secrets the page lists (ADR-00057).
 	// The zero value shows none.
 	Integrations Integrations
+	// Logger receives a feature state that could not be read; nil means
+	// slog.Default().
+	Logger *slog.Logger
 }
 
 // Routes returns the routes of the settings page, relative to Pattern.
@@ -43,14 +47,15 @@ func Routes(d Deps) chi.Router {
 	r.Post("/secrets/{integration}/{field}/clear", h.clearSecret)
 	r.Post("/values/{integration}", h.saveValues)
 	r.Post("/maintenance/{task}/run", h.runTask)
+	r.Post("/features/signup", h.toggleSignup)
 	return r
 }
 
 const redactedText = "[redacted]"
 
-// view builds the backup section from the backup's status with the secrets
-// removed from the error.
-func (h *handler) view(ctx context.Context) (backupView, error) {
+// backupView is where snapshots go and the backup's last error, with the
+// secrets removed from it, for the backup task's tab.
+func (h *handler) backupView(ctx context.Context) (backupView, error) {
 	st, err := h.Backup.Read(ctx)
 	if err != nil {
 		return backupView{}, err
@@ -74,21 +79,49 @@ type handler struct {
 	Deps
 }
 
+func (h *handler) logger() *slog.Logger {
+	if h.Logger == nil {
+		return slog.Default()
+	}
+	return h.Logger
+}
+
+// pageView is everything the page shows.
+type pageView struct {
+	Features     featuresView
+	Integrations integrationsView
+	Maintenance  maintenanceView
+}
+
+// pageInput is what a post leaves for the page drawn in answer: a refusal to
+// show in its panel, the integration posted (whose tab opens) with the values
+// typed into its form when it was refused, and the task whose tab opens.
+type pageInput struct {
+	featuresProblem, integrationsProblem, maintenanceProblem string
+	entered                                                  entered
+	task                                                     string
+}
+
+// pageView reads the whole page. The Features rows are read first: the
+// integration tabs' dots are their states.
+func (h *handler) pageView(ctx context.Context, in pageInput) (pageView, error) {
+	fv := h.featuresView(ctx, in.featuresProblem)
+	iv, err := h.integrationsView(ctx, in.integrationsProblem, in.entered, fv)
+	if err != nil {
+		return pageView{}, err
+	}
+	mv, err := h.maintenanceView(ctx, in.maintenanceProblem, in.task)
+	if err != nil {
+		return pageView{}, err
+	}
+	return pageView{Features: fv, Integrations: iv, Maintenance: mv}, nil
+}
+
 func (h *handler) show(w http.ResponseWriter, r *http.Request) {
-	iv, err := h.integrationsView(r.Context(), "", entered{})
+	p, err := h.pageView(r.Context(), pageInput{})
 	if err != nil {
 		layout.WriteError(w, r, err)
 		return
 	}
-	mv, err := h.maintenanceView(r.Context(), "", "")
-	if err != nil {
-		layout.WriteError(w, r, err)
-		return
-	}
-	bv, err := h.view(r.Context())
-	if err != nil {
-		layout.WriteError(w, r, err)
-		return
-	}
-	layout.Render(w, r, http.StatusOK, settingsPage(bv, iv, mv))
+	layout.Render(w, r, http.StatusOK, settingsPage(p))
 }

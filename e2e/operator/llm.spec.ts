@@ -191,10 +191,13 @@ const expectOptions = (page: Page, field: string, want: string[]) =>
 const typeKey = (page: Page, field: string, value: string) =>
   llm(page).getByTestId(`secret-llm-${field}`).getByTestId('secret-input').fill(value);
 
-test('the LLM section lists a provider and a model per task, a timeout and both keys', async ({ page }) => {
+test('the LLM tab lists a provider and a model per task, a timeout and both keys', async ({ page }) => {
   const res = await page.goto('/operator/settings');
   expect(res?.status()).toBe(200);
-  await expect(llm(page).getByRole('heading', { name: 'LLM' })).toBeVisible();
+  // The first tab, open on arrival.
+  await expect(page.getByTestId('integration-tab-llm')).toHaveAttribute('aria-selected', 'true');
+  await expect(llm(page)).toBeVisible();
+  await expect(page.getByTestId('feature-llm').getByTestId('feature-state')).toHaveText('Needs settings in LLM');
   for (const f of ['text_provider', 'text_model', 'vision_provider', 'vision_model']) {
     await expect(llm(page).getByTestId(`value-${f}`)).toBeVisible();
   }
@@ -222,6 +225,9 @@ test('a model is chosen from the provider\'s narrowed listing, per task, and nev
   await llm(page).getByTestId('value-text_model').selectOption('e2e-claude-text');
   await llm(page).getByTestId('value-vision_model').selectOption('e2e-claude-large');
   await save(page);
+  // The save redraws the Features panel too, so the row is not stale.
+  await expect(page.getByTestId('feature-llm').getByTestId('feature-state')).toHaveText('On');
+  await expect(page.getByTestId('integration-tab-llm').getByTestId('tab-dot')).toHaveClass(/\bok\b/);
   await page.reload();
   await expect(llm(page).getByTestId('value-text_model')).toHaveValue('e2e-claude-text');
   await expect(llm(page).getByTestId('value-vision_model')).toHaveValue('e2e-claude-large');

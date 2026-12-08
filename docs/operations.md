@@ -480,7 +480,7 @@ nothing is an error ([ADR-00054](./adr/00054-youtube-description-ingest.md)).
    restriction would refuse them.
 4. Set `GOBBLER_ENCRYPTION_KEY` ([Integration secrets](#integration-secrets)).
 5. On the Deployment page, `/operator/settings`, paste the key into the
-   **YouTube** section and save. It takes effect on the next import. Clear it
+   **YouTube** tab under Integrations and save. It takes effect on the next import. Clear it
    there to turn the lookup off.
 
 - One lookup costs 1 unit of the default 10,000 units a day. When the day's
@@ -509,7 +509,7 @@ address when the invitation is made, and again when someone presses **Resend**.
    the account or the sending domain, and for the SMTP credentials you will use.
 2. Set `GOBBLER_ENCRYPTION_KEY`: the password is an integration secret
    ([Integration secrets](#integration-secrets)).
-3. Fill the fields under **Mail** on the operator's Deployment page
+3. Fill the fields in the **Mail** tab under Integrations on the operator's Deployment page
    (`/operator/settings`) and save:
 
    | Field | Meaning |
@@ -818,8 +818,8 @@ Design and reasoning: [ADR-00010](./adr/00010-backups.md).
 
 - The last success and whether the latest run failed are read from the
   task's runs in `maintenance_runs`. The backup task's entry in the
-  Maintenance section shows its last success and runs; the Backup section
-  shows where snapshots go and the latest run's error when it failed; and
+  Maintenance section shows where snapshots go, the latest run's error when
+  it failed, its last success and its runs; and
   `/healthz` reports both under `details`, with every other task
   ([Monitoring the tasks](#monitoring-the-tasks)). A `status.json` left in the
   backup directory by an earlier version is no longer read and can be deleted.

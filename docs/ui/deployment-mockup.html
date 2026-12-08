@@ -1,0 +1,93 @@
+<!DOCTYPE html>
+<meta charset="utf-8">
+<title>Deployment page · gobbler mockup</title>
+<link rel="stylesheet" href="../../internal/web/static/app.css">
+<style>
+/* Mockup frame only: not part of the design. */
+body { background: var(--paper); margin: 0; padding: 24px; font-family: var(--f-body); color: var(--ink); }
+.frames { display: grid; grid-template-columns: 760px 390px; gap: 32px; align-items: start; }
+.frame-h { font: 600 14px var(--f-body); color: var(--ink-3); text-transform: uppercase; letter-spacing: .06em; margin: 0 0 10px; }
+.pg > .panel + .panel { margin-top: 16px; }
+.panel h2 { margin: 0 0 12px; }
+
+/* Shared with the page today (settings.templ). */
+.tag { display: inline-flex; align-items: center; gap: 4px; padding: 1px 8px; border-radius: var(--r-sm); font-size: 13px; font-weight: 600; }
+.tag.ok { color: var(--ok); background: color-mix(in srgb, var(--ok) 12%, transparent); }
+.tag.unset { color: var(--ink-3); background: var(--sunk); }
+.tag.failed { color: var(--maple-ink); background: var(--maple-soft); }
+.tabs { display: flex; gap: 2px; padding: 3px; background: var(--sunk); border-radius: var(--r); overflow-x: auto; scrollbar-width: none; margin-bottom: 16px; }
+.tabs button { display: inline-flex; align-items: center; gap: 8px; min-height: var(--tap); padding: 6px 12px; border: 0; border-radius: var(--r-sm); background: none; color: var(--ink-2); font: 600 15px var(--f-body); white-space: nowrap; cursor: pointer; }
+.tabs button[aria-selected="true"] { background: var(--card); color: var(--ink); box-shadow: 0 1px 2px rgba(43,54,52,.12); }
+.dot { width: 9px; height: 9px; border-radius: 50%; flex: none; }
+.dot.ok { background: var(--ok); } .dot.failed { background: var(--maple); } .dot.never, .dot.off { background: var(--slate); }
+.mt-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 20px; margin-bottom: 12px; font-size: 15px; }
+.mt-meta .muted b { color: var(--ink-2); font-weight: 600; }
+.mt-meta form { margin-left: auto; }
+.runs { table-layout: fixed; }
+.runs th:nth-child(1) { width: 28%; } .runs th:nth-child(2) { width: 12%; } .runs th:nth-child(3) { width: 9%; }
+.secret-h { display: flex; align-items: center; gap: 10px; max-width: 28rem; }
+.clear { margin-left: auto; border: 0; background: none; color: var(--wattle-ink); font: inherit; font-size: 14px; font-weight: 500; }
+.grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 12px 16px; }
+@media (max-width: 560px) { .grid2 { grid-template-columns: 1fr; } }
+
+/* New: a feature row, its switch at the end. */
+.feat { display: flex; align-items: center; gap: 16px; padding: 12px 0; }
+.feat + .feat { border-top: 1px solid var(--line); }
+.feat .what { flex: 1; min-width: 0; }
+.feat .what b { display: block; font-weight: 600; }
+.feat .what span { font-size: 14px; }
+.feat .needs { font-size: 14px; white-space: nowrap; }
+.feat .needs a { color: var(--wattle-ink); }
+.switch { position: relative; width: 44px; height: 26px; flex: none; border-radius: 13px; background: var(--line); }
+.switch::after { content: ""; position: absolute; top: 3px; left: 3px; width: 20px; height: 20px; border-radius: 50%; background: var(--card); box-shadow: 0 1px 2px rgba(0,0,0,.2); }
+.switch.on { background: var(--ok); } .switch.on::after { left: 21px; }
+.dest { font-size: 14px; margin: -4px 0 12px; }
+</style>
+
+<div class="frames" id="f"></div>
+
+<script>
+const feats = {
+  derived: [
+    ['Sign-up from shared recipes', 'A signed-in person with no household can start one from a shared recipe link.', 'switch', false],
+    ['Invitation email', 'Invitations are sent by mail instead of copied by hand.', 'Mail', true],
+    ['LLM help on import', 'Reads photos and finishes drafts the parser could not.', 'LLM', true],
+    ['YouTube descriptions', 'A YouTube link imports the recipe from its description.', 'YouTube', false],
+  ],
+};
+const sw = on => `<span class="switch${on ? ' on' : ''}" role="switch" aria-checked="${on}"></span>`;
+const featuresB = () => `<section class="panel"><h2>Features</h2>${feats.derived.map(([n, d, via, on]) =>
+  `<div class="feat"><div class="what"><b>${n}</b><span class="muted">${d}</span></div>${via === 'switch' ? sw(on)
+    : on ? `<span class="needs"><span class="tag ok">On</span></span>` : `<span class="needs muted">Needs a key in <a href="#">${via}</a></span>`}</div>`).join('')}</section>`;
+
+const tabStrip = items => `<div class="tabs" role="tablist">${items.map(([l, d], i) =>
+  `<button role="tab" aria-selected="${i === 0}"><span class="dot ${d}"></span>${l}</button>`).join('')}</div>`;
+
+const llm = `<form class="stack">
+  <div class="grid2">
+    <label>Text provider<select><option>Gemini</option></select></label>
+    <label>Text model<select><option>Saved model</option></select></label>
+    <label>Vision provider<select><option>Gemini</option></select></label>
+    <label>Vision model<select><option>Saved model</option></select></label>
+  </div>
+  <label>Timeout<input placeholder="60s"><span class="hint">How long one call may take, up to 5m0s. Optional.</span></label>
+  <div class="secret"><div class="secret-h"><label>Claude API key</label><span class="tag unset">Not set</span></div><input type="password"></div>
+  <div class="secret"><div class="secret-h"><label>Gemini API key</label><span class="tag ok">✓ Saved</span><button class="clear">Clear</button></div><input type="password" placeholder="••••••••"></div>
+  <button class="btn accent">Save</button></form>`;
+const integrations = () => `<section class="panel"><h2>Integrations</h2>
+  ${tabStrip([['LLM', 'ok'], ['Mail', 'ok'], ['YouTube', 'off']])}${llm}</section>`;
+
+const runs = [['2026-12-08 03:00 UTC','ok','4s','snapshot 41 MB, uploaded, kept 7 local and 30 remote'],['2026-12-07 03:00 UTC','ok','4s','snapshot 41 MB, uploaded, kept 7 local and 30 remote'],['2026-12-06 03:00 UTC','ok','3s','snapshot 40 MB, uploaded, kept 7 local and 30 remote']];
+const maintenance = () => `<section class="panel"><h2>Maintenance</h2>
+  ${tabStrip([['Backup', 'ok'], ['Draft and picture clean-up', 'ok'], ['LLM price sync', 'failed'], ['Ingredient densities', 'ok']])}
+  <p class="muted dest">Snapshots are kept on this machine and uploaded to S3.</p>
+  <div class="mt-meta"><span class="muted"><b>Schedule</b> Daily at 03:00</span><span class="muted"><b>Last success</b> 2026-12-08 03:00 UTC</span><form><button class="btn">Run now</button></form></div>
+  <div class="table-wrap"><table class="runs"><thead><tr><th>Started</th><th>Outcome</th><th>Took</th><th>Result</th></tr></thead><tbody>
+  ${runs.map(r => `<tr><td>${r[0]}</td><td><span class="tag ${r[1]}">${r[1]}</span></td><td>${r[2]}</td><td>${r[3]}</td></tr>`).join('')}</tbody></table></div></section>`;
+
+const page = features => `<div class="pg"><div class="screen-h"><h1>Deployment</h1></div>${features()}${integrations()}${maintenance()}</div>`;
+const frame = (title, html, w) => `<div style="width:${w}px"><p class="frame-h">${title}</p>${html}</div>`;
+document.getElementById('f').innerHTML =
+  frame('B · Features: what is on, and why', page(featuresB), 760) +
+  frame('B · Phone', page(featuresB), 390);
+</script>

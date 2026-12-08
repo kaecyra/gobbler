@@ -8,9 +8,8 @@ import (
 // depend on the server's zone.
 const timeLayout = "2006-01-02 15:04 MST"
 
-// backupView is what the backup section shows: where snapshots go, and the
-// latest run's error when it failed. The last success and running the backup
-// are the backup task's, in the Maintenance section (ADR-00061).
+// backupView is what the backup task's tab adds to the task's own: where
+// snapshots go, and the latest run's error when it failed (ADR-00061).
 type backupView struct {
 	// LastError is the latest run's error when it failed, empty otherwise.
 	LastError string

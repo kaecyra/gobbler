@@ -1,13 +1,20 @@
-import { test, expect } from '@playwright/test';
+import { test, expect, type Page } from '@playwright/test';
 import { OPERATOR, asIdentity } from '../fixtures/identity';
 
-// The Mail section of the Deployment page (ADR-00055, ADR-00057). The shared
+// The Mail tab of the Deployment page's Integrations (ADR-00055, ADR-00057). The shared
 // server has no SMTP host and no encryption key, so what it can show is the
 // fields, the refusals, and that nothing is saved by a refused form. Saving a
 // password with the rest, keeping it on a blank submit, clearing it and the
 // unreadable state are covered over a real store in internal/web/settings, and
 // clearing in the browser by e2e/operator/llm.spec.ts; sending is covered
 // against a fake SMTP server in internal/mail and internal/api/households.
+// openMail opens the Deployment page on its Mail tab; the LLM's is open first.
+async function openMail(page: Page) {
+  await page.goto('/operator/settings');
+  await page.getByTestId('integration-tab-mail').click();
+  await expect(page.getByTestId('integration-mail')).toBeVisible();
+}
+
 test.describe('mail settings', () => {
   test.use(asIdentity(OPERATOR));
 
@@ -15,9 +22,17 @@ test.describe('mail settings', () => {
     const res = await page.goto('/operator/settings');
     expect(res?.status()).toBe(200);
     await expect(page.getByRole('heading', { name: 'Deployment', level: 1 })).toBeVisible();
-    await expect(page.getByTestId('backup')).toBeVisible();
+    await expect(page.getByTestId('features')).toBeVisible();
+    // Mail is off, so its tab's dot is slate and the feature it turns on says
+    // where to set it; the link opens the tab.
+    await expect(page.getByTestId('integration-tab-mail').getByTestId('tab-dot')).toHaveClass(/\boff\b/);
+    const invitations = page.getByTestId('feature-invitation-email');
+    await expect(invitations.getByTestId('feature-state')).toHaveText('Needs settings in Mail');
+    await expect(page.getByTestId('integration-mail')).toBeHidden();
+    await invitations.getByRole('link', { name: 'Mail' }).click();
     const mail = page.getByTestId('integration-mail');
-    await expect(mail.getByRole('heading', { name: 'Mail' })).toBeVisible();
+    await expect(mail).toBeVisible();
+    await expect(page.getByTestId('integration-tab-mail')).toHaveAttribute('aria-selected', 'true');
     for (const f of ['host', 'port', 'user', 'from', 'timeout']) {
       await expect(mail.getByTestId(`value-${f}`)).toBeVisible();
       await expect(mail.getByTestId(`value-${f}`)).toHaveValue('');
@@ -35,7 +50,7 @@ test.describe('mail settings', () => {
   });
 
   test('a host without the rest is refused and says which field is missing', async ({ page }) => {
-    await page.goto('/operator/settings');
+    await openMail(page);
     const mail = page.getByTestId('integration-mail');
     await mail.getByTestId('value-host').fill('smtp.example.com');
     await mail.getByTestId('value-port').fill('587');
@@ -43,6 +58,8 @@ test.describe('mail settings', () => {
     await mail.getByTestId('secret-input').fill('typed-password');
     await mail.getByRole('button', { name: 'Save', exact: true }).click();
     await expect(page.getByTestId('integrations-problem')).toHaveText('User is required when a host is set.');
+    // The refused integration's tab stays open after the swap.
+    await expect(page.getByTestId('integration-mail')).toBeVisible();
     // A typed password is not sent back.
     await expect(page.getByTestId('integration-mail').getByTestId('secret-input')).toHaveValue('');
     expect(await page.content()).not.toContain('typed-password');
@@ -53,7 +70,7 @@ test.describe('mail settings', () => {
   });
 
   test('a complete form with no password saved is refused', async ({ page }) => {
-    await page.goto('/operator/settings');
+    await openMail(page);
     const mail = page.getByTestId('integration-mail');
     await mail.getByTestId('value-host').fill('smtp.example.com');
     await mail.getByTestId('value-port').fill('587');
@@ -64,7 +81,7 @@ test.describe('mail settings', () => {
   });
 
   test('saving a password with no encryption key says why and stores nothing', async ({ page }) => {
-    await page.goto('/operator/settings');
+    await openMail(page);
     const mail = page.getByTestId('integration-mail');
     await mail.getByTestId('secret-input').fill('hunter2');
     await mail.getByRole('button', { name: 'Save', exact: true }).click();

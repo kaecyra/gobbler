@@ -266,6 +266,31 @@ equipment review was linked from nowhere.
   metadata and the note, rename, suspend or unsuspend and delete forms; delete
   needs the household's name typed. The table scrolls sideways in its panel on
   a phone, as the usage page's do.
+- **Deployment.** `/operator/settings` has three panels, Features,
+  Integrations and Maintenance
+  ([`deployment-mockup.html`](deployment-mockup.html), frames "B · Features:
+  what is on, and why" and "B · Phone").
+  - **Features** comes first, with one row per feature: its name in bold, a
+    muted line saying what it does, and its state at the end of the row. On a
+    phone the state wraps beside the description. Sign-up from shared recipes
+    ([ADR-00060](../adr/00060-recipe-share-links.md)) is a pill switch,
+    `--ok` when on and `--line` when off. It is a button with
+    `role="switch"` in a form that posts the other state, so it works without
+    scripts. Invitation email, LLM help on import and YouTube descriptions
+    follow from the integrations' settings. Each shows a tinted On when it is
+    on. Otherwise it shows a muted "Needs settings in Mail" (or "Needs a key in
+    YouTube") that links to the integration's tab, and the LLM with one task
+    set up names the other ("Vision needs settings in LLM"). A row whose
+    settings cannot be read says Unknown on `--grain-soft`.
+  - **Integrations** has one tab per integration in registration order (LLM,
+    Mail, YouTube), drawn like the Maintenance tabs. Each tab has a dot,
+    `--ok` when what the integration turns on is on, `--slate` when it is not
+    and `--grain` when it cannot be read. A tab's panel is that integration's
+    form. The LLM's provider and model selects sit two to a row, one to a row
+    at 560px and narrower. The open tab is the integration just saved or
+    cleared, otherwise the first. A save also redraws the Features panel.
+  - The backup has no panel of its own. Where snapshots go, and the latest
+    run's error when it failed, head the Backup task's tab in Maintenance.
 - **Maintenance.** The Deployment page's Maintenance section shows one task at
   a time behind a tab strip, one tab per task in registration order
   ([`maintenance-mockup.html`](maintenance-mockup.html), frames "A · Tabs, one
@@ -276,7 +301,8 @@ equipment review was linked from nowhere.
   sideways. A task's panel holds its schedule, its last success and Run now on
   one line, then its recent runs. The open tab is the task whose Run now was
   just pressed, otherwise the first task whose last run failed, otherwise the
-  first task. Without scripts every task shows, stacked under its name.
+  first task. Without scripts every task shows, stacked under its name, and
+  so does every integration.
 - **No cross-links.** A page links only within its own section (a review page
   back to its list). Moving between sections is the rail's job.
 - `/settings`, the deployment page's old address, answers with a permanent
@@ -293,6 +319,7 @@ equipment review was linked from nowhere.
 | Shopping list | `/shopping` and its subpages | `#shop` |
 | Add and review | `/ingest`, `/ingest/{token}`, `/ingest/photo` | `#add` |
 | Shared recipe | `/shared/{token}` | [`share-mockup.html`](share-mockup.html), states "Not signed in", "Dialog closed" and "Other household" |
+| Deployment | `/operator/settings` | [`deployment-mockup.html`](deployment-mockup.html), frames "B · Features: what is on, and why" and "B · Phone" |
 | Deployment, Maintenance section | `/operator/settings` | [`maintenance-mockup.html`](maintenance-mockup.html), frames "A · Tabs, one task at a time" and "A · Phone" |
 
 - **Waiting for review** on `/ingest`, above the import forms and only when a
