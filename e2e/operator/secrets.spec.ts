@@ -8,6 +8,7 @@ import { OPERATOR, asIdentity } from '../fixtures/identity';
 // unreadable state are covered over a real store in internal/web/settings, and
 // clearing in the browser by e2e/operator/llm.spec.ts; sending is covered
 // against a fake SMTP server in internal/mail and internal/api/households.
+
 // openMail opens the Deployment page on its Mail tab; the LLM's is open first.
 async function openMail(page: Page) {
   await page.goto('/operator/settings');

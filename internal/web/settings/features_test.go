@@ -46,7 +46,7 @@ func featureRow(t *testing.T, body, name string) string {
 	if j := strings.Index(rest[1:], `<div class="feat"`); j >= 0 {
 		return rest[:j+1]
 	}
-	return rest[:strings.Index(rest, "</section>")]
+	return rest[:indexOf(t, rest, "</section>")]
 }
 
 func setValues(t *testing.T, s *store.Store, integration string, kv ...string) {
@@ -273,7 +273,7 @@ func integrationTab(t *testing.T, body, integration string) string {
 		t.Fatalf("no tab for %s:\n%s", integration, body)
 	}
 	rest := body[i:]
-	return rest[:strings.Index(rest, "</button>")]
+	return rest[:indexOf(t, rest, "</button>")]
 }
 
 // The open tab is the integration just saved or cleared, otherwise the first;
@@ -336,7 +336,7 @@ func TestLLMSelectsShareAGrid(t *testing.T) {
 	if i < 0 {
 		t.Fatalf("no grid:\n%s", body)
 	}
-	grid := body[i:strings.Index(body, `name="timeout"`)]
+	grid := body[i:indexOf(t, body, `name="timeout"`)]
 	if n := strings.Count(grid, "<select"); n != 4 {
 		t.Errorf("grid holds %d selects, want 4", n)
 	}

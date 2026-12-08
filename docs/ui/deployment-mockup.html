@@ -58,7 +58,7 @@ const feats = {
 const sw = on => `<span class="switch${on ? ' on' : ''}" role="switch" aria-checked="${on}"></span>`;
 const featuresB = () => `<section class="panel"><h2>Features</h2>${feats.derived.map(([n, d, via, on]) =>
   `<div class="feat"><div class="what"><b>${n}</b><span class="muted">${d}</span></div>${via === 'switch' ? sw(on)
-    : on ? `<span class="needs"><span class="tag ok">On</span></span>` : `<span class="needs muted">Needs a key in <a href="#">${via}</a></span>`}</div>`).join('')}</section>`;
+    : on ? `<span class="needs"><span class="tag ok">On</span></span>` : `<span class="needs muted">Needs ${via === 'YouTube' ? 'a key' : 'settings'} in <a href="#">${via}</a></span>`}</div>`).join('')}</section>`;
 
 const tabStrip = items => `<div class="tabs" role="tablist">${items.map(([l, d], i) =>
   `<button role="tab" aria-selected="${i === 0}"><span class="dot ${d}"></span>${l}</button>`).join('')}</div>`;

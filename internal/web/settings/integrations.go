@@ -192,14 +192,22 @@ func (h *handler) savedOutcome(w http.ResponseWriter, r *http.Request, integrati
 // A save can turn a feature on or off, so the HTMX answer also carries the
 // Features panel, swapped out of band, and no stale state is left on the page.
 func (h *handler) renderIntegrations(w http.ResponseWriter, r *http.Request, status int, problem string, in entered) {
-	htmx := r.Header.Get("HX-Request") == "true"
+	if r.Header.Get("HX-Request") == "true" {
+		// Only the two panels the answer draws: Maintenance's reads would be
+		// thrown away, and a failing one would turn a committed save into an
+		// error.
+		fv := h.featuresView(r.Context(), "")
+		iv, err := h.integrationsView(r.Context(), problem, in, fv)
+		if err != nil {
+			layout.WriteError(w, r, err)
+			return
+		}
+		layout.Render(w, r, http.StatusOK, integrationsAnswer(pageView{Features: fv, Integrations: iv}))
+		return
+	}
 	p, err := h.pageView(r.Context(), pageInput{integrationsProblem: problem, entered: in})
 	if err != nil {
 		layout.WriteError(w, r, err)
-		return
-	}
-	if htmx {
-		layout.Render(w, r, http.StatusOK, integrationsAnswer(p))
 		return
 	}
 	layout.Render(w, r, status, settingsPage(p))

@@ -70,6 +70,22 @@ func section(t *testing.T, body, task string) string {
 	return rest
 }
 
+// indexOf is strings.Index, failing the test with s when sub is not in it.
+func indexOf(t *testing.T, s, sub string) int {
+	t.Helper()
+	i := strings.Index(s, sub)
+	if i < 0 {
+		t.Fatalf("no %s in:\n%s", sub, s)
+	}
+	return i
+}
+
+// after is s from the first sub on, failing the test when sub is not in it.
+func after(t *testing.T, s, sub string) string {
+	t.Helper()
+	return s[indexOf(t, s, sub):]
+}
+
 // ADR-00061 obligation 4: the page lists each task with its last run and its
 // last success.
 func TestMaintenanceListsTasksWithLastRunAndLastSuccess(t *testing.T) {

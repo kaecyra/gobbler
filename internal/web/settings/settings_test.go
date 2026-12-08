@@ -160,8 +160,8 @@ func TestTheBackupIsRunAndReportedThroughItsTask(t *testing.T) {
 		t.Fatal(err)
 	}
 	entry := section(t, page(h), backup.TaskName)
-	lastSuccess := entry[strings.Index(entry, `data-testid="task-last-success"`):]
-	if !strings.Contains(lastSuccess[:strings.Index(lastSuccess, "</b>")], "2026-06-01 12:00 UTC") {
+	lastSuccess := after(t, entry, `data-testid="task-last-success"`)
+	if !strings.Contains(lastSuccess[:indexOf(t, lastSuccess, "</b>")], "2026-06-01 12:00 UTC") {
 		t.Errorf("the backup task's last success is not the run:\n%s", entry)
 	}
 	if rec := serve(h, http.MethodPost, "/backup", true); rec.Code != http.StatusNotFound && rec.Code != http.StatusMethodNotAllowed {
@@ -275,8 +275,8 @@ func TestHealthDetailsLeakNothing(t *testing.T) {
 func TestErrorShownWithSecretsRedacted(t *testing.T) {
 	const keyID, secret = "AKIAE2EKEYID", "s3cr3t/Value+xyz"
 	msg := `upload "snap.db": Put "http://s3.local/b/snap.db": 403 InvalidAccessKeyId ` + keyID + ` signature ` + secret + ` for ` + keyID
-	// A run that fails with msg leaves it in the backup section and the
-	// task's runs table.
+	// A run that fails with msg leaves it in the backup task's alert and its
+	// runs table.
 	h, r := backupFixture(t, errors.New(msg), keyID, "", secret)
 	if _, err := r.RunWait(context.Background(), backup.TaskName); err != nil {
 		t.Fatal(err)
@@ -286,9 +286,9 @@ func TestErrorShownWithSecretsRedacted(t *testing.T) {
 		t.Fatalf("response contains a secret:\n%s", body)
 	}
 	entry := section(t, body, backup.TaskName)
-	alert := entry[strings.Index(entry, `data-testid="backup-error"`):]
-	alert = alert[:strings.Index(alert, "</p>")]
-	runs := entry[strings.Index(entry, `data-testid="task-runs"`):]
+	alert := after(t, entry, `data-testid="backup-error"`)
+	alert = alert[:indexOf(t, alert, "</p>")]
+	runs := after(t, entry, `data-testid="task-runs"`)
 	for name, part := range map[string]string{"backup alert": alert, "runs table": runs} {
 		if !strings.Contains(part, "upload &#34;snap.db&#34;") || !strings.Contains(part, "[redacted]") {
 			t.Errorf("the %s should keep the rest of the error, with [redacted] in place of secrets:\n%s", name, part)
