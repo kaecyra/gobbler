@@ -71,6 +71,9 @@ async function stop() {
 async function runBackup(page: Page) {
   await page.goto('/operator/settings');
   const before = await page.getByTestId('task-backup').getByTestId('task-run').count();
+  // The open tab is the first failed task's, so open Backup's before pressing
+  // its Run now.
+  await page.getByTestId('maintenance').getByRole('tab', { name: /^Backup/ }).click();
   await page.getByRole('button', { name: 'Run Backup now' }).click();
   await expect(async () => {
     await page.reload();

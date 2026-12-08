@@ -49,6 +49,8 @@ templ settingsPage(v backupView, iv integrationsView, mv maintenanceView) {
 			#maintenance .table-wrap { margin-bottom: 16px; }
 			/* Every task's runs table has the same columns, so the tables line up. */
 			#maintenance table.runs { table-layout: fixed; }
+			/* A run's error can hold a long URL; break it rather than clip it. */
+			#maintenance .runs td { overflow-wrap: anywhere; }
 			#maintenance .runs th:nth-child(1) { width: 28%; }
 			#maintenance .runs th:nth-child(2) { width: 12%; }
 			#maintenance .runs th:nth-child(3) { width: 9%; }
