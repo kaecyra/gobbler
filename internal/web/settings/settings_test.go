@@ -146,7 +146,7 @@ func TestTheBackupIsRunAndReportedThroughItsTask(t *testing.T) {
 	}
 	entry := section(t, page(h), backup.TaskName)
 	lastSuccess := entry[strings.Index(entry, `data-testid="task-last-success"`):]
-	if !strings.Contains(lastSuccess[:strings.Index(lastSuccess, "</dd>")], "2026-06-01 12:00 UTC") {
+	if !strings.Contains(lastSuccess[:strings.Index(lastSuccess, "</b>")], "2026-06-01 12:00 UTC") {
 		t.Errorf("the backup task's last success is not the run:\n%s", entry)
 	}
 	if rec := serve(h, http.MethodPost, "/backup", true); rec.Code != http.StatusNotFound && rec.Code != http.StatusMethodNotAllowed {

@@ -19,6 +19,17 @@ const maintenancePath = Pattern + "/maintenance"
 // recentRuns is how many runs of a task the page lists.
 const recentRuns = 5
 
+// tabsScriptPath switches the Maintenance section's tabs.
+const tabsScriptPath = "/static/tabs.js"
+
+// lastRunText is what a tab's dot says, for its accessible name.
+func lastRunText(last string) string {
+	if last == string(maintenance.StateNever) {
+		return ", not run yet"
+	}
+	return ", last run " + last
+}
+
 // Maintenance is what the page uses from the maintenance runner (ADR-00061).
 // *maintenance.Runner satisfies it; the live runner must be passed, so Run now
 // queues on the one that runs the schedule.
@@ -32,7 +43,8 @@ type Maintenance interface {
 type maintenanceView struct {
 	// Problem is a refusal to show above the tasks.
 	Problem string
-	Tasks   []taskView
+	// Tasks are in registration order, one tab each; exactly one is Selected.
+	Tasks []taskView
 }
 
 type taskView struct {
@@ -45,6 +57,11 @@ type taskView struct {
 	// LastSuccess is when the last ok run started; empty when none has.
 	LastSuccess string
 	RunAction   string
+	// Last is the last run's outcome, "ok" or "failed", or "never" when the
+	// task has not run; it tints the tab's dot.
+	Last string
+	// Selected marks the task whose tab is open (selectTask).
+	Selected bool
 }
 
 type runView struct {
@@ -56,7 +73,9 @@ type runView struct {
 	Summary string
 }
 
-func (h *handler) maintenanceView(ctx context.Context, problem string) (maintenanceView, error) {
+// maintenanceView is the section with the tab of posted open, when it names
+// a task; otherwise selectTask chooses.
+func (h *handler) maintenanceView(ctx context.Context, problem, posted string) (maintenanceView, error) {
 	v := maintenanceView{Problem: problem}
 	if h.Integrations.Maintenance == nil {
 		return v, nil
@@ -69,6 +88,7 @@ func (h *handler) maintenanceView(ctx context.Context, problem string) (maintena
 		tv := taskView{
 			Name: st.Name, Label: st.Label, Schedule: st.Schedule,
 			RunAction: maintenancePath + "/" + st.Name + "/run",
+			Last:      string(maintenance.StateNever),
 		}
 		switch {
 		case st.Running:
@@ -79,12 +99,35 @@ func (h *handler) maintenanceView(ctx context.Context, problem string) (maintena
 		for _, r := range st.Recent {
 			tv.Recent = append(tv.Recent, h.runView(r))
 		}
+		if len(st.Recent) > 0 {
+			tv.Last = string(st.Recent[0].Outcome)
+		}
 		if st.LastSuccess != nil {
 			tv.LastSuccess = st.LastSuccess.Started.UTC().Format(timeLayout)
 		}
 		v.Tasks = append(v.Tasks, tv)
 	}
+	if i := selectTask(v.Tasks, posted); i >= 0 {
+		v.Tasks[i].Selected = true
+	}
 	return v, nil
+}
+
+// selectTask is the index of the tab to open: the task whose Run now was just
+// posted, so the tab the person was on survives the section's swap; otherwise
+// the first task whose last run failed; otherwise the first task. It is -1
+// only when there are no tasks.
+func selectTask(tasks []taskView, posted string) int {
+	if i := slices.IndexFunc(tasks, func(t taskView) bool { return t.Name == posted }); i >= 0 {
+		return i
+	}
+	if i := slices.IndexFunc(tasks, func(t taskView) bool { return t.Last == string(maintenance.OutcomeFailed) }); i >= 0 {
+		return i
+	}
+	if len(tasks) == 0 {
+		return -1
+	}
+	return 0
 }
 
 func (h *handler) runView(r maintenance.Run) runView {
@@ -129,20 +172,20 @@ func (h *handler) runTask(w http.ResponseWriter, r *http.Request) {
 		layout.WriteError(w, r, fmt.Errorf("run %s now: %w", name, err))
 		return
 	}
-	h.maintenanceOutcome(w, r, http.StatusOK, "")
+	h.maintenanceOutcome(w, r, http.StatusOK, "", name)
 }
 
 // maintenanceOutcome answers a maintenance post: the maintenance section for
 // HTMX, always a 200 since htmx does not swap a 4xx; otherwise a redirect back
 // to the page after a success, and the whole page with the problem after a
-// refusal.
-func (h *handler) maintenanceOutcome(w http.ResponseWriter, r *http.Request, status int, problem string) {
+// refusal. The section opens the tab of task, the one posted.
+func (h *handler) maintenanceOutcome(w http.ResponseWriter, r *http.Request, status int, problem, task string) {
 	htmx := r.Header.Get("HX-Request") == "true"
 	if !htmx && problem == "" {
 		http.Redirect(w, r, Pattern, http.StatusSeeOther)
 		return
 	}
-	mv, err := h.maintenanceView(r.Context(), problem)
+	mv, err := h.maintenanceView(r.Context(), problem, task)
 	if err != nil {
 		layout.WriteError(w, r, err)
 		return

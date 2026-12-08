@@ -95,7 +95,7 @@ func TestMaintenanceListsTasksWithLastRunAndLastSuccess(t *testing.T) {
 		}
 	}
 	lastSuccess := sweep[strings.Index(sweep, `data-testid="task-last-success"`):]
-	lastSuccess = lastSuccess[:strings.Index(lastSuccess, "</dd>")]
+	lastSuccess = lastSuccess[:strings.Index(lastSuccess, "</b>")]
 	if !strings.Contains(lastSuccess, "2026-06-01 03:00 UTC") {
 		t.Errorf("last success should be the ok run:\n%s", lastSuccess)
 	}
@@ -198,7 +198,7 @@ func TestFailedOverviewFailsThePage(t *testing.T) {
 func TestRunningAndQueuedAreShown(t *testing.T) {
 	sts := []maintenance.Status{{Name: "a", Schedule: "Every hour", Running: true}, {Name: "b", Schedule: "Every hour", Queued: true}}
 	h := &handler{Deps: Deps{Integrations: Integrations{Maintenance: fixedOverview(sts)}}}
-	v, err := h.maintenanceView(context.Background(), "")
+	v, err := h.maintenanceView(context.Background(), "", "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -227,5 +227,113 @@ func TestTookText(t *testing.T) {
 		if got := tookText(d); got != want {
 			t.Errorf("tookText(%s) = %q, want %q", d, got, want)
 		}
+	}
+}
+
+// The open tab is the task just posted, else the first that failed, else the
+// first (docs/ui/design.md, Operator area).
+func TestSelectTask(t *testing.T) {
+	tasks := func(lasts ...string) []taskView {
+		var ts []taskView
+		for i, l := range lasts {
+			ts = append(ts, taskView{Name: string(rune('a' + i)), Last: l})
+		}
+		return ts
+	}
+	for _, c := range []struct {
+		name   string
+		tasks  []taskView
+		posted string
+		want   int
+	}{
+		{"posted wins over a failure", tasks("ok", "failed", "ok"), "c", 2},
+		{"first failed", tasks("ok", "never", "failed", "failed"), "", 2},
+		{"unknown posted falls through", tasks("ok", "failed"), "nope", 1},
+		{"first when none failed", tasks("never", "ok"), "", 0},
+		{"none", nil, "", -1},
+	} {
+		if got := selectTask(c.tasks, c.posted); got != c.want {
+			t.Errorf("%s: selectTask = %d, want %d", c.name, got, c.want)
+		}
+	}
+}
+
+// tab is the rendered tab button of task.
+func tab(t *testing.T, body, task string) string {
+	t.Helper()
+	i := strings.Index(body, `id="maintenance-tab-`+task+`"`)
+	if i < 0 {
+		t.Fatalf("no tab for %s:\n%s", task, body)
+	}
+	start := strings.LastIndex(body[:i], "<button")
+	return body[start : i+strings.Index(body[i:], "</button>")]
+}
+
+// panelTag is the opening tag of task's panel.
+func panelTag(t *testing.T, body, task string) string {
+	t.Helper()
+	i := strings.Index(body, `data-testid="task-`+task+`"`)
+	if i < 0 {
+		t.Fatalf("no panel for %s:\n%s", task, body)
+	}
+	start := strings.LastIndex(body[:i], "<div")
+	return body[start : i+strings.Index(body[i:], ">")]
+}
+
+// Each task is a tab over its panel, wired by id; the selected tab is the one
+// in the tab order and only its panel is shown. The tab's dot and accessible
+// name say how the last run went.
+func TestMaintenanceTabs(t *testing.T) {
+	h, _, runs, _ := maintenanceFixture(t, nil)
+	recordRun(t, runs, maintenance.Run{ID: "r1", Task: "sweep", Started: runStart, Outcome: maintenance.OutcomeOK, Summary: "swept 4"})
+
+	body := page(h)
+	if !strings.Contains(body, `role="tablist"`) || !strings.Contains(body, `src="/static/tabs.js"`) {
+		t.Fatalf("no tab list or tab script:\n%s", body)
+	}
+	for _, c := range []struct {
+		task, dot, name string
+		selected        bool
+	}{
+		{"sweep", `class="dot ok"`, ", last run ok", true},
+		{"prices", `class="dot never"`, ", not run yet", false},
+	} {
+		tb := tab(t, body, c.task)
+		for _, want := range []string{`role="tab"`, `aria-controls="maintenance-` + c.task + `"`, c.dot, `aria-hidden="true"`, `<span class="sr">` + c.name + `</span>`} {
+			if !strings.Contains(tb, want) {
+				t.Errorf("tab %s should have %s:\n%s", c.task, want, tb)
+			}
+		}
+		sel := `aria-selected="false" tabindex="-1"`
+		if c.selected {
+			sel = `aria-selected="true" tabindex="0"`
+		}
+		if !strings.Contains(tb, sel) {
+			t.Errorf("tab %s should have %s:\n%s", c.task, sel, tb)
+		}
+		open := panelTag(t, body, c.task)
+		for _, want := range []string{`role="tabpanel"`, `id="maintenance-` + c.task + `"`, `aria-labelledby="maintenance-tab-` + c.task + `"`} {
+			if !strings.Contains(open, want) {
+				t.Errorf("panel %s should have %s:\n%s", c.task, want, open)
+			}
+		}
+		if hidden := strings.Contains(open, " hidden"); hidden == c.selected {
+			t.Errorf("panel %s hidden = %v, want %v:\n%s", c.task, hidden, !c.selected, open)
+		}
+	}
+
+	// A failed last run opens that task's tab, with a failed dot.
+	recordRun(t, runs, maintenance.Run{ID: "r2", Task: "prices", Started: runStart, Outcome: maintenance.OutcomeFailed, Error: "x"})
+	prices := tab(t, page(h), "prices")
+	for _, want := range []string{`aria-selected="true"`, `class="dot failed"`, `<span class="sr">, last run failed</span>`} {
+		if !strings.Contains(prices, want) {
+			t.Errorf("a failed task's tab should have %s:\n%s", want, prices)
+		}
+	}
+
+	// Run now's swap keeps the posted task's tab open, over the failed one.
+	swapped := postForm(h, "/maintenance/sweep/run", true).Body.String()
+	if !strings.Contains(tab(t, swapped, "sweep"), `aria-selected="true"`) || !strings.Contains(tab(t, swapped, "prices"), `aria-selected="false"`) {
+		t.Errorf("after Run now of sweep its tab is not the open one:\n%s", swapped)
 	}
 }

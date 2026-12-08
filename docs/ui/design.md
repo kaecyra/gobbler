@@ -266,6 +266,17 @@ equipment review was linked from nowhere.
   metadata and the note, rename, suspend or unsuspend and delete forms; delete
   needs the household's name typed. The table scrolls sideways in its panel on
   a phone, as the usage page's do.
+- **Maintenance.** The Deployment page's Maintenance section shows one task at
+  a time behind a tab strip, one tab per task in registration order
+  ([`maintenance-mockup.html`](maintenance-mockup.html), frames "A · Tabs, one
+  task at a time" and "A · Phone"). Each tab is the task's label and a dot for
+  its last run: `--ok` when it succeeded, `--maple` when it failed, `--slate`
+  when the task has not run; the tab's accessible name says the same. The strip
+  sits on `--sunk`, the selected tab on `--card`; on a phone it scrolls
+  sideways. A task's panel holds its schedule, its last success and Run now on
+  one line, then its recent runs. The open tab is the task whose Run now was
+  just pressed, otherwise the first task whose last run failed, otherwise the
+  first task. Without scripts every task shows, stacked under its name.
 - **No cross-links.** A page links only within its own section (a review page
   back to its list). Moving between sections is the rail's job.
 - `/settings`, the deployment page's old address, answers with a permanent
@@ -282,6 +293,7 @@ equipment review was linked from nowhere.
 | Shopping list | `/shopping` and its subpages | `#shop` |
 | Add and review | `/ingest`, `/ingest/{token}`, `/ingest/photo` | `#add` |
 | Shared recipe | `/shared/{token}` | [`share-mockup.html`](share-mockup.html), states "Not signed in", "Dialog closed" and "Other household" |
+| Deployment, Maintenance section | `/operator/settings` | [`maintenance-mockup.html`](maintenance-mockup.html), frames "A · Tabs, one task at a time" and "A · Phone" |
 
 - **Waiting for review** on `/ingest`, above the import forms and only when a
   draft is waiting: one card-coloured row per draft, oldest first, with the

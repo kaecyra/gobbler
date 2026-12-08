@@ -16,7 +16,8 @@ test.describe('maintenance', () => {
     expect(res?.status()).toBe(200);
     const section = page.getByTestId('maintenance');
     await expect(section.getByRole('heading', { name: 'Maintenance', level: 2 })).toBeVisible();
-    await expect(section.getByRole('heading', { level: 3 })).toHaveText(['Backup', 'Draft and picture clean-up', 'LLM price sync', 'Ingredient densities']);
+    // One tab per task, its accessible name carrying the last run's outcome.
+    await expect(section.getByRole('tab')).toHaveText([/^Backup, /, /^Draft and picture clean-up, /, /^LLM price sync, /, /^Ingredient densities, /]);
     await expect(page.getByTestId('task-backup').getByTestId('task-schedule')).toHaveText(/^Daily at \d{2}:\d{2}$/);
     await expect(page.getByTestId('task-sweeps').getByTestId('task-schedule')).toHaveText('Every hour');
     await expect(page.getByTestId('task-price-sync').getByTestId('task-schedule')).toHaveText('Every 24 hours');
@@ -25,8 +26,45 @@ test.describe('maintenance', () => {
     await expect(page.getByTestId('task-sweeps').getByTestId('task-run').first()).toContainText('Proposals:');
   });
 
+  test('a tab shows its task and the arrow keys move between tabs', async ({ page }) => {
+    await page.goto('/operator/settings');
+    const section = page.getByTestId('maintenance');
+    // One panel shows at a time.
+    await expect(section.getByRole('tabpanel')).toHaveCount(1);
+    await section.getByRole('tab', { name: /^Draft and picture clean-up/ }).click();
+    await expect(section.getByRole('tab', { name: /^Draft and picture clean-up/ })).toHaveAttribute('aria-selected', 'true');
+    await expect(page.getByTestId('task-sweeps')).toBeVisible();
+    await expect(section.getByRole('tabpanel')).toHaveCount(1);
+    await expect(section.getByRole('tabpanel')).toHaveAccessibleName(/^Draft and picture clean-up/);
+
+    await page.keyboard.press('ArrowRight');
+    const prices = section.getByRole('tab', { name: /^LLM price sync/ });
+    await expect(prices).toBeFocused();
+    await expect(prices).toHaveAttribute('aria-selected', 'true');
+    await expect(prices).toHaveAttribute('tabindex', '0');
+    await expect(page.getByTestId('task-price-sync')).toBeVisible();
+    await expect(page.getByTestId('task-sweeps')).toBeHidden();
+    await page.keyboard.press('Home');
+    await expect(section.getByRole('tab', { name: /^Backup/ })).toBeFocused();
+    await expect(page.getByTestId('task-backup')).toBeVisible();
+  });
+
+  test('the tab whose Run now was pressed stays open after the section is redrawn', async ({ page }) => {
+    await page.goto('/operator/settings');
+    const section = page.getByTestId('maintenance');
+    await section.getByRole('tab', { name: /^Draft and picture clean-up/ }).click();
+    const answered = page.waitForResponse((r) => r.url().endsWith('/operator/settings/maintenance/sweeps/run') && r.request().method() === 'POST');
+    await page.getByRole('button', { name: 'Run Draft and picture clean-up now' }).click();
+    expect((await answered).status()).toBe(200);
+    await expect(section.getByRole('tab', { name: /^Draft and picture clean-up/ })).toHaveAttribute('aria-selected', 'true');
+    await expect(page.getByTestId('task-sweeps')).toBeVisible();
+    await expect(section.getByRole('tabpanel')).toHaveCount(1);
+  });
+
   test('Run now records a run of the backup', async ({ page }) => {
     await page.goto('/operator/settings');
+    // The backup's panel shows once its tab is selected.
+    await page.getByTestId('maintenance').getByRole('tab', { name: /^Backup/ }).click();
     const backup = page.getByTestId('task-backup');
     const runsBefore = await backup.getByTestId('task-run').count();
     const answered = page.waitForResponse((r) => r.url().endsWith('/operator/settings/maintenance/backup/run') && r.request().method() === 'POST');
@@ -42,6 +80,20 @@ test.describe('maintenance', () => {
     await expect(lastRun.locator('.tag')).toHaveText('ok');
     await expect(lastRun).toContainText('snapshot');
     await expect(page.getByTestId('task-backup').getByTestId('task-last-success')).not.toHaveText('Never');
+  });
+
+  test.describe('without scripts', () => {
+    test.use({ javaScriptEnabled: false });
+
+    test('every task shows, stacked under its name', async ({ page }) => {
+      await page.goto('/operator/settings');
+      const section = page.getByTestId('maintenance');
+      await expect(section.getByRole('tablist')).toBeHidden();
+      await expect(section.getByRole('heading', { level: 3 })).toHaveText(['Backup', 'Draft and picture clean-up', 'LLM price sync', 'Ingredient densities']);
+      for (const task of ['backup', 'sweeps', 'price-sync', 'catalog-densities']) {
+        await expect(page.getByTestId(`task-${task}`)).toBeVisible();
+      }
+    });
   });
 
   test('Run now refuses a task that is not registered', async ({ request }) => {
