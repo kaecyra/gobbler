@@ -1,0 +1,107 @@
+<!DOCTYPE html>
+<meta charset="utf-8">
+<title>Maintenance section · gobbler mockup</title>
+<link rel="stylesheet" href="../../internal/web/static/app.css">
+<style>
+/* Mockup frame only: not part of the design. */
+body { background: var(--paper); margin: 0; padding: 24px; font-family: var(--f-body); color: var(--ink); }
+.frames { display: grid; grid-template-columns: repeat(3, 760px); gap: 32px; align-items: start; }
+.frames.phone { grid-template-columns: repeat(2, 390px); margin-top: 40px; }
+.frame-h { font: 600 14px var(--f-body); color: var(--ink-3); text-transform: uppercase; letter-spacing: .06em; margin: 0 0 10px; }
+
+/* Shared with the page today (settings.templ). */
+#maintenance .tag, .mt .tag { display: inline-flex; align-items: center; gap: 4px; padding: 1px 8px; border-radius: var(--r-sm); font-size: 13px; font-weight: 600; }
+.tag.ok { color: var(--ok); background: color-mix(in srgb, var(--ok) 12%, transparent); }
+.tag.unset { color: var(--ink-3); background: var(--sunk); }
+.tag.failed { color: var(--maple-ink); background: var(--maple-soft); }
+#maintenance .task + .task { margin-top: 20px; padding-top: 20px; border-top: 1px solid var(--line); }
+#maintenance .task-h { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin-bottom: 12px; }
+#maintenance .task-h h3 { margin: 0; font-size: 16px; }
+#maintenance .task-h form { margin-left: auto; }
+#maintenance .task-h .muted { font-size: 14px; }
+#maintenance .table-wrap { margin-bottom: 16px; }
+.runs { table-layout: fixed; }
+.runs th:nth-child(1) { width: 28%; } .runs th:nth-child(2) { width: 12%; } .runs th:nth-child(3) { width: 9%; }
+.panel h2 { margin: 0 0 12px; }
+
+/* A: one tab per task. */
+.mt-tabs { display: flex; gap: 2px; padding: 3px; background: var(--sunk); border-radius: var(--r); overflow-x: auto; scrollbar-width: none; margin-bottom: 16px; }
+.mt-tabs button { display: inline-flex; align-items: center; gap: 8px; min-height: var(--tap); padding: 6px 12px; border: 0; border-radius: var(--r-sm); background: none; color: var(--ink-2); font: 600 15px var(--f-body); white-space: nowrap; cursor: pointer; }
+.mt-tabs button[aria-selected="true"] { background: var(--card); color: var(--ink); box-shadow: 0 1px 2px rgba(43,54,52,.12); }
+.dot { width: 9px; height: 9px; border-radius: 50%; flex: none; }
+.dot.ok { background: var(--ok); } .dot.failed { background: var(--maple); } .dot.never { background: var(--slate); }
+.mt-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 20px; margin-bottom: 12px; font-size: 15px; }
+.mt-meta .muted b { color: var(--ink-2); font-weight: 600; }
+.mt-meta form { margin-left: auto; }
+.mt [role="tabpanel"][hidden] { display: none; }
+
+/* B: one row per task, runs behind a disclosure. */
+.mt-sum td { vertical-align: middle; }
+.mt-sum > .table-wrap > table > tbody > tr > td:nth-child(4) { text-align: right; padding-right: 0; }
+.mt-sum .name b { display: block; } .mt-sum .name span { font-size: 14px; }
+.mt-sum details { margin: 0; }
+.mt-sum summary { cursor: pointer; color: var(--wattle-ink); font-size: 14px; font-weight: 500; min-height: var(--tap); display: inline-flex; align-items: center; }
+.mt-sum tr.runs-row td { border-top: 0; padding-top: 0; }
+.mt-sum tr.runs-row .runs { margin: 0 0 8px; background: var(--sunk); }
+.mt-sum tr.runs-row .runs td, .mt-sum tr.runs-row .runs th { padding-left: 10px; }
+</style>
+
+<div class="frames" id="tablet"></div>
+<div class="frames phone" id="phone"></div>
+
+<script>
+const tasks = [
+  { name: 'backup', label: 'Backup', sched: 'Daily at 03:00', state: 'ok', last: '2026-12-08 03:00 UTC',
+    runs: [['2026-12-08 03:00 UTC','ok','4s','snapshot 41 MB, uploaded, kept 7 local and 30 remote'],['2026-12-07 03:00 UTC','ok','4s','snapshot 41 MB, uploaded, kept 7 local and 30 remote'],['2026-12-06 03:00 UTC','ok','3s','snapshot 40 MB, uploaded, kept 7 local and 30 remote'],['2026-12-05 03:00 UTC','ok','4s','snapshot 40 MB, uploaded, kept 7 local and 30 remote'],['2026-12-04 03:00 UTC','ok','4s','snapshot 39 MB, uploaded, kept 7 local and 30 remote']] },
+  { name: 'sweeps', label: 'Draft and picture clean-up', sched: 'Every hour', state: 'ok', last: '2026-12-08 14:02 UTC',
+    runs: [['2026-12-08 14:02 UTC','ok','<1s','expired 0, deleted 1, pictures 0'],['2026-12-08 13:02 UTC','ok','<1s','expired 0, deleted 0, pictures 2'],['2026-12-08 12:02 UTC','ok','<1s','expired 0, deleted 0, pictures 0'],['2026-12-08 11:02 UTC','ok','<1s','expired 1, deleted 0, pictures 0'],['2026-12-08 10:02 UTC','ok','<1s','expired 0, deleted 0, pictures 0']] },
+  { name: 'price-sync', label: 'LLM price sync', sched: 'Every 24 hours', state: 'failed', last: '2026-12-07 09:14 UTC',
+    runs: [['2026-12-08 09:14 UTC','failed','10s','fetch openrouter.ai/api/v1/models: context deadline exceeded'],['2026-12-07 09:14 UTC','ok','1s','priced 4 of 4 models'],['2026-12-06 09:13 UTC','ok','1s','priced 4 of 4 models'],['2026-12-05 09:13 UTC','ok','1s','priced 3 of 3 models'],['2026-12-04 09:12 UTC','ok','1s','priced 3 of 3 models']] },
+  { name: 'catalog-densities', label: 'Ingredient densities', sched: 'Every 24 hours', state: 'ok', last: '2026-12-08 04:28 UTC',
+    runs: [['2026-12-08 04:28 UTC','ok','2s','filled 0 densities'],['2026-12-07 04:28 UTC','ok','2s','filled 85 densities']] },
+];
+const esc = s => s.replace(/&/g,'&amp;').replace(/</g,'&lt;');
+const runsTable = (t, cls='') => `<div class="table-wrap"><table class="runs ${cls}"><thead><tr><th>Started</th><th>Outcome</th><th>Took</th><th>Summary</th></tr></thead><tbody>${
+  t.runs.map(r => `<tr><td><time>${r[0]}</time></td><td><span class="tag ${r[1]}">${r[1]}</span></td><td>${esc(r[2])}</td><td>${esc(r[3])}</td></tr>`).join('')}</tbody></table></div>`;
+
+const now = () => `<div class="pg"><section id="maintenance" class="panel"><h2>Maintenance</h2>${tasks.map(t => `
+  <div class="task"><div class="task-h"><h3>${t.label}</h3><span class="muted">${t.sched}</span>
+  <form><button type="button" class="btn primary">Run now</button></form></div>
+  <dl><dt>Last success</dt><dd><time>${t.last}</time></dd></dl>${runsTable(t)}
+  <div class="secret-h" style="margin-bottom:6px"><b style="font-size:15px">Uptime Kuma push URL</b> <span class="tag unset">Not set</span></div>
+  <div style="display:flex;gap:12px"><input style="max-width:28rem;width:100%" placeholder=""><button type="button" class="btn">Save</button></div></div>`).join('')}
+  </section></div>`;
+
+let uid = 0;
+const tabs = () => { const id = 'mt' + (++uid); return `<div class="pg"><section class="panel mt" data-mt="${id}"><h2>Maintenance</h2>
+  <div class="mt-tabs" role="tablist" aria-label="Maintenance tasks">${tasks.map((t,i) => `<button type="button" role="tab" id="${id}-tab-${t.name}" aria-controls="${id}-${t.name}" aria-selected="${i===2}" tabindex="${i===2?0:-1}"><span class="dot ${t.state}" aria-hidden="true"></span>${t.label}<span class="sr">, ${t.state}</span></button>`).join('')}</div>
+  ${tasks.map((t,i) => `<div role="tabpanel" id="${id}-${t.name}" aria-labelledby="${id}-tab-${t.name}" ${i===2?'':'hidden'}>
+    <div class="mt-meta"><span class="muted">${t.sched}</span><span class="muted">Last success <b><time>${t.last}</time></b></span>
+    <form><button type="button" class="btn primary">Run now</button></form></div>${runsTable(t)}</div>`).join('')}
+  </section></div>`; };
+
+const summary = () => `<div class="pg"><section class="panel mt mt-sum"><h2>Maintenance</h2><div class="table-wrap"><table>
+  <thead><tr><th>Task</th><th>Last run</th><th>Last success</th><th></th></tr></thead><tbody>${tasks.map((t,i) => `
+  <tr><td class="name"><b>${t.label}</b><span class="muted">${t.sched}</span></td>
+  <td><span class="tag ${t.state}">${t.state}</span></td><td><time>${t.last}</time></td>
+  <td><button type="button" class="btn primary">Run now</button></td></tr>
+  <tr class="runs-row"><td colspan="4"><details ${i===2?'open':''}><summary>Recent runs</summary>${runsTable(t)}</details></td></tr>`).join('')}
+  </tbody></table></div></section></div>`;
+
+const frame = (title, html, w) => `<div style="width:${w}px"><p class="frame-h">${title}</p>${html}</div>`;
+document.getElementById('tablet').innerHTML =
+  frame('Now', now(), 760) + frame('A · Tabs, one task at a time', tabs(), 760) + frame('B · One row per task, runs on demand', summary(), 760);
+document.getElementById('phone').innerHTML =
+  frame('A · Phone', tabs(), 390) + frame('B · Phone', summary(), 390);
+
+for (const list of document.querySelectorAll('[role="tablist"]')) {
+  list.addEventListener('click', e => {
+    const btn = e.target.closest('[role="tab"]'); if (!btn) return;
+    const sec = list.closest('section');
+    for (const b of list.querySelectorAll('[role="tab"]')) {
+      const on = b === btn; b.setAttribute('aria-selected', on); b.tabIndex = on ? 0 : -1;
+      sec.querySelector('#' + b.getAttribute('aria-controls')).hidden = !on;
+    }
+  });
+}
+</script>

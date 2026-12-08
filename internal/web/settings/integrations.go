@@ -194,7 +194,7 @@ func (h *handler) renderIntegrations(w http.ResponseWriter, r *http.Request, sta
 		layout.Render(w, r, http.StatusOK, integrationsSection(v))
 		return
 	}
-	mv, err := h.maintenanceView(r.Context(), "")
+	mv, err := h.maintenanceView(r.Context(), "", "")
 	if err != nil {
 		layout.WriteError(w, r, err)
 		return

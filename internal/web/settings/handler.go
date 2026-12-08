@@ -80,7 +80,7 @@ func (h *handler) show(w http.ResponseWriter, r *http.Request) {
 		layout.WriteError(w, r, err)
 		return
 	}
-	mv, err := h.maintenanceView(r.Context(), "")
+	mv, err := h.maintenanceView(r.Context(), "", "")
 	if err != nil {
 		layout.WriteError(w, r, err)
 		return
