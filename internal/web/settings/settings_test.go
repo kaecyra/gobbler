@@ -342,8 +342,8 @@ func TestHealthDetailsReadTheRunnersTasks(t *testing.T) {
 	details := HealthDetails(staticStatus{}, runner, quietLog())
 	got := details(context.Background())
 	for _, name := range runner.Tasks() {
-		if st := got[HealthTaskPrefix+name]; st != "ok" && st != "never" {
-			t.Errorf("task %s = %q before any recorded run, want ok or never", name, st)
+		if st := got[HealthTaskPrefix+name]; st != "never" {
+			t.Errorf("task %s = %q before any recorded run, want never", name, st)
 		}
 	}
 	recordRun(t, runs, maintenance.Run{ID: "x1", Task: "sweep", Started: noon.Add(-time.Hour), Outcome: maintenance.OutcomeFailed, Error: "x"})

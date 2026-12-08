@@ -143,8 +143,8 @@ Secrets are never in the repository.
 | Backup | schedule, local retention, S3 endpoint, region, bucket, prefix, credentials, remote retention |
 | Encryption | the key integration secrets are sealed under: 32 random bytes, base64 ([ADR-00057](adr/00057-integration-settings-in-the-database.md)) |
 
-Integration settings (mail, LLM, the YouTube Data API key) are not in this table, except the mail row's
-send rate, which is environment. They live in the
+Integration settings (mail, LLM, the YouTube Data API key) are not in this
+table, except the mail row's send rate, which is environment. They live in the
 database, in `internal/settings`, and an operator edits them on the Deployment
 page; their secrets are encrypted there under the key above
 ([ADR-00057](adr/00057-integration-settings-in-the-database.md)). The LLM
@@ -153,9 +153,9 @@ call without a restart ([ADR-00056](adr/00056-llm-provider-per-task.md)). The
 former `GOBBLER_LLM_*` and provider key variables are ignored, and startup logs
 each one that is still set. The YouTube Data API key is one more secret of the
 same kind: with none saved, a YouTube link is ingested as any page
-([ADR-00054](adr/00054-youtube-description-ingest.md)). Monitoring of the maintenance
-tasks is not configured here: `/healthz` reports each task's state and the
-monitoring stack polls it
+([ADR-00054](adr/00054-youtube-description-ingest.md)). Monitoring of the
+maintenance tasks is not configured here: `/healthz` reports each task's state
+and the monitoring stack polls it
 ([ADR-00063](adr/00063-health-check-reports-maintenance-tasks.md)).
 
 ## Testing

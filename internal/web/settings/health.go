@@ -50,8 +50,8 @@ type TaskHealthReader interface {
 // The last success time is RFC 3339 in UTC and present only once there has
 // been one.
 //
-// Each of tasks' tasks adds its state and last success under HealthTaskPrefix
-// (ADR-00063); tasks may be nil, which adds none. When the runs cannot be read
+// Every task that tasks reports adds its state and last success under
+// HealthTaskPrefix (ADR-00063); tasks may be nil, which adds none. When the runs cannot be read
 // every task is "unknown", which is logged.
 func HealthDetails(r BackupReader, tasks TaskHealthReader, log *slog.Logger) func(ctx context.Context) map[string]string {
 	return func(ctx context.Context) map[string]string {
