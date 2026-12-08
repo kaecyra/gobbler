@@ -71,12 +71,13 @@ index below in the same commit.
 | [00054](00054-youtube-description-ingest.md) | A YouTube link is read from the video's description, or from the recipe page it links, through the YouTube Data API | Accepted |
 | [00055](00055-invitation-email.md) | Invitations are emailed over SMTP with TLS, as HTML with a plain-text part | Accepted |
 | [00056](00056-llm-provider-per-task.md) | Text and vision each name their own LLM provider, set on the operator's page and stored in the database | Accepted |
-| [00057](00057-integration-settings-in-the-database.md) | Integration settings live in the database, and their secrets are encrypted there under a key from the environment | Amended by [00054](00054-youtube-description-ingest.md), [00061](00061-maintenance-tasks.md) |
+| [00057](00057-integration-settings-in-the-database.md) | Integration settings live in the database, and their secrets are encrypted there under a key from the environment | Amended by [00054](00054-youtube-description-ingest.md), [00061](00061-maintenance-tasks.md), [00063](00063-health-check-reports-maintenance-tasks.md) |
 | [00058](00058-llm-usage-and-cost.md) | Every LLM call is recorded with its cost, priced from a daily OpenRouter sync with operator overrides, and shown on an operator page | Amended by [00059](00059-llm-call-records-deleted-with-household.md), [00061](00061-maintenance-tasks.md) |
 | [00059](00059-llm-call-records-deleted-with-household.md) | A household's LLM call records are deleted with the household | Accepted |
 | [00060](00060-recipe-share-links.md) | A recipe can be shared by a link that anyone can open for 30 days | Amended by [00062](00062-operator-household-list.md) |
-| [00061](00061-maintenance-tasks.md) | Recurring maintenance runs as tasks in one in-app runner, and ingredient densities ship in the binary | Accepted |
+| [00061](00061-maintenance-tasks.md) | Recurring maintenance runs as tasks in one in-app runner, and ingredient densities ship in the binary | Amended by [00063](00063-health-check-reports-maintenance-tasks.md) |
 | [00062](00062-operator-household-list.md) | The operator sees every household, and can rename, suspend and delete one | Accepted |
+| [00063](00063-health-check-reports-maintenance-tasks.md) | The health check reports every maintenance task, and monitoring polls it instead of gobbler pushing | Accepted |
 
 ## What needs one
 
