@@ -1,8 +1,25 @@
-# Overseer handoff: 2026-12-07, wave 15 done and deployed
+# Overseer handoff: 2026-12-08, maintenance monitoring and tabs merged, not deployed
 
 This file holds the volatile state the graph does not. The durable record is `docs/plan/graph.json`. Read `VERSION` on main for the current version; do not trust a number written here.
 
 **Keep this file current.** Update it at every task start and stop, and commit it straight to `main` as bookkeeping. Every session ends on a handoff.
+
+## 2026-12-08: maintenance monitoring and tabs, merged, not deployed
+
+Two owner-requested changes outside the plan graph are merged. **Main is at 0.165.0, and the VM still runs 0.163.0.** Nothing is in flight, no worktrees are on disk, and no PRs are open.
+
+| Change | Issue | PR | SHA | VERSION |
+|---|---|---|---|---|
+| `/healthz` reports every maintenance task; Uptime Kuma push removed (ADR-00063) | #706 | #707 | d21f0be8 | 0.164.0 |
+| Deployment page Maintenance section as tabs (owner chose option A of `docs/ui/maintenance-mockup.html`) | #708 | #709 | 59306029 | 0.165.0 |
+
+**Owner decisions (don't re-ask):** monitoring polls `/healthz` and gobbler configures no monitor. Each task's state is reported, and the route always answers 200. The lab sets up the Kuma monitors. The maintenance section uses tabs with a status dot per task (ADR-00063, #708).
+
+**Deploy carries:** migration 00050 (deletes saved Uptime Kuma push URLs) and no new `.env` setting. After deploying, add a Kuma JSON-query monitor per task on `/healthz` expecting `task.<name>` = `ok`, and remove any push monitors (`docs/operations.md`, *Monitoring the tasks*).
+
+**Also this session:** the owner saved a Gemini key on the Deployment page. Instagram stays paste-only (ADR-00054): a carousel means one photo ingest per image, which is uncovered work if the owner wants it smoother.
+
+**Numbers:** ADRs last used 00063. Schema migrations last used 00050.
 
 ## Wave 15 (2026-12-06/07): done and deployed
 
