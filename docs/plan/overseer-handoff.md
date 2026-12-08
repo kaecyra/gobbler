@@ -1,12 +1,12 @@
-# Overseer handoff: 2026-12-08, maintenance monitoring and tabs merged, not deployed
+# Overseer handoff: 2026-12-08, maintenance monitoring and tabs deployed (0.165.0)
 
 This file holds the volatile state the graph does not. The durable record is `docs/plan/graph.json`. Read `VERSION` on main for the current version; do not trust a number written here.
 
 **Keep this file current.** Update it at every task start and stop, and commit it straight to `main` as bookkeeping. Every session ends on a handoff.
 
-## 2026-12-08: maintenance monitoring and tabs, merged, not deployed
+## 2026-12-08: maintenance monitoring and tabs, deployed
 
-Two owner-requested changes outside the plan graph are merged. **Main is at 0.165.0, and the VM still runs 0.163.0.** Nothing is in flight, no worktrees are on disk, and no PRs are open.
+Two owner-requested changes outside the plan graph are merged. **0.165.0 is live** (lab #528, migration 50 applied, backup `gobbler.db.pre-0.165.0-20261207T234157` beside the live file). Kuma polls each task through four JSON-query monitors on `details.`task.<name>`` (lab #529, AutoKuma). Nothing is in flight, no worktrees are on disk, and no PRs are open.
 
 | Change | Issue | PR | SHA | VERSION |
 |---|---|---|---|---|
