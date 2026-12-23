@@ -179,6 +179,57 @@ func TestAClearedUSDAIDAndDensitySurviveTheImport(t *testing.T) {
 	}
 }
 
+// The form sends the old food's density back with the new id, so a density left
+// as it was follows the food, and one the operator typed stands.
+func TestChangingOnlyTheUSDAIDReplacesTheOldFoodsDensity(t *testing.T) {
+	foods, err := usda.ShippedFoods()
+	if err != nil {
+		t.Fatal(err)
+	}
+	const fishSauce, miso = 174531, 172442
+	density := map[int64]float64{}
+	for _, f := range foods {
+		density[f.ID] = f.DensityGPerML
+	}
+	if density[fishSauce] == 0 || density[miso] == 0 || density[fishSauce] == density[miso] {
+		t.Fatalf("the extract has densities %v and %v, want two different ones", density[fishSauce], density[miso])
+	}
+	text := func(d float64) string { return strconv.FormatFloat(d, 'g', -1, 64) }
+	for _, c := range []struct {
+		name, usdaID, density string
+		want                  float64 // 0 for no density
+	}{
+		{"another food", "172442", text(density[fishSauce]), density[miso]},
+		{"a food the extract lacks", "990002", text(density[fishSauce]), 0},
+		{"no food", "", text(density[fishSauce]), 0},
+		{"another food and a typed density", "172442", "0.9", 0.9},
+		{"the same food", "174531", text(density[fishSauce]), density[fishSauce]},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			cat := newEquipmentFixture(t)
+			food, old := int64(fishSauce), density[fishSauce]
+			in := newCentralIngredient(t, cat, domain.Ingredient{Name: "zz paste", Aisle: "condiments", USDAID: &food, DensityGPerML: &old, Reviewed: true})
+			w := doCentral(cat, true, http.MethodPost, "/"+strconv.FormatInt(in.ID, 10), url.Values{
+				"name": {"zz paste"}, "aisle": {"condiments"}, "density": {c.density}, "usda_id": {c.usdaID},
+			})
+			if w.Code != http.StatusSeeOther {
+				t.Fatalf("save = %d, want 303\n%s", w.Code, w.Body)
+			}
+			got, err := cat.GetIngredient(context.Background(), in.ID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var d float64
+			if got.DensityGPerML != nil {
+				d = *got.DensityGPerML
+			}
+			if d != c.want || (got.DensityGPerML != nil) != (c.want != 0) {
+				t.Errorf("density = %v, want %v", d, c.want)
+			}
+		})
+	}
+}
+
 func TestCentralSaveShowsProblemsInline(t *testing.T) {
 	cat := newEquipmentFixture(t)
 	sage := newCentralIngredient(t, cat, domain.Ingredient{Name: "zz sage", Aisle: "produce", Reviewed: true})

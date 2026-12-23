@@ -763,9 +763,12 @@ description equals its name or one of its aliases, because FoodData Central
 names foods its own way ("Wheat flour, white, all-purpose, enriched,
 bleached"). A central ingredient's id comes from the seed or from the LLM's
 match when it was added (ADR-00064), and the operator can change or clear it
-under Central ingredients. An ingredient whose id and density are both cleared
-stays without a density. A food linked to one ingredient is never given to
-another by name.
+under Central ingredients. Changing the id and leaving the density as it was
+replaces the density with the new food's, and clears it if the extract does not
+hold the food or the id was cleared. A density typed in the same save is kept.
+An ingredient whose id and density are both cleared stays without a density,
+unless its name or an alias is a food's whole description. A food linked to one
+ingredient is never given to another by name.
 
 **Regenerating the extract** from a newer release:
 

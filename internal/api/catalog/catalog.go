@@ -383,13 +383,37 @@ func (s *Service) OperatorGetIngredient(ctx context.Context, c Caller, id int64)
 }
 
 // OperatorUpdateIngredient saves in over the central ingredient with its id,
-// every field and the central aliases. An overlay entry's id is ErrNotFound.
+// every field and the central aliases. An overlay entry's id is ErrNotFound. A
+// new USDA id with the density left as it was takes the new food's density, or
+// none if the shipped extract does not hold the food, so the old food's density
+// does not stay behind.
 func (s *Service) OperatorUpdateIngredient(ctx context.Context, c Caller, in Ingredient) error {
 	ctx, err := s.central(ctx, c)
 	if err != nil {
 		return err
 	}
+	cur, err := s.catalog.GetIngredient(ctx, in.ID)
+	if err != nil {
+		return err
+	}
+	if !samePointee(in.USDAID, cur.USDAID) && samePointee(in.DensityGPerML, cur.DensityGPerML) {
+		var food int64
+		if in.USDAID != nil {
+			food = *in.USDAID
+		}
+		if in.DensityGPerML, err = foodDensity(food); err != nil {
+			return err
+		}
+	}
 	return s.catalog.UpdateIngredient(ctx, in)
+}
+
+// samePointee reports whether a and b are both nil or point at equal values.
+func samePointee[T comparable](a, b *T) bool {
+	if a == nil || b == nil {
+		return a == b
+	}
+	return *a == *b
 }
 
 // Bound is the Service for callers whose lookups carry a context and no Caller:
