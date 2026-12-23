@@ -93,6 +93,8 @@ Copy these from the `:root` block of [`mockup.html`](mockup.html), including its
   drawing is shipped, used or not. The source art for all nine drawings
   besides `gob`, six heads and three full bodies, is in `docs/ui/mascots/`. A mascot is never clipped. In a box he
   is shown whole, standing on a baseline.
+- **Site icon.** `gob-whisk` is the browser tab's icon. On a home screen he is
+  the same drawing on the paper colour, `apple-touch-icon.png`.
 
 ## Components
 

@@ -25,6 +25,14 @@ const (
 	MascotWink       = "/static/img/gob-wink.svg"
 )
 
+// The site's icon is the whisk mascot. Browser tabs take the drawing itself.
+// TouchIconPath is the same drawing as an opaque 180px PNG for an iPad or
+// iPhone home screen, which takes no SVG and shows transparency as black.
+const (
+	FaviconPath   = MascotWhisk
+	TouchIconPath = "/static/img/apple-touch-icon.png"
+)
+
 // The repository the footer links, as a URL and as the text shown for it.
 const (
 	RepositoryURL     = "https://github.com/kaecyra/gobbler"
