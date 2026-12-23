@@ -71,13 +71,25 @@ An answer outside the lists it was given is an error for that ingredient, not a
 low-confidence result. **The LLM supplies no number.** The density is always the
 extract's own for the chosen food.
 
+An FDC id belongs to one ingredient in the central catalog and one in each
+household. When the chosen food's id is already taken there, the new ingredient
+takes the food's density and no id, and the id stays where it is. Smoked paprika
+gets the density of "Spices, paprika", which the seed links to paprika. This
+holds for an automatic add and for the operator's decisions.
+
 ### What happens to it
 
 | Outcome | Result |
 |---|---|
 | Sure it is the same as a central ingredient | Merged into it |
 | Sure it is new and a plain grocery item, sure of its aisle, and sure of its food or that there is none | Added to the central catalog |
-| Anything else | Waits for the operator, filled in with the best guesses |
+| Anything else | Waits for the operator, with the best guesses on the operator's page |
+
+While an ingredient waits, its household's lists use the guessed aisle. The
+guessed food and its density are only on the operator's page: completion puts
+neither on the ingredient until the operator adds it or keeps it private, so
+Weight never shows grams from a food nobody was sure of
+([ADR-00005](00005-quantities-and-units.md), Conversion).
 
 An ingredient whose completion has failed three times waits for the operator
 with nothing filled in. With no text provider set, ingredients stay queued and
@@ -100,14 +112,14 @@ A waiting ingredient ends its wait in one of three ways:
 
 - **Add to catalog** promotes it with the aisle and food on the page.
 - **Same as** an existing central ingredient merges it into that one.
-- **Keep private** leaves it in its household's overlay. It keeps working in
-  that household's recipes and lists with the guesses filled in, no other
+- **Keep private** leaves it in its household's overlay with the aisle and food
+  on the page. It keeps working in that household's recipes and lists, no other
   household sees its name, and it is never queued or counted again. This is the
   answer for a personal name or something that is not a food.
 
 Where the question is whether it is the same as a named ingredient, **Keep it
-separate** rejects that match. The ingredient then waits with its aisle and food
-filled in and the three choices above.
+separate** rejects that match. The ingredient then waits with its guessed aisle
+and food on the page and the three choices above.
 
 ### Ingredients that exist when this ships
 
@@ -193,11 +205,13 @@ the only change it makes to a waiting draft is the ingredient a merge moves.
    list says, and a test covers each of its four cases.
 3. A test shows an ingredient's density equals the extract's for the chosen
    food, and that an answer naming a food, aisle or ingredient outside its list
-   changes nothing.
+   changes nothing. It also shows that a food whose id is taken gives its
+   density and no id, for an automatic add, Add to catalog and Keep private.
 4. Tests cover each row of the outcome table, three failures, no provider, and
-   an ingredient edited while queued. A test shows a suspended household's
-   ingredients stay queued with no failure counted, and complete after it is
-   unsuspended.
+   an ingredient edited while queued. The one for a waiting ingredient shows its
+   household gets the guessed aisle, no food and no density, and that Weight
+   does not convert it. A test shows a suspended household's ingredients stay
+   queued with no failure counted, and complete after it is unsuspended.
 5. A test merges and undoes, and shows the moved lines return, a line edited
    since does not, and the ingredient is not merged automatically again. It also
    shows the restored name and aliases match the restored ingredient and no
