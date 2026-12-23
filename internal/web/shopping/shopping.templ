@@ -110,10 +110,7 @@ templ indexPage(v indexView) {
 		<link rel="stylesheet" href={ stylesheetPath }/>
 		<div class="shopping">
 			<div class="screen-h">
-				<div>
-					<h1>Shopping lists</h1>
-					<p>Recipes merged into one list, sorted the way the store is laid out.</p>
-				</div>
+				<h1>Shopping lists</h1>
 				@shoppingNav("lists")
 			</div>
 			@problem(v.Problem)
@@ -259,7 +256,7 @@ templ livePage(v liveView) {
 templ buildPage(v buildView) {
 	@layout.Page(v.Name) {
 		<link rel="stylesheet" href={ stylesheetPath }/>
-		<script src={ phoneViewPath } data-live={ string(groupAction(v.ID, "/live", groupOfList(v.List))) }></script>
+		<script src={ phoneViewPath } data-live={ string(groupAction(v.ID, "/live", groupOfList(v.List))) } data-empty?={ len(v.List.Aisles) == 0 }></script>
 		<div class="shopping one-list">
 			<div class="screen-h">
 				@listHead(v.ID, v.Name, groupOfList(v.List), false)
