@@ -21,6 +21,8 @@ Owner-requested changes outside the plan graph. **main is at 0.169.1; the VM run
 
 **Deploy carries:** migration 00051 and no new `.env` setting. Completion needs a text provider set on the Deployment page. **The first run judges every ingredient waiting today, and no live provider has been called yet:** check Operator, New ingredients, "Added automatically" after it. Kuma needs a monitor for the new `task.ingredient-completion` on `/healthz`.
 
+**Next:** move every LLM call to the owner's 2x DGX Spark and remove Claude and Gemini. It needs an ADR first; the rulings and the test to run are in `.memory/basement-llms-planned.md`.
+
 **Numbers:** ADRs last used 00064. Schema migrations last used 00051.
 
 ## 2026-12-08: maintenance monitoring and tabs, deployed
