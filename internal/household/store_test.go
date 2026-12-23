@@ -8,8 +8,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/kaecyra/gobbler/internal/config"
-	"github.com/kaecyra/gobbler/internal/db"
+	"github.com/kaecyra/gobbler/internal/db/dbtest"
 )
 
 type fixture struct {
@@ -20,15 +19,7 @@ type fixture struct {
 
 func newFixture(t *testing.T) *fixture {
 	t.Helper()
-	ctx := context.Background()
-	d, err := db.Open(ctx, config.Config{Server: config.Server{DataDir: t.TempDir()}})
-	if err != nil {
-		t.Fatalf("db.Open: %v", err)
-	}
-	t.Cleanup(func() { _ = d.Close() })
-	if err := db.Migrate(ctx, d, db.Migrations()); err != nil {
-		t.Fatalf("db.Migrate: %v", err)
-	}
+	d := dbtest.Open(t)
 	f := &fixture{t: t, s: New(d), now: time.Date(2026, 10, 13, 12, 0, 0, 0, time.UTC)}
 	f.s.now = func() time.Time { return f.now }
 	return f

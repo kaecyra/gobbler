@@ -143,14 +143,7 @@ func TestMigration00035GivesExistingHouseholdsAnEmptyHouseStyle(t *testing.T) {
 
 func TestTheHouseStyleOfAHouseholdThatDoesNotExistIsNotFound(t *testing.T) {
 	ctx := context.Background()
-	d, err := db.Open(ctx, config.Config{Server: config.Server{DataDir: t.TempDir()}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = d.Close() })
-	if err := db.Migrate(ctx, d, db.Migrations()); err != nil {
-		t.Fatal(err)
-	}
+	d := dbtest.Open(t)
 	s := New(d)
 	if _, err := s.HouseStyle(ctx, 99); !errors.Is(err, ErrNotFound) {
 		t.Errorf("HouseStyle(99) = %v, want ErrNotFound", err)

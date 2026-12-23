@@ -14,7 +14,7 @@ import (
 
 	"github.com/kaecyra/gobbler/internal/api/households"
 	"github.com/kaecyra/gobbler/internal/config"
-	"github.com/kaecyra/gobbler/internal/db"
+	"github.com/kaecyra/gobbler/internal/db/dbtest"
 	"github.com/kaecyra/gobbler/internal/mail"
 	"github.com/kaecyra/gobbler/internal/ratelimit"
 	"github.com/kaecyra/gobbler/internal/settings"
@@ -195,14 +195,7 @@ func TestOperatorInviteAndResend(t *testing.T) {
 func TestPastTheBurstTheInvitationIsCreatedWithTheRefusalAndNoConnection(t *testing.T) {
 	ctx := context.Background()
 	f := newFixture(t)
-	d, err := db.Open(ctx, config.Config{Server: config.Server{DataDir: t.TempDir()}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = d.Close() })
-	if err := db.Migrate(ctx, d, db.Migrations()); err != nil {
-		t.Fatal(err)
-	}
+	d := dbtest.Open(t)
 	ss, err := settings.New(d, make([]byte, 32))
 	if err != nil {
 		t.Fatal(err)

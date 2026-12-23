@@ -17,7 +17,7 @@ import (
 	"github.com/kaecyra/gobbler/internal/auth"
 	"github.com/kaecyra/gobbler/internal/catalog"
 	"github.com/kaecyra/gobbler/internal/config"
-	"github.com/kaecyra/gobbler/internal/db"
+	"github.com/kaecyra/gobbler/internal/db/dbtest"
 	"github.com/kaecyra/gobbler/internal/household"
 	"github.com/kaecyra/gobbler/internal/web/layout"
 )
@@ -33,15 +33,7 @@ type promotionFixture struct {
 
 func newPromotionFixture(t *testing.T) *promotionFixture {
 	t.Helper()
-	ctx := context.Background()
-	d, err := db.Open(ctx, config.Config{Server: config.Server{DataDir: t.TempDir()}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = d.Close() })
-	if err := db.Migrate(ctx, d, db.Migrations()); err != nil {
-		t.Fatal(err)
-	}
+	d := dbtest.Open(t)
 	f := &promotionFixture{t: t, d: d, cat: catalog.New(d)}
 	// The operator is the dev identity, who is a member of no household here.
 	svc, err := apicatalog.New(apicatalog.Deps{Catalog: f.cat, Members: household.New(d), Operators: config.Operator{Emails: []string{auth.DevEmail}}})

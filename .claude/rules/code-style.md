@@ -34,6 +34,10 @@ The tools cannot enforce layout and shape, so these are the rules:
   repository root (generating from inside a package directory writes a
   different `FileName` into the output). `make check` fails on stale output
   via `make generate-check`.
+- **A test that needs a database calls `dbtest.Open(t)`** (`internal/db/dbtest`),
+  or `dbtest.OpenConfig` for a given data directory. It copies one migrated
+  database per test binary. Running `db.Migrate` in each test took 0.2 s a time
+  and was most of what the Go suite spent. Only a test of a migration calls it.
 - **Pure logic stays pure.** Quantity arithmetic, unit conversion, the
   ingredient-line parser and shopping-list merging take values and return
   values, so they can be table-tested without a database.

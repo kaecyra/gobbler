@@ -7,8 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/kaecyra/gobbler/internal/config"
-	"github.com/kaecyra/gobbler/internal/db"
+	"github.com/kaecyra/gobbler/internal/db/dbtest"
 	"github.com/kaecyra/gobbler/internal/maintenance"
 )
 
@@ -126,15 +125,7 @@ func TestStatusesReportAFailedRead(t *testing.T) {
 
 // The status reads the runs the maintenance runner records for the task.
 func TestStatusesOverTheMaintenanceStore(t *testing.T) {
-	ctx := context.Background()
-	d, err := db.Open(ctx, config.Config{Server: config.Server{DataDir: t.TempDir()}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = d.Close() })
-	if err := db.Migrate(ctx, d, db.Migrations()); err != nil {
-		t.Fatal(err)
-	}
+	d := dbtest.Open(t)
 	store := maintenance.NewStore(d)
 	for i, r := range []maintenance.Run{
 		{ID: "a", Task: TaskName, Started: at(1, 0), Finished: at(1, 1), Outcome: maintenance.OutcomeOK},

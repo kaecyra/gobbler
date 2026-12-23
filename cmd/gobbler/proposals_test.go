@@ -5,7 +5,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/kaecyra/gobbler/internal/db"
+	"github.com/kaecyra/gobbler/internal/db/dbtest"
 	"github.com/kaecyra/gobbler/internal/household"
 	"github.com/kaecyra/gobbler/internal/media"
 	"github.com/kaecyra/gobbler/internal/picture"
@@ -28,19 +28,12 @@ func TestSweepsTaskRunsHourly(t *testing.T) {
 // year, in the real table, and says so.
 func TestSweepsTaskExpiresOldProposals(t *testing.T) {
 	ctx := testContext(t)
-	d, err := db.Open(ctx, serveConfig(t))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = d.Close() })
-	if err := db.Migrate(ctx, d, db.Migrations()); err != nil {
-		t.Fatal(err)
-	}
+	d := dbtest.OpenConfig(t, serveConfig(t))
 	if _, err := household.New(d).Create(ctx, "Home", "ann@example.com"); err != nil {
 		t.Fatal(err)
 	}
 	long := time.Now().Add(-store.PendingLifetime - time.Hour).UTC().Format(time.RFC3339Nano)
-	_, err = d.ExecContext(ctx, `INSERT INTO proposals (household_id, token, kind, state, document, proposed_by, created_at, state_at)
+	_, err := d.ExecContext(ctx, `INSERT INTO proposals (household_id, token, kind, state, document, proposed_by, created_at, state_at)
 		VALUES (1, 'old', 'draft', 'pending', '{}', 'ann@example.com', ?, ?)`, long, long)
 	if err != nil {
 		t.Fatal(err)
@@ -72,14 +65,7 @@ func TestSweepsTaskExpiresOldProposals(t *testing.T) {
 // 14 days ago, row and object (ADR-00051), and counts it.
 func TestSweepsTaskDeletesExpiredOfferedPictures(t *testing.T) {
 	ctx := testContext(t)
-	d, err := db.Open(ctx, serveConfig(t))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = d.Close() })
-	if err := db.Migrate(ctx, d, db.Migrations()); err != nil {
-		t.Fatal(err)
-	}
+	d := dbtest.OpenConfig(t, serveConfig(t))
 	if _, err := household.New(d).Create(ctx, "Home", "ann@example.com"); err != nil {
 		t.Fatal(err)
 	}

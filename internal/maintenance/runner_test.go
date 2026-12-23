@@ -141,6 +141,13 @@ func start(t *testing.T, tasks []Task, opts ...Option) harness {
 	return h
 }
 
+// waiting is how many RunWait callers the task's queued run has.
+func (h harness) waiting(task string) int {
+	h.runner.mu.Lock()
+	defer h.runner.mu.Unlock()
+	return len(h.runner.pending[task])
+}
+
 func (h harness) overview(t *testing.T) map[string]Status {
 	t.Helper()
 	sts, err := h.runner.Overview(context.Background(), 10)
@@ -459,7 +466,10 @@ func TestRunWaitSharesOneQueuedRunAndCanGiveUp(t *testing.T) {
 	if err := <-gaveUp; !errors.Is(err, context.Canceled) {
 		t.Fatalf("a cancelled wait = %v, want context.Canceled", err)
 	}
-	for h.overview(t)["slow"].Queued == false {
+	// All three callers have to be on the queued run before the first one ends:
+	// one that came later would queue a third run, and the loop would block on
+	// a clock nobody reads.
+	for h.waiting("slow") < 3 {
 		time.Sleep(time.Millisecond)
 	}
 	close(release)
