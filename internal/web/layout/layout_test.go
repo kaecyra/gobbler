@@ -39,6 +39,8 @@ func TestPageRendersTitleNavAndContentSlot(t *testing.T) {
 		`data-theme-toggle`,
 		`Made by <a href="` + MakerURL + `" target="_blank" rel="noopener">kaecyra</a> in <a href="` + CanadaPath + `">Canada</a>`,
 		"<p>slot content</p>",
+		`rel="icon" type="image/svg+xml" href="` + FaviconPath + `"`,
+		`rel="apple-touch-icon" href="` + TouchIconPath + `"`,
 		`href="` + StylesheetPath + `"`,
 		`src="` + HTMXPath + `"`,
 	} {
