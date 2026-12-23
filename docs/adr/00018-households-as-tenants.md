@@ -1,6 +1,6 @@
 # ADR-00018: Households are tenants; a household has several members
 
-**Status:** Amended by [ADR-00031](00031-api-keys.md), [ADR-00032](00032-profiles.md), [ADR-00060](00060-recipe-share-links.md), [ADR-00062](00062-operator-household-list.md)
+**Status:** Amended by [ADR-00031](00031-api-keys.md), [ADR-00032](00032-profiles.md), [ADR-00060](00060-recipe-share-links.md), [ADR-00062](00062-operator-household-list.md), [ADR-00064](00064-new-ingredients-complete-themselves.md)
 
 **Date:** 2026-10-12
 
@@ -192,6 +192,11 @@ Matching consults the household's overlay first and the central layer second.
 A household's merge re-points only that household's rows. It may merge one
 overlay entry into another, or an overlay entry into a central entry. It may
 never merge two central entries.
+
+> Amended by [ADR-00064](00064-new-ingredients-complete-themselves.md): an entry the LLM
+> completes and is sure of is promoted, or merged into a central entry, without
+> the operator. The rest wait for the operator. Households no longer suggest or
+> merge entries.
 
 **Promotion** moves an overlay entry into the central layer, so every household
 can use it. Promotion keeps the entry's identity, so the promoting household's

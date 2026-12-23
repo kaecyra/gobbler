@@ -1,6 +1,6 @@
 # ADR-00061: Recurring maintenance runs as tasks in one in-app runner, and ingredient densities ship in the binary
 
-**Status:** Amended by [ADR-00063](00063-health-check-reports-maintenance-tasks.md)
+**Status:** Amended by [ADR-00063](00063-health-check-reports-maintenance-tasks.md), [ADR-00064](00064-new-ingredients-complete-themselves.md)
 
 **Date:** 2026-12-06
 
@@ -110,6 +110,10 @@ Rejected: adding each USDA description to the seed as an alias, which fills the
 catalog's alias lists with names nobody types and feeds them into recipe-line
 matching; and a looser automatic name match, which can attach the wrong food's
 density without anyone seeing it.
+
+> Amended by [ADR-00064](00064-new-ingredients-complete-themselves.md): the LLM may
+> choose a new ingredient's food from a shortlist of this extract, and an unsure
+> choice waits for the operator.
 
 The `import-usda` command stays, for an operator who wants to import from a full
 download.

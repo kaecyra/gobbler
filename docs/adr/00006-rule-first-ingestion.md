@@ -1,6 +1,6 @@
 # ADR-00006: Rule-first ingestion with confidence-gated LLM fallback and mandatory review
 
-**Status:** Amended by [ADR-00020](00020-ingest-step-graph-gap-fill-review.md), [ADR-00034](00034-mcp-server.md), [ADR-00053](00053-photo-vision-transcription.md)
+**Status:** Amended by [ADR-00020](00020-ingest-step-graph-gap-fill-review.md), [ADR-00034](00034-mcp-server.md), [ADR-00053](00053-photo-vision-transcription.md), [ADR-00064](00064-new-ingredients-complete-themselves.md)
 
 **Date:** 2026-10-06
 
@@ -85,6 +85,11 @@ text parser or the fallback.
 **Obligations:**
 
 1. No code path saves an ingested recipe without the review step.
+
+   > Amended by [ADR-00064](00064-new-ingredients-complete-themselves.md): after the
+   > recipe is saved, a new ingredient the LLM is sure is an existing one is
+   > merged into it without a review, and the merge can be undone.
+
 2. The LLM is called only when the score is below the threshold or the user
    asks; a test proves a high-confidence input makes no provider call.
    (Amended by [ADR-00053](00053-photo-vision-transcription.md): a photo is
