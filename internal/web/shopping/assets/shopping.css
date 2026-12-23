@@ -93,3 +93,30 @@ form.inline { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px
 .shopping .head-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
 .shopping .head-tools form { margin: 0; }
 .shopping .seg > a { min-height: var(--tap); }
+
+/* A list's name with the phone view's toggle at the right edge. On, the toggle
+   is a filled box. */
+.shopping .list-head { flex: 1 0 100%; display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.shopping .list-head h1 { min-width: 0; overflow-wrap: anywhere; }
+.phone-toggle {
+  flex: none; display: grid; place-items: center; width: var(--tap); height: var(--tap);
+  border: 1px solid var(--line); border-radius: var(--r); color: var(--ink-2);
+}
+.phone-toggle svg { width: 24px; height: 24px; }
+.phone-toggle[aria-current="true"] { background: var(--wattle-ink); border-color: var(--wattle-ink); color: var(--on-accent); }
+
+/* Printed, a list is its name and what is still to buy: a box, the item and
+   its amount, in two columns, in the grouping on screen. */
+@media print {
+  body:has(.one-list) :is(header.top, footer) { display: none; }
+  .one-list :is(nav, .head-tools, .phone-toggle, .panel, .side, .basket, .empty, .item-sources, #live-status, #live-reload) { display: none; }
+  .one-list .shop { display: block; }
+  .one-list .aisles { display: block; columns: 2; column-gap: 32px; }
+  .one-list .aisle { break-inside: avoid; border: 0; padding: 0; margin-bottom: 14px; }
+  .one-list .aisle:not(:has(.item[data-checked="false"])) { display: none; }
+  .one-list .aisle h3 small { display: none; }
+  .one-list .item[data-checked="true"] { display: none; }
+  .one-list .item-toggle, .shopping.live .item-toggle { min-height: 0; padding: 4px 0; grid-template-columns: 16px minmax(0, 1fr) auto; gap: 8px; }
+  .one-list .box { width: 14px; height: 14px; border-width: 1px; border-radius: 0; }
+  .one-list :is(.item-name, .item-amount) { font-size: 14px; }
+}

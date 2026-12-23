@@ -39,6 +39,9 @@ const heartbeatEvery = 25 * time.Second
 //go:embed assets/shopping.js
 var scriptJS []byte
 
+//go:embed assets/phone-view.js
+var phoneViewJS []byte
+
 //go:embed assets/shopping.css
 var styleCSS []byte
 
@@ -66,6 +69,7 @@ func (h *handler) routes() chi.Router {
 	r.Post("/pantry/add", h.pantryAdd)
 	r.Post("/pantry/remove", h.pantryRemove)
 	r.Get("/shopping.js", asset("text/javascript; charset=utf-8", scriptJS))
+	r.Get("/phone-view.js", asset("text/javascript; charset=utf-8", phoneViewJS))
 	r.Get("/shopping.css", asset("text/css; charset=utf-8", styleCSS))
 	r.Post("/add", h.quickAdd)
 	r.Get("/{id}", h.build)
