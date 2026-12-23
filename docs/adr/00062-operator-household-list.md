@@ -1,6 +1,6 @@
 # ADR-00062: The operator sees every household, and can rename, suspend and delete one
 
-**Status:** Accepted
+**Status:** Amended by [ADR-00064](00064-new-ingredients-complete-themselves.md)
 
 **Date:** 2026-12-06
 
@@ -102,6 +102,10 @@ This amends ADR-00018 (Operator): the operator's pages also list households with
 the metadata above and rename, suspend and delete them. They still show no
 household content. It amends ADR-00060: a suspended household's links resolve to
 404.
+
+> Amended by [ADR-00064](00064-new-ingredients-complete-themselves.md): the operator's
+> New ingredients page shows household ingredients the LLM is unsure of, without
+> naming the household.
 
 **Obligations:**
 

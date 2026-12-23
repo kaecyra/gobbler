@@ -90,6 +90,7 @@ test('serves its script and stylesheet from the binary', async ({ request }) => 
   const js = await request.get('/shopping/shopping.js');
   expect(js.status()).toBe(200);
   expect(js.headers()['content-type']).toContain('javascript');
+  expect((await request.get('/shopping/phone-view.js')).status()).toBe(200);
   expect((await request.get('/shopping/shopping.css')).status()).toBe(200);
 });
 
@@ -310,7 +311,7 @@ test('an open phone view follows edits made on the build page, and checks surviv
     await expect(flour).toContainText(/8\s*cup/);
     await expect(flour).toHaveAttribute('aria-checked', 'true');
 
-    await build.getByRole('button', { name: 'Refresh the list' }).click();
+    await build.getByRole('button', { name: 'Refresh', exact: true }).click();
     await expect(item(build, 'e2e flour').getByTestId('item-amount')).toHaveText(/^8\s*cup/);
     await build.goto(`/shopping/${listID}/live`);
     await expect(build.getByRole('checkbox', { name: /e2e flour/ })).toHaveAttribute('aria-checked', 'true');
@@ -520,7 +521,7 @@ test('the list can be grouped by recipe, each recipe showing its own share', asy
   await expect(page.getByTestId('basket-count')).toHaveText(new RegExp(`of ${aisleCount} in the basket$`));
 
   // An edit made from this view lands back on it.
-  await page.getByRole('button', { name: 'Refresh the list' }).click();
+  await page.getByRole('button', { name: 'Refresh', exact: true }).click();
   await expect(page).toHaveURL(`${origin}/shopping/${listID}?group=recipe`);
   await expect(page.getByTestId('recipe-group').first()).toBeVisible();
   await page.getByTestId('group-aisle').click();
@@ -569,6 +570,99 @@ test('the by-recipe phone view follows checks and multiplier edits live', async 
     await b.close();
     await desk.close();
   }
+});
+
+test('on a phone a list opens in the phone view, and the toggle leaves it and comes back', async ({ browser }) => {
+  const phone = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+  try {
+    const page = await phone.newPage();
+    const toggle = page.getByTestId('phone-toggle');
+    await page.goto(`/shopping/${listID}?group=recipe`);
+    await expect(page).toHaveURL(`${origin}/shopping/${listID}/live?group=recipe`);
+    await expect(toggle).toHaveAttribute('aria-current', 'true');
+
+    await toggle.click();
+    await expect(page).toHaveURL(`${origin}/shopping/${listID}?group=recipe`);
+    await expect(toggle).not.toHaveAttribute('aria-current', 'true');
+    // A form that lands back on the list does not bounce into the phone view.
+    await page.getByRole('button', { name: 'Refresh', exact: true }).click();
+    await expect(page.getByTestId('print')).toBeVisible();
+    await expect(page).toHaveURL(`${origin}/shopping/${listID}?group=recipe`);
+
+    await toggle.click();
+    await expect(page).toHaveURL(`${origin}/shopping/${listID}/live?group=recipe`);
+    await page.getByRole('link', { name: 'Edit', exact: true }).click();
+    await expect(page).toHaveURL(`${origin}/shopping/${listID}?group=recipe`);
+    await expect(page.getByTestId('print')).toBeVisible();
+  } finally {
+    await phone.close();
+  }
+});
+
+test('a list opened sideways and edited upright stays on the list', async ({ browser }) => {
+  for (const refused of [false, true]) {
+    const phone = await browser.newContext({ viewport: { width: 844, height: 390 }, hasTouch: true, isMobile: true });
+    try {
+      const page = await phone.newPage();
+      await page.goto(`/shopping/${listID}`);
+      await expect(page).toHaveURL(`${origin}/shopping/${listID}`);
+      await page.setViewportSize({ width: 390, height: 844 });
+      if (refused) {
+        await addRecipe(page, 'E2E Pancakes', 'lots');
+        await expect(page.getByTestId('problem')).toContainText('multiplier');
+      } else {
+        // Wait for the page the form lands on, not the one it was sent from.
+        await page.evaluate(() => { document.body.dataset.sent = 'yes'; });
+        await page.getByRole('button', { name: 'Refresh', exact: true }).click();
+        await page.waitForFunction(() => document.readyState === 'complete' && !document.body.dataset.sent);
+        await expect(page).toHaveURL(`${origin}/shopping/${listID}`);
+      }
+      await expect(page.getByTestId('print')).toBeVisible();
+    } finally {
+      await phone.close();
+    }
+  }
+});
+
+test('a wide screen opens the list itself, and the toggle sits right of its name', async ({ page }) => {
+  await page.goto(`/shopping/${listID}`);
+  await expect(page.getByTestId('print')).toBeVisible();
+  expect(page.url()).toBe(`${origin}/shopping/${listID}`);
+  const name = (await page.getByRole('heading', { level: 1 }).boundingBox())!;
+  const toggle = (await page.getByTestId('phone-toggle').boundingBox())!;
+  expect(toggle.x).toBeGreaterThanOrEqual(name.x + name.width);
+  expect(Math.min(toggle.width, toggle.height)).toBeGreaterThanOrEqual(44);
+});
+
+test('printing leaves the name and the unticked items, on light paper', async ({ page }) => {
+  await page.goto(`/shopping/${listID}`);
+  await page.evaluate(() => {
+    document.documentElement.setAttribute('data-mode', 'dark');
+    window.print = () => { document.body.dataset.printed = 'yes'; };
+  });
+  await page.getByTestId('print').click();
+  await expect(page.locator('body')).toHaveAttribute('data-printed', 'yes');
+
+  // Tick the first item in the page alone; the shared list stays as it is.
+  const ticked = page.getByTestId('item').first();
+  await ticked.evaluate((el) => el.setAttribute('data-checked', 'true'));
+  const open = page.locator('[data-testid="item"][data-checked="false"]').first();
+  await page.emulateMedia({ media: 'print' });
+  await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
+  await expect(open.getByTestId('item-name')).toBeVisible();
+  await expect(open.getByTestId('item-amount')).toBeVisible();
+  await expect(ticked).toBeHidden();
+  for (const gone of [page.getByRole('banner'), page.getByTestId('print'), page.getByTestId('phone-toggle'), page.getByTestId('add-manual'), page.getByTestId('item-sources').first()]) {
+    await expect(gone).toBeHidden();
+  }
+  expect(await page.evaluate(() => getComputedStyle(document.body).backgroundColor)).toBe('rgb(252, 250, 245)');
+
+  // A refused form's message stays off the paper.
+  await page.emulateMedia({ media: 'screen' });
+  await addRecipe(page, 'E2E Pancakes', 'lots');
+  await expect(page.getByTestId('problem')).toBeVisible();
+  await page.emulateMedia({ media: 'print' });
+  await expect(page.getByTestId('problem')).toBeHidden();
 });
 
 test('the group toggle and the by-recipe rows are at least 44px tall', async ({ page }) => {

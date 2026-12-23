@@ -1,6 +1,6 @@
 # ADR-00008: Canonical ingredient catalog: curated seed plus USDA FoodData Central
 
-**Status:** Amended by [ADR-00061](00061-maintenance-tasks.md)
+**Status:** Amended by [ADR-00061](00061-maintenance-tasks.md), [ADR-00064](00064-new-ingredients-complete-themselves.md)
 
 **Date:** 2026-10-06
 
@@ -41,6 +41,11 @@ USDA FoodData Central ID, and a `reviewed` flag.
   proposes a new canonical ingredient on the review screen, which is saved with
   `reviewed = false`. The catalog page lists unreviewed ingredients for
   cleanup.
+
+  > Amended by [ADR-00064](00064-new-ingredients-complete-themselves.md): a new
+  > ingredient completes itself, and only one the LLM is unsure of waits, for
+  > the operator. The catalog page has no cleanup list.
+
 - **Merging:** two canonical ingredients can be merged; lines pointing at the
   removed one are re-pointed.
 

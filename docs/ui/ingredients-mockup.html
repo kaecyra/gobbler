@@ -1,0 +1,70 @@
+<!DOCTYPE html>
+<meta charset="utf-8">
+<title>New ingredients · gobbler mockup</title>
+<link rel="stylesheet" href="../../internal/web/static/app.css">
+<style>
+/* Mockup frame only. */
+body { padding: 24px; }
+.frames { display: grid; grid-template-columns: 820px 560px; gap: 36px; align-items: start; }
+.frame-h { font: 600 14px var(--f-body); color: var(--ink-3); margin: 0 0 12px; }
+/* The design. */
+.count { display: inline-grid; place-items: center; min-width: 22px; height: 22px; padding: 0 6px; border-radius: 11px; background: var(--wattle-ink); color: var(--on-accent); font-size: 13px; font-weight: 700; }
+.menu-mock { width: 240px; padding: 8px; margin-bottom: 24px; }
+.menu-mock div { display: flex; align-items: center; justify-content: space-between; min-height: 44px; padding: 0 12px; font-weight: 600; }
+.ing { padding: 16px; margin-bottom: 14px; }
+.ing-h { display: flex; align-items: baseline; gap: 12px; margin-bottom: 12px; }
+.ing-h h3 { font-size: 19px; margin: 0; } .ing-h .muted { font-size: 14px; }
+.q { margin: 0 0 12px; font-weight: 600; }
+.pair { display: flex; gap: 10px; flex-wrap: wrap; }
+.facts { display: grid; grid-template-columns: 180px 1fr 130px; gap: 12px; margin-bottom: 14px; }
+.facts label { font-size: 14px; font-weight: 600; display: block; margin-bottom: 4px; }
+.facts select, .facts output { display: flex; align-items: center; width: 100%; min-height: 44px; font: inherit; font-size: 15px; padding: 8px 10px; border: 1px solid var(--line); border-radius: var(--r); background: var(--paper); color: var(--ink); }
+.facts output { border-color: transparent; background: var(--sunk); }
+.facts .ask { border: 2px solid var(--grain); }
+h2 { font-size: 18px; margin: 0 0 12px; }
+td, th { font-size: 15px; }
+</style>
+<div class="frames">
+<div>
+  <p class="frame-h">Operator › New ingredients. Only what the app could not settle by itself.</p>
+  <h1>New ingredients</h1>
+  <h2 style="margin-top:18px">Needs a decision <span class="count">2</span></h2>
+  <section class="panel ing">
+    <div class="ing-h"><h3>roma tomato</h3><span class="muted">in 2 recipes</span></div>
+    <p class="q">Is this the same as tomato?</p>
+    <div class="pair"><button class="btn primary">Same as tomato</button><button class="btn">Keep it separate</button></div>
+  </section>
+  <section class="panel ing">
+    <div class="ing-h"><h3>smoked paprika</h3><span class="muted">in 1 recipe</span></div>
+    <div class="facts">
+      <div><label>Aisle</label><select><option>Spices &amp; seasonings</option></select></div>
+      <div><label>USDA food</label><select class="ask"><option>Spices, paprika?</option></select></div>
+      <div><label>1 cup weighs</label><output>109 g</output></div>
+    </div>
+    <div class="pair"><button class="btn primary">Add to catalog</button><button class="btn">Same as another ingredient</button><button class="btn">Keep private</button></div>
+  </section>
+  <h2 style="margin-top:26px">Added automatically</h2>
+  <section class="panel">
+    <table style="width:100%"><thead><tr><th>Ingredient</th><th>Aisle</th><th>1 cup weighs</th><th>Added</th><th></th></tr></thead><tbody>
+      <tr><td><b>fish sauce</b></td><td>Condiments &amp; sauces</td><td>288 g</td><td>Today</td><td><a class="link" href="#">Edit</a></td></tr>
+      <tr><td><b>gochujang</b></td><td>Condiments &amp; sauces</td><td class="muted">Not in USDA</td><td>Today</td><td><a class="link" href="#">Edit</a></td></tr>
+      <tr><td><b>freshly cracked black pepper</b></td><td colspan="2">Same as black pepper</td><td>Yesterday</td><td><a class="link" href="#">Undo</a></td></tr>
+    </tbody></table>
+  </section>
+</div>
+<div>
+  <p class="frame-h">The operator's menu, on every page, while something waits</p>
+  <div class="card menu-mock"><div>Catalog</div><div>Shared</div><div>Household</div><div>Operator <span class="count">2</span></div></div>
+  <p class="frame-h">A household's Catalog. Nothing to review, ever.</p>
+  <h1 style="font-size:28px">Ingredients</h1>
+  <input type="search" placeholder="Find an ingredient" style="width:100%;min-height:44px;font:inherit;padding:8px 12px;border:1px solid var(--line);border-radius:var(--r);background:var(--card);margin:14px 0">
+  <section class="panel">
+    <table style="width:100%"><thead><tr><th>Ingredient</th><th>Aisle</th><th>Used in</th></tr></thead><tbody>
+      <tr><td><a class="link" href="#">black pepper</a></td><td>Spices &amp; seasonings</td><td>14 recipes</td></tr>
+      <tr><td><a class="link" href="#">fish sauce</a></td><td>Condiments &amp; sauces</td><td>1 recipe</td></tr>
+      <tr><td><a class="link" href="#">smoked paprika</a></td><td>Spices &amp; seasonings</td><td>1 recipe</td></tr>
+      <tr><td><a class="link" href="#">tomato</a></td><td>Produce</td><td>9 recipes</td></tr>
+    </tbody></table>
+  </section>
+</div>
+</div>
