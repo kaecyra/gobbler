@@ -1,4 +1,4 @@
-# Overseer handoff: 2026-12-23, 0.169.0 merged, not deployed
+# Overseer handoff: 2026-12-23, 0.169.1 merged, not deployed
 
 This file holds the volatile state the graph does not. The durable record is `docs/plan/graph.json`. Read `VERSION` on main for the current version; do not trust a number written here.
 
@@ -6,7 +6,7 @@ This file holds the volatile state the graph does not. The durable record is `do
 
 ## 2026-12-23: favicon, shopping list, self-completing ingredients, faster tests. Not deployed
 
-Owner-requested changes outside the plan graph. **main is at 0.169.0; the VM runs 0.166.0.** Nothing is in flight and no PRs are open.
+Owner-requested changes outside the plan graph. **main is at 0.169.1; the VM runs 0.166.0.** Nothing is in flight and no PRs are open.
 
 | Change | Issue | PR | SHA | VERSION |
 |---|---|---|---|---|
@@ -15,6 +15,7 @@ Owner-requested changes outside the plan graph. **main is at 0.169.0; the VM run
 | ADR-00064 and its mockup | none | #715 | d909143c | none |
 | One migrated test database per test binary; CI gates side by side; a hanging maintenance test fixed | none | #718 | c46a3151 | 0.168.1 |
 | New ingredients complete themselves (ADR-00064) | #714 | #717 | a6021130 | 0.169.0 |
+| An empty shopping list opens for editing on a phone; lists page subtitle removed | none | #719 | 673bae78 | 0.169.1 |
 
 **Owner decisions (don't re-ask):** an ingredient the LLM is sure of is added or merged without asking, and a merge can be undone. Only the unsure ones reach the operator, with a count on the menu. The operator can keep one private. Households have nothing to review.
 
