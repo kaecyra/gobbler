@@ -101,6 +101,9 @@ type (
 	URLDrafter = domain.URLDrafter
 	// Provider is the LLM provider interface (ingest.Provider, ADR-00007).
 	Provider = domain.Provider
+	// Availability is a Provider that can say whether a task has one now
+	// (ingest.Availability).
+	Availability = domain.Availability
 	// DescriptionSource reads a YouTube video's description
 	// (ingest.DescriptionSource, ADR-00054).
 	DescriptionSource = domain.DescriptionSource
@@ -136,6 +139,9 @@ const (
 // PasteOnlyError is the refusal of a paste-only link, carrying the sentence
 // for the person (ingest.PasteOnlyError).
 type PasteOnlyError = domain.PasteOnlyError
+
+// TaskText is the LLM's text task (ingest.TaskText).
+const TaskText = domain.TaskText
 
 // The errors a service method returns, and the ones the callers of the drafts
 // branch on, for errors.Is. They are the domain's own values, so errors.Is

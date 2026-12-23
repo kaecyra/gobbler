@@ -21,7 +21,7 @@
 // shopping service's catalog reads, a page's Catalog interface): it holds a
 // function that names the Caller from that context and sends every call through
 // the Service. And the operator's curation of the central catalog (the
-// promotions, the equipment review and the central ingredient edits, the
+// new ingredients, the equipment review and the central ingredient edits, the
 // Operator* methods) reaches across households, so it checks the Caller's
 // person against the configured operators instead of membership (ADR-00043):
 // an operator need not be a member of any household. The ingredient ones also
@@ -38,6 +38,7 @@ import (
 
 	"github.com/kaecyra/gobbler/internal/api/caller"
 	domain "github.com/kaecyra/gobbler/internal/catalog"
+	"github.com/kaecyra/gobbler/internal/catalog/usda"
 	"github.com/kaecyra/gobbler/internal/household"
 )
 
@@ -55,15 +56,16 @@ type (
 	Equipment = domain.Equipment
 	// Unit is a catalog unit of measure (catalog.Unit).
 	Unit = domain.Unit
-	// Promotion is what promoting a suggested entry would do or did
-	// (catalog.Promotion).
-	Promotion = domain.Promotion
+	// Guess is what the LLM made of a new ingredient (catalog.Guess).
+	Guess = domain.Guess
+	// Change is one ingredient settled without a person (catalog.Change).
+	Change = domain.Change
+	// Food is a FoodData Central food of the shipped extract (usda.Food).
+	Food = usda.Food
 	// Store is the catalog store (catalog.Store). The router builds it with
 	// NewStore and registers the merge hooks of the stores that reference
 	// ingredients on it, so the web and MCP packages name no domain package.
 	Store = domain.Store
-	// Usage counts what a merge would re-point (catalog.Usage).
-	Usage = domain.Usage
 )
 
 // The errors a service method returns, for callers to branch on with
@@ -87,21 +89,14 @@ var (
 // The router builds it here so that it, too, names no domain package.
 func NewStore(d *sql.DB) *Store { return domain.New(d) }
 
-// NewUsage returns the usage counter over s, with no counter registered.
-func NewUsage(s *Store) *Usage { return domain.NewUsage(s) }
-
 // Catalog is what the service calls on the catalog store. *catalog.Store
 // satisfies it. Every call runs in the household the Caller was admitted to.
 type Catalog interface {
 	ListIngredients(ctx context.Context) ([]Ingredient, error)
-	ListUnreviewedIngredients(ctx context.Context) ([]Ingredient, error)
 	GetIngredient(ctx context.Context, id int64) (Ingredient, error)
 	MatchIngredient(ctx context.Context, term string) (Ingredient, bool, error)
 	CreateIngredient(ctx context.Context, in Ingredient) (Ingredient, error)
 	UpdateIngredient(ctx context.Context, in Ingredient) error
-	SuggestIngredient(ctx context.Context, id int64) error
-	UnsuggestIngredient(ctx context.Context, id int64) error
-	MergeIngredients(ctx context.Context, winnerID, loserID int64) (Ingredient, error)
 	ListEquipment(ctx context.Context) ([]Equipment, error)
 	GetEquipment(ctx context.Context, id int64) (Equipment, error)
 	MatchEquipment(ctx context.Context, term string) (Equipment, bool, error)
@@ -109,9 +104,13 @@ type Catalog interface {
 	ListUnits(ctx context.Context) ([]Unit, error)
 	MatchUnit(ctx context.Context, term string) (Unit, bool, error)
 	UpdateEquipment(ctx context.Context, in Equipment) error
-	ListSuggestedIngredients(ctx context.Context) ([]Ingredient, error)
-	PreviewPromotion(ctx context.Context, id int64) (Promotion, error)
-	PromoteIngredient(ctx context.Context, id int64) (Promotion, error)
+	WaitingIngredients(ctx context.Context, withQueued bool) ([]domain.Waiting, error)
+	CountWaitingIngredients(ctx context.Context, withQueued bool) (int, error)
+	AddWaitingIngredient(ctx context.Context, id int64, aisle string, food int64, density *float64) error
+	MergeWaitingIngredient(ctx context.Context, id, winnerID int64) error
+	KeepSeparate(ctx context.Context, id int64) error
+	IngredientChanges(ctx context.Context, limit int) ([]Change, error)
+	UndoMerge(ctx context.Context, changeID int64) error
 }
 
 // Operators says who the operators are. config.Operator satisfies it.
@@ -119,10 +118,10 @@ type Operators interface {
 	IsOperator(email string) bool
 }
 
-// UsageCounter counts the rows a merge of an ingredient would re-point.
-// *catalog.Usage satisfies it.
-type UsageCounter interface {
-	IngredientUsage(ctx context.Context, id int64) (int64, error)
+// RecipeUses counts the recipes that use an ingredient, in any household.
+// *store.Store satisfies it.
+type RecipeUses interface {
+	RecipesUsingIngredient(ctx context.Context, id int64) (int64, error)
 }
 
 // Deps is what the service is built from.
@@ -131,20 +130,26 @@ type Deps struct {
 	Catalog Catalog
 	// Members is the membership lookup. Required.
 	Members Members
-	// Usage counts the references a merge re-points. Optional: without it
-	// IngredientUsage is an error.
-	Usage UsageCounter
 	// Operators decides who may use the Operator* methods. Optional: without it
 	// nobody is an operator and they all refuse.
 	Operators Operators
+	// Uses is the recipe count of the operator's new ingredients. Optional:
+	// without it OperatorNewIngredients is an error.
+	Uses RecipeUses
+	// Completing reports whether queued ingredients are being judged now, so
+	// that the text task has a provider (ADR-00064). Optional: without it none
+	// are, and they are listed as waiting.
+	Completing func(ctx context.Context) bool
 }
 
 // Service is the catalog operations. It is safe for concurrent use.
 type Service struct {
 	catalog Catalog
 	members Members
-	usage   UsageCounter
 	ops     Operators
+	uses    RecipeUses
+	// completing is never nil.
+	completing func(ctx context.Context) bool
 }
 
 // New returns a Service. Catalog and Members are required; a missing one is an
@@ -153,7 +158,11 @@ func New(d Deps) (*Service, error) {
 	if d.Catalog == nil || d.Members == nil {
 		return nil, errors.New("catalog service: catalog and members are required")
 	}
-	return &Service{catalog: d.Catalog, members: d.Members, usage: d.Usage, ops: d.Operators}, nil
+	completing := d.Completing
+	if completing == nil {
+		completing = func(context.Context) bool { return false }
+	}
+	return &Service{catalog: d.Catalog, members: d.Members, ops: d.Operators, uses: d.Uses, completing: completing}, nil
 }
 
 // enter checks the Caller and returns a context that runs in its household
@@ -212,15 +221,6 @@ func (s *Service) ListIngredients(ctx context.Context, c Caller) ([]Ingredient, 
 	return s.catalog.ListIngredients(ctx)
 }
 
-// ListUnreviewedIngredients returns the ingredients awaiting review.
-func (s *Service) ListUnreviewedIngredients(ctx context.Context, c Caller) ([]Ingredient, error) {
-	ctx, err := s.enter(ctx, c)
-	if err != nil {
-		return nil, err
-	}
-	return s.catalog.ListUnreviewedIngredients(ctx)
-}
-
 // GetIngredient returns ingredient id, or ErrNotFound when the household cannot
 // see it.
 func (s *Service) GetIngredient(ctx context.Context, c Caller, id int64) (Ingredient, error) {
@@ -256,48 +256,6 @@ func (s *Service) UpdateIngredient(ctx context.Context, c Caller, in Ingredient)
 		return err
 	}
 	return s.catalog.UpdateIngredient(ctx, in)
-}
-
-// SuggestIngredient flags ingredient id of the household's overlay for the
-// operator to promote.
-func (s *Service) SuggestIngredient(ctx context.Context, c Caller, id int64) error {
-	ctx, err := s.enter(ctx, c)
-	if err != nil {
-		return err
-	}
-	return s.catalog.SuggestIngredient(ctx, id)
-}
-
-// UnsuggestIngredient withdraws the suggestion of ingredient id.
-func (s *Service) UnsuggestIngredient(ctx context.Context, c Caller, id int64) error {
-	ctx, err := s.enter(ctx, c)
-	if err != nil {
-		return err
-	}
-	return s.catalog.UnsuggestIngredient(ctx, id)
-}
-
-// MergeIngredients folds ingredient loserID into winnerID and re-points the rows
-// that referenced it.
-func (s *Service) MergeIngredients(ctx context.Context, c Caller, winnerID, loserID int64) (Ingredient, error) {
-	ctx, err := s.enter(ctx, c)
-	if err != nil {
-		return Ingredient{}, err
-	}
-	return s.catalog.MergeIngredients(ctx, winnerID, loserID)
-}
-
-// IngredientUsage returns how many rows a merge of ingredient id would
-// re-point. It is ErrNotFound when the household cannot see the ingredient.
-func (s *Service) IngredientUsage(ctx context.Context, c Caller, id int64) (int64, error) {
-	ctx, err := s.enter(ctx, c)
-	if err != nil {
-		return 0, err
-	}
-	if s.usage == nil {
-		return 0, errors.New("catalog service: no usage counter configured")
-	}
-	return s.usage.IngredientUsage(ctx, id)
 }
 
 // ListEquipment returns the catalog's equipment.
@@ -433,33 +391,6 @@ func (s *Service) OperatorUpdateIngredient(ctx context.Context, c Caller, in Ing
 	return s.catalog.UpdateIngredient(ctx, in)
 }
 
-// OperatorListSuggestedIngredients returns the overlay entries households
-// suggested for the central catalog, without the household that suggested them.
-func (s *Service) OperatorListSuggestedIngredients(ctx context.Context, c Caller) ([]Ingredient, error) {
-	if err := s.operator(c); err != nil {
-		return nil, err
-	}
-	return s.catalog.ListSuggestedIngredients(ctx)
-}
-
-// OperatorPreviewPromotion reports what promoting suggested entry id would
-// merge, changing nothing. An entry nobody suggested is ErrNotFound.
-func (s *Service) OperatorPreviewPromotion(ctx context.Context, c Caller, id int64) (Promotion, error) {
-	if err := s.operator(c); err != nil {
-		return Promotion{}, err
-	}
-	return s.catalog.PreviewPromotion(ctx, id)
-}
-
-// OperatorPromoteIngredient makes suggested entry id central and merges the
-// other households' duplicates into it.
-func (s *Service) OperatorPromoteIngredient(ctx context.Context, c Caller, id int64) (Promotion, error) {
-	if err := s.operator(c); err != nil {
-		return Promotion{}, err
-	}
-	return s.catalog.PromoteIngredient(ctx, id)
-}
-
 // Bound is the Service for callers whose lookups carry a context and no Caller:
 // the line builder, the shopping service's catalog reads, a page's Catalog
 // interface. Each call asks who for the Caller of its context and goes through
@@ -483,11 +414,6 @@ func (b *Bound) ListIngredients(ctx context.Context) ([]Ingredient, error) {
 	return b.s.ListIngredients(ctx, b.who(ctx))
 }
 
-// ListUnreviewedIngredients is Service.ListUnreviewedIngredients.
-func (b *Bound) ListUnreviewedIngredients(ctx context.Context) ([]Ingredient, error) {
-	return b.s.ListUnreviewedIngredients(ctx, b.who(ctx))
-}
-
 // GetIngredient is Service.GetIngredient.
 func (b *Bound) GetIngredient(ctx context.Context, id int64) (Ingredient, error) {
 	return b.s.GetIngredient(ctx, b.who(ctx), id)
@@ -506,26 +432,6 @@ func (b *Bound) CreateIngredient(ctx context.Context, in Ingredient) (Ingredient
 // UpdateIngredient is Service.UpdateIngredient.
 func (b *Bound) UpdateIngredient(ctx context.Context, in Ingredient) error {
 	return b.s.UpdateIngredient(ctx, b.who(ctx), in)
-}
-
-// SuggestIngredient is Service.SuggestIngredient.
-func (b *Bound) SuggestIngredient(ctx context.Context, id int64) error {
-	return b.s.SuggestIngredient(ctx, b.who(ctx), id)
-}
-
-// UnsuggestIngredient is Service.UnsuggestIngredient.
-func (b *Bound) UnsuggestIngredient(ctx context.Context, id int64) error {
-	return b.s.UnsuggestIngredient(ctx, b.who(ctx), id)
-}
-
-// MergeIngredients is Service.MergeIngredients.
-func (b *Bound) MergeIngredients(ctx context.Context, winnerID, loserID int64) (Ingredient, error) {
-	return b.s.MergeIngredients(ctx, b.who(ctx), winnerID, loserID)
-}
-
-// IngredientUsage is Service.IngredientUsage.
-func (b *Bound) IngredientUsage(ctx context.Context, id int64) (int64, error) {
-	return b.s.IngredientUsage(ctx, b.who(ctx), id)
 }
 
 // ListEquipment is Service.ListEquipment.
@@ -586,19 +492,4 @@ func (b *Bound) OperatorGetIngredient(ctx context.Context, id int64) (Ingredient
 // OperatorUpdateIngredient is Service.OperatorUpdateIngredient.
 func (b *Bound) OperatorUpdateIngredient(ctx context.Context, in Ingredient) error {
 	return b.s.OperatorUpdateIngredient(ctx, b.who(ctx), in)
-}
-
-// OperatorListSuggestedIngredients is Service.OperatorListSuggestedIngredients.
-func (b *Bound) OperatorListSuggestedIngredients(ctx context.Context) ([]Ingredient, error) {
-	return b.s.OperatorListSuggestedIngredients(ctx, b.who(ctx))
-}
-
-// OperatorPreviewPromotion is Service.OperatorPreviewPromotion.
-func (b *Bound) OperatorPreviewPromotion(ctx context.Context, id int64) (Promotion, error) {
-	return b.s.OperatorPreviewPromotion(ctx, b.who(ctx), id)
-}
-
-// OperatorPromoteIngredient is Service.OperatorPromoteIngredient.
-func (b *Bound) OperatorPromoteIngredient(ctx context.Context, id int64) (Promotion, error) {
-	return b.s.OperatorPromoteIngredient(ctx, b.who(ctx), id)
 }

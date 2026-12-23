@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"testing"
 
+	"github.com/kaecyra/gobbler/internal/catalog/complete"
 	"github.com/kaecyra/gobbler/internal/household"
 	"github.com/kaecyra/gobbler/internal/ingest"
 	"github.com/kaecyra/gobbler/internal/llm"
@@ -43,6 +44,9 @@ func TestNoLLMCallRunsForASuspendedHousehold(t *testing.T) {
 	}
 	if _, err := p.Transcribe(ctx, ingest.TranscribeRequest{Image: photo.Image, ImageMIME: "image/png"}); !errors.Is(err, router.ErrSuspended) {
 		t.Errorf("Transcribe = %v, want ErrSuspended", err)
+	}
+	if _, err := router.RefuseSuspendedClassifier(rt, hs).ClassifyIngredients(ctx, complete.Request{}); !errors.Is(err, router.ErrSuspended) {
+		t.Errorf("ClassifyIngredients = %v, want ErrSuspended", err)
 	}
 	if n := api.count(); n != 0 {
 		t.Fatalf("the provider was called %d times for a suspended household, want 0", n)

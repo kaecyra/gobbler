@@ -1,0 +1,395 @@
+package catalog
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"strings"
+	"testing"
+
+	"github.com/kaecyra/gobbler/internal/household"
+)
+
+// sureNew is the judgement of a plain grocery item nothing is in doubt about.
+func sureNew(aisle string, food int64) Guess {
+	return Guess{Aisle: aisle, AisleSure: true, FoodID: food, FoodSure: true, SameSure: true, Plain: true, PlainSure: true}
+}
+
+// arrive creates an unreviewed ingredient in ctx's household and returns it as
+// the queue holds it.
+func arrive(ctx context.Context, t *testing.T, s *Store, name string) Queued {
+	t.Helper()
+	in := mustIngredientIn(ctx, t, s, Ingredient{Name: name, Aisle: Uncategorised})
+	queued, err := s.QueuedIngredients(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, q := range queued {
+		if q.ID == in.ID {
+			return q
+		}
+	}
+	t.Fatalf("%q was not queued: %+v", name, queued)
+	return Queued{}
+}
+
+func centralNamed(t *testing.T, s *Store, name string) Ingredient {
+	t.Helper()
+	in, ok, err := s.MatchIngredient(context.Background(), name)
+	if err != nil || !ok || !in.Central {
+		t.Fatalf("central %q = %+v, %v, %v", name, in, ok, err)
+	}
+	return in
+}
+
+func TestOnlyANewHouseholdIngredientIsQueued(t *testing.T) {
+	s, _, alpha, _ := twoHouseholds(t)
+	arrive(alpha, t, s, "zz new")
+	mustIngredientIn(alpha, t, s, Ingredient{Name: "zz reviewed", Aisle: "x", Reviewed: true})
+	mustIngredient(t, s, Ingredient{Name: "zz central", Aisle: "x"})
+	if q, err := s.QueuedIngredients(context.Background()); err != nil || len(q) != 1 {
+		t.Errorf("queued = %+v, %v, want only the new one", q, err)
+	}
+}
+
+func TestCompletionOutcomes(t *testing.T) {
+	density := 1.2
+	unsure := func(change func(*Guess)) Guess {
+		g := sureNew("produce", 0)
+		change(&g)
+		return g
+	}
+	cases := map[string]struct {
+		guess Guess
+		want  Outcome
+	}{
+		"new with a food":       {sureNew("produce", 777), OutcomeAdded},
+		"new, sure of no food":  {sureNew("produce", 0), OutcomeAdded},
+		"unsure of the aisle":   {unsure(func(g *Guess) { g.AisleSure = false }), OutcomeWaiting},
+		"no aisle fits":         {unsure(func(g *Guess) { g.Aisle = "" }), OutcomeWaiting},
+		"unsure of the food":    {unsure(func(g *Guess) { g.FoodSure = false }), OutcomeWaiting},
+		"maybe a known one":     {unsure(func(g *Guess) { g.SameSure = false }), OutcomeWaiting},
+		"not a plain grocery":   {unsure(func(g *Guess) { g.Plain = false }), OutcomeWaiting},
+		"unsure that it is one": {unsure(func(g *Guess) { g.PlainSure = false }), OutcomeWaiting},
+		"never judged at all":   {Guess{}, OutcomeWaiting},
+	}
+	for name, c := range cases {
+		t.Run(name, func(t *testing.T) {
+			s, _, alpha, beta := twoHouseholds(t)
+			q := arrive(alpha, t, s, "zz thing")
+			var d *float64
+			if c.guess.FoodID != 0 {
+				d = &density
+			}
+			out, err := s.CompleteIngredient(context.Background(), q, c.guess, d)
+			if err != nil || out != c.want {
+				t.Fatalf("= %q, %v, want %q", out, err, c.want)
+			}
+			got, err := s.GetIngredient(alpha, q.ID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if c.guess.Aisle != "" && got.Aisle != c.guess.Aisle {
+				t.Errorf("aisle = %q, want the guess %q", got.Aisle, c.guess.Aisle)
+			}
+			waiting, err := s.CountWaitingIngredients(context.Background(), false)
+			if err != nil {
+				t.Fatal(err)
+			}
+			_, shared, _ := s.MatchIngredient(beta, "zz thing")
+			added := c.want == OutcomeAdded
+			if got.Central != added || shared != added || (waiting == 1) == added {
+				t.Errorf("central %v, seen by another household %v, waiting %d; want added = %v", got.Central, shared, waiting, added)
+			}
+			if c.guess.FoodID != 0 && (got.DensityGPerML == nil || *got.DensityGPerML != density || got.USDAID == nil || *got.USDAID != c.guess.FoodID) {
+				t.Errorf("food = %+v, want the food's id and its density", got)
+			}
+		})
+	}
+}
+
+// One food links one ingredient (ADR-00061): a second one gets its density and
+// no link.
+func TestAFoodAlreadyLinkedGivesOnlyItsDensity(t *testing.T) {
+	s, _, alpha, _ := twoHouseholds(t)
+	mustIngredient(t, s, Ingredient{Name: "zz paprika", Aisle: "spices", USDAID: i64(777), Reviewed: true})
+	q := arrive(alpha, t, s, "zz smoked paprika")
+	if out, err := s.CompleteIngredient(context.Background(), q, sureNew("spices", 777), f64(0.46)); err != nil || out != OutcomeAdded {
+		t.Fatalf("= %q, %v", out, err)
+	}
+	if got := centralNamed(t, s, "zz smoked paprika"); got.USDAID != nil || got.DensityGPerML == nil || *got.DensityGPerML != 0.46 {
+		t.Errorf("= %+v, want the density and no link", got)
+	}
+}
+
+// The name became central after it was queued: it cannot be added as judged, so
+// a person decides.
+func TestANameTakenMeanwhileWaits(t *testing.T) {
+	s, d, alpha, _ := twoHouseholds(t)
+	q := arrive(alpha, t, s, "zz relish")
+	if _, err := d.Exec(`INSERT INTO ingredients (name, aisle, reviewed) VALUES ('zz relish', 'condiments', 1)`); err != nil {
+		t.Fatal(err)
+	}
+	out, err := s.CompleteIngredient(context.Background(), q, sureNew("produce", 0), nil)
+	if err != nil || out != OutcomeWaiting {
+		t.Fatalf("= %q, %v, want waiting", out, err)
+	}
+	if changes, _ := s.IngredientChanges(context.Background(), 10); len(changes) != 0 {
+		t.Errorf("the refused addition was recorded: %+v", changes)
+	}
+}
+
+// Completion never touches what a person set (ADR-00064).
+func TestAnIngredientEditedWhileQueuedIsLeftAlone(t *testing.T) {
+	s, _, alpha, _ := twoHouseholds(t)
+	q := arrive(alpha, t, s, "zz mine")
+	in, err := s.GetIngredient(alpha, q.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	in.Aisle, in.Reviewed = "zz cellar", true
+	if err := s.UpdateIngredient(alpha, in); err != nil {
+		t.Fatal(err)
+	}
+	out, err := s.CompleteIngredient(context.Background(), q, sureNew("produce", 777), f64(1))
+	if err != nil || out != OutcomeSkipped {
+		t.Fatalf("= %q, %v, want skipped", out, err)
+	}
+	if got, _ := s.GetIngredient(alpha, q.ID); got.Aisle != "zz cellar" || got.DensityGPerML != nil || got.Central {
+		t.Errorf("= %+v, want it as the person made it", got)
+	}
+}
+
+// The densities task fills a queued ingredient too; that is no person, so it
+// stays queued, and what it filled is kept.
+func TestAFilledDensityKeepsItQueued(t *testing.T) {
+	s, _, alpha, _ := twoHouseholds(t)
+	q := arrive(alpha, t, s, "zz honey")
+	in, _ := s.GetIngredient(alpha, q.ID)
+	in.DensityGPerML = f64(1.42)
+	if err := s.UpdateIngredient(alpha, in); err != nil {
+		t.Fatal(err)
+	}
+	if out, err := s.CompleteIngredient(context.Background(), q, sureNew("baking", 777), f64(9)); err != nil || out != OutcomeAdded {
+		t.Fatalf("= %q, %v, want added", out, err)
+	}
+	if got := centralNamed(t, s, "zz honey"); *got.DensityGPerML != 1.42 {
+		t.Errorf("density = %v, want the one already there", *got.DensityGPerML)
+	}
+}
+
+func TestTheThirdFailureHandsItToTheOperator(t *testing.T) {
+	s, _, alpha, _ := twoHouseholds(t)
+	q := arrive(alpha, t, s, "zz hard")
+	ctx := context.Background()
+	for i := 1; i <= 3; i++ {
+		if n, _ := s.CountWaitingIngredients(ctx, false); n != 0 {
+			t.Fatalf("it waits after %d failures", i-1)
+		}
+		if n, _ := s.CountWaitingIngredients(ctx, true); n != 1 {
+			t.Fatal("a queued one is not counted when nothing judges it")
+		}
+		if err := s.FailCompletion(ctx, q.ID); err != nil {
+			t.Fatal(err)
+		}
+	}
+	w, err := s.WaitingIngredients(ctx, false)
+	if err != nil || len(w) != 1 || w[0].Guess != (Guess{}) {
+		t.Errorf("waiting = %+v, %v, want it with nothing filled in", w, err)
+	}
+	if left, _ := s.QueuedIngredients(ctx); len(left) != 0 {
+		t.Errorf("still queued: %+v", left)
+	}
+}
+
+func TestASureDuplicateIsMergedAndTheMergeUndone(t *testing.T) {
+	s, d, alpha, beta := twoHouseholds(t)
+	refTable(t, d, "zz_lines")
+	s.OnIngredientMerge(repoint("zz_lines"))
+	var restored []int64
+	s.OnUndoableMerge(LineKeeper{
+		Record: func(context.Context, *sql.Tx, int64, int64) error { return nil },
+		Restore: func(_ context.Context, _ *sql.Tx, _, from, to int64) error {
+			restored = []int64{from, to}
+			return nil
+		},
+	})
+	ctx := context.Background()
+	pepper := centralNamed(t, s, "black pepper")
+	q := arrive(alpha, t, s, "zz cracked pepper")
+	g := sureNew("spices & seasonings", 0)
+	g.SameAs = pepper.ID
+	if out, err := s.CompleteIngredient(ctx, q, g, nil); err != nil || out != OutcomeMerged {
+		t.Fatalf("= %q, %v, want merged", out, err)
+	}
+	if in, ok, _ := s.MatchIngredient(alpha, "zz cracked pepper"); !ok || in.ID != pepper.ID || in.Aisle != pepper.Aisle {
+		t.Errorf("the name finds %+v, want black pepper unchanged", in)
+	}
+	if _, ok, _ := s.MatchIngredient(beta, "zz cracked pepper"); ok {
+		t.Error("another household sees the merged name")
+	}
+	changes, err := s.IngredientChanges(ctx, 10)
+	if err != nil || len(changes) != 1 || changes[0].Merged != "zz cracked pepper" || changes[0].Ingredient.ID != pepper.ID {
+		t.Fatalf("changes = %+v, %v", changes, err)
+	}
+
+	if err := s.UndoMerge(ctx, changes[0].ID); err != nil {
+		t.Fatal(err)
+	}
+	back, ok, _ := s.MatchIngredient(alpha, "zz cracked pepper")
+	if !ok || back.Central || back.Aisle != "spices & seasonings" {
+		t.Fatalf("after undo the name finds %+v, want its own entry in the guessed aisle", back)
+	}
+	if len(restored) != 2 || restored[0] != pepper.ID || restored[1] != back.ID {
+		t.Errorf("lines restored %v, want from %d to %d", restored, pepper.ID, back.ID)
+	}
+	// It waits for a person and is never judged again.
+	if left, _ := s.QueuedIngredients(ctx); len(left) != 0 {
+		t.Errorf("queued again: %+v", left)
+	}
+	if w, _ := s.WaitingIngredients(ctx, false); len(w) != 1 || w[0].Guess.SameAs != pepper.ID {
+		t.Errorf("waiting = %+v, want it asking about black pepper", w)
+	}
+	if err := s.UndoMerge(ctx, changes[0].ID); !errors.Is(err, ErrNotFound) {
+		t.Errorf("undoing twice = %v, want ErrNotFound", err)
+	}
+
+	// The operator says it is separate: nothing else was in doubt.
+	if err := s.KeepSeparate(ctx, back.ID); err != nil {
+		t.Fatal(err)
+	}
+	if in := centralNamed(t, s, "zz cracked pepper"); in.ID != back.ID {
+		t.Errorf("= %+v, want it added to the central catalog", in)
+	}
+}
+
+// Deleting a household takes its queue and the record of its merges with it.
+func TestDeletingAHouseholdRemovesItsCompletions(t *testing.T) {
+	s, d, alpha, _ := twoHouseholds(t)
+	g := sureNew("spices & seasonings", 0)
+	g.SameAs = centralNamed(t, s, "black pepper").ID
+	if out, err := s.CompleteIngredient(context.Background(), arrive(alpha, t, s, "zz cracked pepper"), g, nil); err != nil || out != OutcomeMerged {
+		t.Fatalf("= %q, %v", out, err)
+	}
+	arrive(alpha, t, s, "zz queued")
+	h, _ := household.FromContext(alpha)
+	if _, err := d.Exec(`DELETE FROM households WHERE id = ?`, h.ID); err != nil {
+		t.Fatal(err)
+	}
+	for _, table := range []string{"ingredient_changes", "ingredient_completions"} {
+		if n := count(t, d, `SELECT count(*) FROM `+table); n != 0 {
+			t.Errorf("%s holds %d rows of a deleted household", table, n)
+		}
+	}
+}
+
+func TestKeepSeparateStillAsksAboutOtherDoubts(t *testing.T) {
+	s, _, alpha, _ := twoHouseholds(t)
+	ctx := context.Background()
+	q := arrive(alpha, t, s, "zz tamari")
+	if _, err := s.CompleteIngredient(ctx, q, Guess{SameAs: centralNamed(t, s, "soy sauce").ID, Aisle: "condiments & sauces"}, nil); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.KeepSeparate(ctx, q.ID); err != nil {
+		t.Fatal(err)
+	}
+	if w, _ := s.WaitingIngredients(ctx, false); len(w) != 1 || w[0].Guess.SameAs != 0 {
+		t.Errorf("waiting = %+v, want it without the question", w)
+	}
+}
+
+// An operator's decision reaches only what is unfinished, and merges only into
+// the central catalog.
+func TestTheOperatorReachesOnlyUnfinishedIngredients(t *testing.T) {
+	s, _, alpha, _ := twoHouseholds(t)
+	ctx := context.Background()
+	private := mustIngredientIn(alpha, t, s, Ingredient{Name: "zz private", Aisle: "x", Reviewed: true})
+	onion := centralNamed(t, s, "onion")
+	for name, err := range map[string]error{
+		"add":      s.AddWaitingIngredient(ctx, private.ID, "x", 0, nil),
+		"merge":    s.MergeWaitingIngredient(ctx, private.ID, onion.ID),
+		"separate": s.KeepSeparate(ctx, private.ID),
+	} {
+		if !errors.Is(err, ErrNotFound) {
+			t.Errorf("%s = %v, want ErrNotFound", name, err)
+		}
+	}
+	q := arrive(alpha, t, s, "zz new")
+	if err := s.MergeWaitingIngredient(ctx, q.ID, private.ID); !errors.Is(err, ErrNotFound) {
+		t.Errorf("merging into a household's entry = %v, want ErrNotFound", err)
+	}
+	if err := s.AddWaitingIngredient(ctx, q.ID, " ", 0, nil); !errors.Is(err, ErrInvalid) {
+		t.Errorf("adding with no aisle = %v, want ErrInvalid", err)
+	}
+}
+
+// The household that had edited an ingredient keeps its aisle when the operator
+// files it elsewhere.
+func TestAddingKeepsTheHouseholdsOwnAisle(t *testing.T) {
+	s, _, alpha, beta := twoHouseholds(t)
+	ctx := context.Background()
+	q := arrive(alpha, t, s, "zz sauce")
+	if _, err := s.CompleteIngredient(ctx, q, Guess{}, nil); err != nil {
+		t.Fatal(err)
+	}
+	in, _ := s.GetIngredient(alpha, q.ID)
+	in.Aisle, in.Reviewed = "zz cellar", true
+	if err := s.UpdateIngredient(alpha, in); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.AddWaitingIngredient(ctx, q.ID, "condiments", 0, nil); err != nil {
+		t.Fatal(err)
+	}
+	for want, c := range map[string]context.Context{"zz cellar": alpha, "condiments": beta} {
+		if got, err := s.GetIngredient(c, q.ID); err != nil || got.Aisle != want {
+			t.Errorf("aisle = %q, %v, want %q", got.Aisle, err, want)
+		}
+	}
+}
+
+// ADR-00064 obligation 2, run over the state migration 51 meets: the unreviewed
+// overlay entries are queued, and one already suggested waits.
+func TestTheMigrationQueuesTodaysUnfinishedIngredients(t *testing.T) {
+	d := newTestDB(t)
+	alpha := householdCtx(t, d, "alpha")
+	s := New(d)
+	for _, name := range []string{"zz unreviewed", "zz suggested", "zz done"} {
+		mustIngredientIn(alpha, t, s, Ingredient{Name: name, Aisle: "x", Reviewed: name != "zz unreviewed"})
+	}
+	up, down := migrationSQL(t, "00051_ingredient-completion.sql")
+	exec := func(q string) {
+		t.Helper()
+		if _, err := d.Exec(q); err != nil {
+			t.Fatal(err)
+		}
+	}
+	exec(down)
+	exec(`UPDATE ingredients SET suggested_at = '2026-12-01T00:00:00Z' WHERE name = 'zz suggested'`)
+	exec(up)
+	ctx := context.Background()
+	if q, err := s.QueuedIngredients(ctx); err != nil || len(q) != 1 || q[0].Name != "zz unreviewed" {
+		t.Errorf("queued = %+v, %v", q, err)
+	}
+	if w, err := s.WaitingIngredients(ctx, false); err != nil || len(w) != 1 || w[0].Ingredient.Name != "zz suggested" {
+		t.Errorf("waiting = %+v, %v", w, err)
+	}
+	exec(down)
+	if n := count(t, d, `SELECT count(*) FROM ingredients WHERE suggested_at IS NOT NULL AND name = 'zz suggested'`); n != 1 {
+		t.Error("rolling back lost the suggestion")
+	}
+	exec(up)
+}
+
+// migrationSQL returns the up and down halves of an embedded migration.
+func migrationSQL(t *testing.T, name string) (up, down string) {
+	t.Helper()
+	raw, err := readMigration(name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	up, down, ok := strings.Cut(raw, "-- +goose Down")
+	if !ok {
+		t.Fatalf("%s has no down half", name)
+	}
+	return up, down
+}

@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/kaecyra/gobbler/internal/auth"
+	"github.com/kaecyra/gobbler/internal/catalog"
 	"github.com/kaecyra/gobbler/internal/config"
 	"github.com/kaecyra/gobbler/internal/household"
 	"github.com/kaecyra/gobbler/internal/store"
@@ -77,5 +78,52 @@ func TestNavCountsOnlyTheHouseholdsWaitingDrafts(t *testing.T) {
 	}
 	if got := badge(auth.DevOtherEmail); got != "1" {
 		t.Errorf("other's badge = %q, want 1, their own draft alone", got)
+	}
+}
+
+// ADR-00064: an operator's nav counts the ingredients waiting for a decision,
+// on the Operator entry and on the menu button that hides it, on every page. A
+// member who is not an operator sees no count.
+func TestNavCountsTheOperatorsWaitingIngredients(t *testing.T) {
+	d := testDB(t)
+	cfg := devConfig()
+	cfg.Operator = config.Operator{Emails: []string{auth.DevEmail}}
+	r := testRouter(t, cfg, Deps{DB: d})
+	for _, email := range []string{auth.DevEmail, auth.DevOtherEmail} {
+		if rec := do(r, http.MethodGet, "/", email); rec.Code != http.StatusOK {
+			t.Fatalf("seed %s: %d", email, rec.Code)
+		}
+	}
+	const badge, onMenu = `data-testid="waiting-ingredients">1<`, `data-testid="menu-waiting">1<`
+	if body := do(r, http.MethodGet, "/recipes", auth.DevEmail).Body.String(); strings.Contains(body, "waiting-ingredients") || strings.Contains(body, "menu-waiting") {
+		t.Error("a badge is shown with nothing waiting")
+	}
+	// Nothing judges ingredients here, so a queued one waits for the operator.
+	in := catalog.Ingredient{Name: "zz new", Aisle: catalog.Uncategorised}
+	if _, err := catalog.New(d).CreateIngredient(memberCtx(t, household.New(d), auth.DevOtherEmail), in); err != nil {
+		t.Fatal(err)
+	}
+	body := do(r, http.MethodGet, "/recipes", auth.DevEmail).Body.String()
+	for _, want := range []string{badge, onMenu, `aria-label="Operator, 1 ingredient waiting for a decision"`, `aria-label="More sections, 1 waiting"`} {
+		if !strings.Contains(body, want) {
+			t.Errorf("the operator's nav lacks %q", want)
+		}
+	}
+	if body := do(r, http.MethodGet, "/recipes", auth.DevOtherEmail).Body.String(); strings.Contains(body, badge) || strings.Contains(body, onMenu) {
+		t.Error("a member who is not an operator sees the count")
+	}
+}
+
+// Whatever saved an ingredient, the hook that completes new ones runs after the
+// request has written, and a page view does not run it.
+func TestNewIngredientsAreCompletedAfterEveryWrite(t *testing.T) {
+	var log []string
+	h := completeAfterWrites(func(context.Context) { log = append(log, "complete") })(
+		http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) { log = append(log, r.Method) }))
+	for _, m := range []string{http.MethodGet, http.MethodPost} {
+		h.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(m, "/", nil))
+	}
+	if got := strings.Join(log, " "); got != "GET POST complete" {
+		t.Errorf("order = %q", got)
 	}
 }

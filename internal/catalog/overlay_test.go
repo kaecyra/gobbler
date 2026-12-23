@@ -206,41 +206,6 @@ func TestMergeAcrossHouseholdsIsRefused(t *testing.T) {
 	}
 }
 
-func TestSuggestIsLimitedToOwnOverlayEntries(t *testing.T) {
-	s, _, alpha, beta := twoHouseholds(t)
-	mine := mustIngredientIn(alpha, t, s, Ingredient{Name: "zz ghee", Aisle: "dairy", Aliases: []string{"zz clarified butter"}})
-	onion, _, _ := s.MatchIngredient(context.Background(), "onion")
-
-	for name, c := range map[string]struct {
-		ctx context.Context
-		id  int64
-	}{"another household": {beta, mine.ID}, "no household": {context.Background(), mine.ID}, "a central entry": {alpha, onion.ID}} {
-		if err := s.SuggestIngredient(c.ctx, c.id); !errors.Is(err, ErrNotFound) {
-			t.Errorf("%s: Suggest = %v, want ErrNotFound", name, err)
-		}
-	}
-	if got, _ := s.ListSuggestedIngredients(context.Background()); len(got) != 0 {
-		t.Fatalf("suggested after refusals = %+v", got)
-	}
-
-	if err := s.SuggestIngredient(alpha, mine.ID); err != nil {
-		t.Fatal(err)
-	}
-	got, err := s.ListSuggestedIngredients(context.Background())
-	if err != nil || len(got) != 1 || got[0].ID != mine.ID || got[0].Name != "zz ghee" || !contains(got[0].Aliases, "zz clarified butter") {
-		t.Fatalf("suggested = %+v, err %v", got, err)
-	}
-	if g, _ := s.GetIngredient(alpha, mine.ID); !g.Suggested {
-		t.Error("owner does not see its entry as suggested")
-	}
-	if err := s.UnsuggestIngredient(alpha, mine.ID); err != nil {
-		t.Fatal(err)
-	}
-	if got, _ := s.ListSuggestedIngredients(context.Background()); len(got) != 0 {
-		t.Errorf("suggested after withdrawing = %+v", got)
-	}
-}
-
 func TestPromoteMovesEntryToCentralAndMergesExactDuplicates(t *testing.T) {
 	d := newTestDB(t)
 	s := New(d)
@@ -260,23 +225,8 @@ func TestPromoteMovesEntryToCentralAndMergesExactDuplicates(t *testing.T) {
 		}
 	}
 
-	if err := s.SuggestIngredient(alpha, ghee.ID); err != nil {
-		t.Fatal(err)
-	}
-	pre, err := s.PreviewPromotion(context.Background(), ghee.ID)
-	if err != nil || pre.Duplicates != 2 {
-		t.Fatalf("preview = %+v, err %v, want 2 duplicates", pre, err)
-	}
-	if n := count(t, d, `SELECT count(*) FROM ingredients WHERE household_id IS NULL AND name = 'zz ghee'`); n != 0 {
-		t.Fatal("preview promoted the entry")
-	}
-
-	got, err := s.PromoteIngredient(context.Background(), ghee.ID)
-	if err != nil {
-		t.Fatalf("PromoteIngredient: %v", err)
-	}
-	if got.Duplicates != 2 || got.Ingredient.ID != ghee.ID || !got.Ingredient.Central {
-		t.Errorf("promotion = %+v, want the same id, central, 2 merged", got)
+	if err := s.AddWaitingIngredient(context.Background(), ghee.ID, "dairy", 0, nil); err != nil {
+		t.Fatalf("AddWaitingIngredient: %v", err)
 	}
 
 	// Every household reads it now.
@@ -319,9 +269,9 @@ func TestPromoteMovesEntryToCentralAndMergesExactDuplicates(t *testing.T) {
 			t.Errorf("aisle = %q, want %q", g.Aisle, c.aisle)
 		}
 	}
-	// A suggestion is spent.
-	if left, _ := s.ListSuggestedIngredients(context.Background()); len(left) != 0 {
-		t.Errorf("suggested after promotion = %+v", left)
+	// It no longer waits, and neither do the duplicates.
+	if left, _ := s.WaitingIngredients(context.Background(), true); len(left) != 1 || left[0].Ingredient.ID != near.ID {
+		t.Errorf("waiting after promotion = %+v, want only delta's own", left)
 	}
 }
 
@@ -331,35 +281,18 @@ func TestPromoteRefusesNameAlreadyCentralAndChangesNothing(t *testing.T) {
 	if _, err := d.Exec(`INSERT INTO ingredients (name, aisle, reviewed) VALUES ('zz relish', 'condiments', 1)`); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.SuggestIngredient(alpha, mine.ID); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := s.PromoteIngredient(context.Background(), mine.ID); !errors.Is(err, ErrConflict) {
-		t.Fatalf("PromoteIngredient = %v, want ErrConflict", err)
+	if err := s.AddWaitingIngredient(context.Background(), mine.ID, "pantry", 0, nil); !errors.Is(err, ErrConflict) {
+		t.Fatalf("AddWaitingIngredient = %v, want ErrConflict", err)
 	}
 	if g, err := s.GetIngredient(alpha, mine.ID); err != nil || g.Central {
 		t.Errorf("entry after the refused promotion = %+v, err %v", g, err)
 	}
-	if _, err := s.PromoteIngredient(context.Background(), 987654); !errors.Is(err, ErrNotFound) {
+	if err := s.AddWaitingIngredient(context.Background(), 987654, "pantry", 0, nil); !errors.Is(err, ErrNotFound) {
 		t.Errorf("promote a missing id = %v, want ErrNotFound", err)
 	}
 	onion, _, _ := s.MatchIngredient(context.Background(), "onion")
-	if _, err := s.PromoteIngredient(context.Background(), onion.ID); !errors.Is(err, ErrNotFound) {
+	if err := s.AddWaitingIngredient(context.Background(), onion.ID, "pantry", 0, nil); !errors.Is(err, ErrNotFound) {
 		t.Errorf("promote a central entry = %v, want ErrNotFound", err)
-	}
-}
-
-func TestOperatorCannotPromoteOrPreviewAnEntryNobodySuggested(t *testing.T) {
-	s, _, alpha, _ := twoHouseholds(t)
-	private := mustIngredientIn(alpha, t, s, Ingredient{Name: "zz private", Aisle: "x"})
-	if _, err := s.PreviewPromotion(context.Background(), private.ID); !errors.Is(err, ErrNotFound) {
-		t.Errorf("preview of an unsuggested entry = %v, want ErrNotFound", err)
-	}
-	if _, err := s.PromoteIngredient(context.Background(), private.ID); !errors.Is(err, ErrNotFound) {
-		t.Errorf("promotion of an unsuggested entry = %v, want ErrNotFound", err)
-	}
-	if g, err := s.GetIngredient(alpha, private.ID); err != nil || g.Central {
-		t.Errorf("entry = %+v, err %v; want it still private", g, err)
 	}
 }
 
@@ -369,12 +302,9 @@ func TestPromotionFailureRollsBackTheWholePromotion(t *testing.T) {
 	alpha, beta := householdCtx(t, d, "alpha"), householdCtx(t, d, "beta")
 	ghee := mustIngredientIn(alpha, t, s, Ingredient{Name: "zz ghee", Aisle: "dairy"})
 	dup := mustIngredientIn(beta, t, s, Ingredient{Name: "zz ghee", Aisle: "dairy"})
-	if err := s.SuggestIngredient(alpha, ghee.ID); err != nil {
-		t.Fatal(err)
-	}
 	s.OnIngredientMerge(func(context.Context, *sql.Tx, int64, int64) error { return errors.New("boom") })
 
-	if _, err := s.PromoteIngredient(context.Background(), ghee.ID); err == nil {
+	if err := s.AddWaitingIngredient(context.Background(), ghee.ID, "pantry", 0, nil); err == nil {
 		t.Fatal("promotion succeeded although a hook failed")
 	}
 	if g, err := s.GetIngredient(alpha, ghee.ID); err != nil || g.Central {
@@ -441,21 +371,5 @@ func TestAliasStaysInItsScope(t *testing.T) {
 	}
 	if n := count(t, d, `SELECT count(*) FROM ingredient_aliases WHERE alias LIKE 'zz %sneaky'`); n != 0 {
 		t.Errorf("%d out-of-scope aliases were written", n)
-	}
-}
-
-func TestNeedsReviewListsOnlyTheScopesOwnEntries(t *testing.T) {
-	s, d, alpha, _ := twoHouseholds(t)
-	if _, err := d.Exec(`UPDATE ingredients SET reviewed = 0 WHERE name = 'onion'`); err != nil {
-		t.Fatal(err)
-	}
-	mustIngredientIn(alpha, t, s, Ingredient{Name: "zz proposed", Aisle: "x"})
-	got, err := s.ListUnreviewedIngredients(alpha)
-	if err != nil || len(got) != 1 || got[0].Name != "zz proposed" {
-		t.Errorf("household needs-review = %+v, err %v; want only its own entry", got, err)
-	}
-	got, err = s.ListUnreviewedIngredients(context.Background())
-	if err != nil || len(got) != 1 || got[0].Name != "onion" {
-		t.Errorf("central needs-review = %+v, err %v; want only the central entry", got, err)
 	}
 }

@@ -136,6 +136,16 @@ func isRecipePath(path string) bool {
 	return segs[0] == "recipes" && (len(segs) == 2 || len(segs) == 3)
 }
 
+// Capitalize raises s's first letter, for a stored lower-case name shown on its
+// own, such as an aisle.
+func Capitalize(s string) string {
+	first, size := utf8.DecodeRuneInString(s)
+	if size == 0 {
+		return s
+	}
+	return string(unicode.ToUpper(first)) + s[size:]
+}
+
 // sentence turns a sentinel's text ("invitation has expired") into a sentence
 // a page can show: a capital first letter and a closing full stop.
 func sentence(s string) string {
@@ -143,8 +153,7 @@ func sentence(s string) string {
 	if s == "" {
 		return ""
 	}
-	first, size := utf8.DecodeRuneInString(s)
-	s = string(unicode.ToUpper(first)) + s[size:]
+	s = Capitalize(s)
 	if !strings.HasSuffix(s, ".") && !strings.HasSuffix(s, "?") && !strings.HasSuffix(s, "!") {
 		s += "."
 	}

@@ -33,7 +33,7 @@ type fixture struct {
 }
 
 // newFixture wires the page over a real SQLite file, with the store's merge
-// hooks and usage counters registered as the binary does.
+// hooks registered as the binary does.
 func newFixture(t *testing.T) *fixture {
 	t.Helper()
 	ctx := context.Background()
@@ -46,9 +46,7 @@ func newFixture(t *testing.T) *fixture {
 		t.Fatal(err)
 	}
 	cat, rec := domain.New(d), store.New(d)
-	usage := domain.NewUsage(cat)
 	rec.RegisterMergeHooks(cat)
-	rec.RegisterUsageCounters(usage)
 	root := chi.NewRouter()
 	// The membership middleware's work: the page acts in the dev household.
 	h := devHousehold(t, d)
@@ -57,7 +55,7 @@ func newFixture(t *testing.T) *fixture {
 			next.ServeHTTP(w, r.WithContext(household.WithContext(r.Context(), h)))
 		})
 	})
-	root.Mount(Pattern, Routes(Deps{Catalog: cat, Usage: usage, Recipes: storeUses{rec}}))
+	root.Mount(Pattern, Routes(Deps{Catalog: cat, Recipes: storeUses{rec}}))
 	return &fixture{t: t, d: d, cat: cat, rec: rec, srv: root}
 }
 
@@ -149,27 +147,37 @@ func wantContains(t *testing.T, body string, parts ...string) {
 
 func idStr(in domain.Ingredient) string { return strconv.FormatInt(in.ID, 10) }
 
-func TestListShowsUnreviewedFirstAndFiltersAll(t *testing.T) {
+// A household has nothing to review (ADR-00064): one list, new ingredients
+// among the rest, with no control but the filter.
+func TestListHoldsEveryIngredientAndNoReviewControls(t *testing.T) {
 	f := newFixture(t)
 	f.ingredient("zz proposed dill", "produce", false, "zz dill weed")
 	f.ingredient("zz checked mint", "produce", true)
 
 	body := wantStatus(t, f.do("GET", "/catalog/", nil), 200)
-	unrev := strings.Index(body, `data-testid="unreviewed"`)
-	all := strings.Index(body, `data-testid="all"`)
-	if unrev < 0 || all < unrev {
-		t.Fatalf("unreviewed section must come before the full list\n%s", body)
-	}
-	section := body[unrev:all]
-	if !strings.Contains(section, "zz proposed dill") || strings.Contains(section, "zz checked mint") {
-		t.Errorf("unreviewed section = %s", section)
+	wantContains(t, body, "zz proposed dill", "zz checked mint", ">Produce<")
+	if n := strings.Count(body, `method="post"`); n != strings.Count(body, `action="/sign-out"`) {
+		t.Errorf("the list has %d forms that change something, want none", n)
 	}
 
-	// The filter matches aliases and narrows both lists.
+	// The filter matches aliases.
 	body = wantStatus(t, f.do("GET", "/catalog/?q=DILL+weed", nil), 200)
 	wantContains(t, body, "zz proposed dill")
 	if strings.Contains(body, "zz checked mint") {
 		t.Error("filter kept a non-matching ingredient")
+	}
+}
+
+// The review routes are gone (ADR-00064 obligation 8).
+func TestTheReviewRoutesAreRemoved(t *testing.T) {
+	f := newFixture(t)
+	in := f.ingredient("zz mine", "produce", false)
+	for _, path := range []string{"/" + idStr(in) + "/reviewed", "/" + idStr(in) + "/suggest", "/" + idStr(in) + "/unsuggest"} {
+		wantStatus(t, f.do("POST", "/catalog"+path, url.Values{}), 404)
+	}
+	wantStatus(t, f.do("POST", "/catalog/merge", url.Values{"source": {idStr(in)}, "target": {"1"}}), 400) // read as an id
+	if n := f.count(`SELECT COUNT(*) FROM ingredients WHERE id = ? AND reviewed = 0`, in.ID); n != 1 {
+		t.Error("a removed route changed the ingredient")
 	}
 }
 
@@ -187,10 +195,6 @@ func TestListShowsHowManyRecipesUseEachIngredient(t *testing.T) {
 	}
 	if got := usedInOf(t, all, "zz spare mint"); got != "Unused" {
 		t.Errorf("spare mint: Used in = %q, want %q", got, "Unused")
-	}
-	unreviewed := body[strings.Index(body, `data-testid="unreviewed"`):strings.Index(body, `data-testid="all"`)]
-	if got := usedInOf(t, unreviewed, "zz used dill"); got != "2 recipes" {
-		t.Errorf("used dill awaiting review: Used in = %q, want %q", got, "2 recipes")
 	}
 }
 
@@ -211,18 +215,7 @@ func usedInOf(t *testing.T, body, name string) string {
 	return rest[:strings.Index(rest, "<")]
 }
 
-func TestListEmptyUnreviewedShowsEmptyState(t *testing.T) {
-	f := newFixture(t)
-	f.ingredient("zz only reviewed", "produce", true)
-	// The seeded catalog may hold unreviewed entries of its own; clear them.
-	if _, err := f.d.Exec(`UPDATE ingredients SET reviewed = 1`); err != nil {
-		t.Fatal(err)
-	}
-	body := wantStatus(t, f.do("GET", "/catalog/", nil), 200)
-	wantContains(t, body, `data-testid="unreviewed-empty"`, "Nothing to review")
-}
-
-func TestEditSavesEveryFieldAndReviewedLeavesTheUnreviewedList(t *testing.T) {
+func TestEditSavesEveryFieldAndTakesItOffTheCompletionQueue(t *testing.T) {
 	f := newFixture(t)
 	in := f.ingredient("zz edit me", "produce", false)
 
@@ -231,7 +224,7 @@ func TestEditSavesEveryFieldAndReviewedLeavesTheUnreviewedList(t *testing.T) {
 
 	w := f.do("POST", "/catalog/"+idStr(in), url.Values{
 		"name": {"zz Edited"}, "aliases": {"zz edits\nzz editing\n"}, "aisle": {"Bakery"},
-		"density": {"0.53"}, "usda_id": {"123456"}, "reviewed": {"1"},
+		"density": {"0.53"}, "usda_id": {"123456"},
 	})
 	if w.Code != http.StatusSeeOther {
 		t.Fatalf("status = %d\n%s", w.Code, w.Body)
@@ -244,25 +237,8 @@ func TestEditSavesEveryFieldAndReviewedLeavesTheUnreviewedList(t *testing.T) {
 		got.DensityGPerML == nil || *got.DensityGPerML != 0.53 || got.USDAID == nil || *got.USDAID != 123456 {
 		t.Errorf("saved = %+v", got)
 	}
-	list := wantStatus(t, f.do("GET", "/catalog/", nil), 200)
-	unrev := list[strings.Index(list, `data-testid="unreviewed"`):strings.Index(list, `data-testid="all"`)]
-	if strings.Contains(unrev, "zz edited") {
-		t.Error("reviewed ingredient is still listed as unreviewed")
-	}
-}
-
-func TestMarkReviewedChangesOnlyTheFlag(t *testing.T) {
-	f := newFixture(t)
-	in := f.ingredient("zz flag only", "produce", false, "zz flags")
-	if w := f.do("POST", "/catalog/"+idStr(in)+"/reviewed", url.Values{}); w.Code != http.StatusSeeOther {
-		t.Fatalf("status = %d", w.Code)
-	}
-	got, err := f.cat.GetIngredient(identityContext(f.t, f.d), in.ID)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !got.Reviewed || got.Name != "zz flag only" || len(got.Aliases) != 1 {
-		t.Errorf("got %+v", got)
+	if n := f.count(`SELECT COUNT(*) FROM ingredient_completions WHERE ingredient_id = ?`, in.ID); n != 0 {
+		t.Error("an ingredient a person edited is still queued for completion")
 	}
 }
 
@@ -313,85 +289,6 @@ func TestEditOfMissingIngredientIsNotFound(t *testing.T) {
 	wantStatus(t, f.do("GET", "/catalog/987654", nil), 404)
 	wantStatus(t, f.do("POST", "/catalog/987654", url.Values{"name": {"zz x"}, "aisle": {"a"}}), 404)
 	wantStatus(t, f.do("GET", "/catalog/abc", nil), 400)
-}
-
-func TestMergeConfirmationStatesTheUseCountThenRepointsEveryUse(t *testing.T) {
-	f := newFixture(t)
-	src := f.ingredient("zz merge source", "produce", false)
-	dst := f.ingredient("zz merge target", "produce", true)
-	f.recipeUsing("zz one", src.ID, src.ID)
-	f.recipeUsing("zz two", src.ID, dst.ID)
-
-	chooser := wantStatus(t, f.do("GET", "/catalog/merge?source="+idStr(src), nil), 200)
-	wantContains(t, chooser, `data-testid="merge-chooser"`, "zz merge target")
-	if strings.Contains(chooser, `>zz merge source</option>`) {
-		t.Error("the source is offered as its own target")
-	}
-
-	confirm := wantStatus(t, f.do("GET", "/catalog/merge?source="+idStr(src)+"&target="+idStr(dst), nil), 200)
-	wantContains(t, confirm, `data-testid="merge-uses">3</span>`)
-
-	w := f.do("POST", "/catalog/merge", url.Values{"source": {idStr(src)}, "target": {idStr(dst)}})
-	if w.Code != http.StatusSeeOther {
-		t.Fatalf("status = %d\n%s", w.Code, w.Body)
-	}
-	if n := f.count(`SELECT COUNT(*) FROM ingredient_lines WHERE ingredient_id = ?`, src.ID); n != 0 {
-		t.Errorf("%d lines still point at the source", n)
-	}
-	if n := f.count(`SELECT COUNT(*) FROM ingredient_lines WHERE ingredient_id = ?`, dst.ID); n != 4 {
-		t.Errorf("%d lines point at the target, want 4", n)
-	}
-	if n := f.count(`SELECT COUNT(*) FROM ingredients WHERE id = ?`, src.ID); n != 0 {
-		t.Error("the source ingredient still exists")
-	}
-	if loc := w.Header().Get("Location"); loc != "/catalog/"+idStr(dst) {
-		t.Errorf("redirect = %q", loc)
-	}
-}
-
-func TestMergeFailureLeavesEverythingUnchanged(t *testing.T) {
-	f := newFixture(t)
-	src := f.ingredient("zz fail source", "produce", false, "zz fail alias")
-	dst := f.ingredient("zz fail target", "produce", true)
-	f.recipeUsing("zz fail recipe", src.ID)
-	// A later hook failing must roll back the lines the earlier hook moved.
-	f.cat.OnIngredientMerge(func(context.Context, *sql.Tx, int64, int64) error { return context.DeadlineExceeded })
-
-	w := f.do("POST", "/catalog/merge", url.Values{"source": {idStr(src)}, "target": {idStr(dst)}})
-	wantStatus(t, w, 500)
-	if n := f.count(`SELECT COUNT(*) FROM ingredient_lines WHERE ingredient_id = ?`, src.ID); n != 1 {
-		t.Errorf("source lines = %d, want the 1 original", n)
-	}
-	if n := f.count(`SELECT COUNT(*) FROM ingredients WHERE id IN (?, ?)`, src.ID, dst.ID); n != 2 {
-		t.Errorf("ingredients left = %d, want both", n)
-	}
-	// The alias moves that ran before the failing hook were rolled back too:
-	// the source keeps its own alias, the target gained none.
-	if n := f.count(`SELECT COUNT(*) FROM ingredient_aliases WHERE ingredient_id = ?`, src.ID); n != 1 {
-		t.Errorf("source aliases = %d, want the 1 original", n)
-	}
-	if n := f.count(`SELECT COUNT(*) FROM ingredient_aliases WHERE ingredient_id = ?`, dst.ID); n != 0 {
-		t.Errorf("target aliases = %d, want none gained", n)
-	}
-}
-
-func TestMergeRejectsSelfAndMissing(t *testing.T) {
-	f := newFixture(t)
-	a := f.ingredient("zz self", "produce", false)
-
-	for _, w := range []*httptest.ResponseRecorder{
-		f.do("GET", "/catalog/merge?source="+idStr(a)+"&target="+idStr(a), nil),
-		f.do("POST", "/catalog/merge", url.Values{"source": {idStr(a)}, "target": {idStr(a)}}),
-	} {
-		body := wantStatus(t, w, 400)
-		wantContains(t, body, "cannot be merged into itself")
-	}
-	wantStatus(t, f.do("GET", "/catalog/merge?source="+idStr(a)+"&target=987654", nil), 404)
-	wantStatus(t, f.do("POST", "/catalog/merge", url.Values{"source": {idStr(a)}, "target": {"987654"}}), 404)
-	wantStatus(t, f.do("POST", "/catalog/merge", url.Values{"source": {"987654"}, "target": {idStr(a)}}), 404)
-	if n := f.count(`SELECT COUNT(*) FROM ingredients WHERE id = ?`, a.ID); n != 1 {
-		t.Error("a rejected merge removed the ingredient")
-	}
 }
 
 func TestPageCreatesNoIngredients(t *testing.T) {

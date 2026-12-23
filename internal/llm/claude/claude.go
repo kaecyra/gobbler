@@ -219,18 +219,9 @@ func (p *Provider) call(ctx context.Context, model string, req ingest.Request) (
 
 // decode turns a Messages response into a validated Structured.
 func decode(resp *anthropic.Message) (ingest.Structured, error) {
-	switch resp.StopReason {
-	case anthropic.StopReasonMaxTokens:
-		return ingest.Structured{}, errors.New("output cut off at the token limit")
-	case anthropic.StopReasonRefusal:
-		return ingest.Structured{}, errors.New("the model declined the request")
+	raw, err := toolInput(resp, toolName)
+	if err != nil {
+		return ingest.Structured{}, err
 	}
-	for _, block := range resp.Content {
-		tu, ok := block.AsAny().(anthropic.ToolUseBlock)
-		if !ok || tu.Name != toolName {
-			continue
-		}
-		return ingest.DecodeStructured(tu.Input)
-	}
-	return ingest.Structured{}, fmt.Errorf("the model did not call %s", toolName)
+	return ingest.DecodeStructured(raw)
 }

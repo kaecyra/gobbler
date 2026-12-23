@@ -31,3 +31,14 @@ UPDATE OR IGNORE proposal_ingredients SET ingredient_id = sqlc.arg(winner_id) WH
 
 -- name: DeleteProposalIndex :exec
 DELETE FROM proposal_ingredients WHERE ingredient_id = ?;
+
+-- RecordChangedLines keeps which recipe lines a catalog change is about to
+-- move (ADR-00064), so undoing it can move them back.
+-- name: RecordChangedLines :exec
+INSERT INTO ingredient_change_lines (change_id, line_id)
+SELECT CAST(sqlc.arg(change_id) AS INTEGER), l.id FROM ingredient_lines l WHERE l.ingredient_id = sqlc.arg(ingredient_id);
+
+-- name: RestoreChangedLines :exec
+UPDATE ingredient_lines SET ingredient_id = sqlc.arg(restored_id)
+WHERE ingredient_id = sqlc.arg(survivor_id)
+  AND id IN (SELECT cl.line_id FROM ingredient_change_lines cl WHERE cl.change_id = sqlc.arg(change_id));

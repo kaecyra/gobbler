@@ -17,7 +17,7 @@ func TestInvitationsPageLinksToPromotions(t *testing.T) {
 	if err := invitationsPage(invitationsView{}).Render(context.Background(), &b); err != nil {
 		t.Fatal(err)
 	}
-	if want := `href="` + PromotionPattern + `"`; !strings.Contains(b.String(), want) {
+	if want := `href="` + NewIngredientsPattern + `"`; !strings.Contains(b.String(), want) {
 		t.Errorf("invitations page lacks %s:\n%s", want, b.String())
 	}
 }

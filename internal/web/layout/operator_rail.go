@@ -9,7 +9,7 @@ type OperatorSection int
 const (
 	OperatorOverview OperatorSection = iota
 	OperatorInvitations
-	OperatorSuggestions
+	OperatorNewIngredients
 	OperatorIngredients
 	OperatorEquipment
 	OperatorDeployment
@@ -32,7 +32,7 @@ var operatorSections = []operatorItem{
 	{OperatorOverview, "Overview", OperatorPath, IconInfo},
 	{OperatorInvitations, "Invitations", OperatorPath + "/invitations", IconMail},
 	{OperatorHouseholds, "Households", OperatorPath + "/households", IconHome},
-	{OperatorSuggestions, "Suggested ingredients", OperatorPath + "/promotions", IconBulb},
+	{OperatorNewIngredients, "New ingredients", OperatorPath + "/new-ingredients", IconBulb},
 	{OperatorIngredients, "Central ingredients", OperatorPath + "/ingredients", IconTag},
 	{OperatorEquipment, "Equipment", OperatorPath + "/equipment", IconPot},
 	{OperatorDeployment, "Deployment", OperatorPath + "/settings", IconGear},

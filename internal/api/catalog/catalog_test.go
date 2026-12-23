@@ -45,7 +45,7 @@ func newFixture(t *testing.T) *fixture {
 		t.Fatal(err)
 	}
 	st := apicatalog.NewStore(d)
-	svc, err := apicatalog.New(apicatalog.Deps{Catalog: st, Members: hs, Usage: apicatalog.NewUsage(st)})
+	svc, err := apicatalog.New(apicatalog.Deps{Catalog: st, Members: hs})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -89,9 +89,8 @@ func TestEveryOperationRefusesANonMember(t *testing.T) {
 	ctx := household.WithContext(context.Background(), f.smiths)
 	id := f.pepper.ID
 	ops := map[string]func(c apicatalog.Caller) error{
-		"ListIngredients":           func(c apicatalog.Caller) error { _, err := f.svc.ListIngredients(ctx, c); return err },
-		"ListUnreviewedIngredients": func(c apicatalog.Caller) error { _, err := f.svc.ListUnreviewedIngredients(ctx, c); return err },
-		"GetIngredient":             func(c apicatalog.Caller) error { _, err := f.svc.GetIngredient(ctx, c, id); return err },
+		"ListIngredients": func(c apicatalog.Caller) error { _, err := f.svc.ListIngredients(ctx, c); return err },
+		"GetIngredient":   func(c apicatalog.Caller) error { _, err := f.svc.GetIngredient(ctx, c, id); return err },
 		"MatchIngredient": func(c apicatalog.Caller) error {
 			_, _, err := f.svc.MatchIngredient(ctx, c, "zz smiths pepper")
 			return err
@@ -103,16 +102,9 @@ func TestEveryOperationRefusesANonMember(t *testing.T) {
 		"UpdateIngredient": func(c apicatalog.Caller) error {
 			return f.svc.UpdateIngredient(ctx, c, apicatalog.Ingredient{ID: id, Name: "zz renamed", Aisle: "x"})
 		},
-		"SuggestIngredient":   func(c apicatalog.Caller) error { return f.svc.SuggestIngredient(ctx, c, id) },
-		"UnsuggestIngredient": func(c apicatalog.Caller) error { return f.svc.UnsuggestIngredient(ctx, c, id) },
-		"MergeIngredients": func(c apicatalog.Caller) error {
-			_, err := f.svc.MergeIngredients(ctx, c, id, id+1)
-			return err
-		},
-		"IngredientUsage": func(c apicatalog.Caller) error { _, err := f.svc.IngredientUsage(ctx, c, id); return err },
-		"ListEquipment":   func(c apicatalog.Caller) error { _, err := f.svc.ListEquipment(ctx, c); return err },
-		"GetEquipment":    func(c apicatalog.Caller) error { _, err := f.svc.GetEquipment(ctx, c, 1); return err },
-		"MatchEquipment":  func(c apicatalog.Caller) error { _, _, err := f.svc.MatchEquipment(ctx, c, "pan"); return err },
+		"ListEquipment":  func(c apicatalog.Caller) error { _, err := f.svc.ListEquipment(ctx, c); return err },
+		"GetEquipment":   func(c apicatalog.Caller) error { _, err := f.svc.GetEquipment(ctx, c, 1); return err },
+		"MatchEquipment": func(c apicatalog.Caller) error { _, _, err := f.svc.MatchEquipment(ctx, c, "pan"); return err },
 		"CreateEquipment": func(c apicatalog.Caller) error {
 			_, err := f.svc.CreateEquipment(ctx, c, apicatalog.Equipment{Name: "zz intruder pan"})
 			return err
@@ -197,23 +189,8 @@ func TestIngredientsRoundTrip(t *testing.T) {
 	if err := f.svc.UpdateIngredient(ctx, f.ann, made); err != nil {
 		t.Fatal(err)
 	}
-	unreviewed, err := f.svc.ListUnreviewedIngredients(ctx, f.ann)
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, i := range unreviewed {
-		if i.ID == made.ID {
-			t.Errorf("%q is still unreviewed", i.Name)
-		}
-	}
-	if err := f.svc.SuggestIngredient(ctx, f.ann, made.ID); err != nil {
-		t.Fatal(err)
-	}
-	if got, err := f.svc.GetIngredient(ctx, f.ann, made.ID); err != nil || !got.Suggested {
-		t.Fatalf("after Suggest: %+v, err = %v", got, err)
-	}
-	if err := f.svc.UnsuggestIngredient(ctx, f.ann, made.ID); err != nil {
-		t.Fatal(err)
+	if got, err := f.svc.GetIngredient(ctx, f.ann, made.ID); err != nil || !got.Reviewed {
+		t.Fatalf("after Update: %+v, err = %v", got, err)
 	}
 	if _, err := f.svc.CreateIngredient(ctx, f.ann, apicatalog.Ingredient{Name: "zz smiths sumac", Aisle: "spices"}); !errors.Is(err, apicatalog.ErrConflict) {
 		t.Errorf("duplicate name: err = %v, want ErrConflict", err)
@@ -223,38 +200,6 @@ func TestIngredientsRoundTrip(t *testing.T) {
 	}
 	if _, err := f.svc.GetIngredient(ctx, f.ann, 1<<40); !errors.Is(err, apicatalog.ErrNotFound) {
 		t.Errorf("unknown id: err = %v, want ErrNotFound", err)
-	}
-}
-
-func TestMergeAndUsage(t *testing.T) {
-	f := newFixture(t)
-	ctx := context.Background()
-	dup, err := f.svc.CreateIngredient(ctx, f.ann, apicatalog.Ingredient{Name: "zz smiths peppercorn", Aisle: "spices"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if n, err := f.svc.IngredientUsage(ctx, f.ann, dup.ID); err != nil || n != 0 {
-		t.Errorf("IngredientUsage = %d, %v, want 0", n, err)
-	}
-	if _, err := f.svc.MergeIngredients(ctx, f.ann, f.pepper.ID, dup.ID); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := f.svc.GetIngredient(ctx, f.ann, dup.ID); !errors.Is(err, apicatalog.ErrNotFound) {
-		t.Errorf("merged-away ingredient: err = %v, want ErrNotFound", err)
-	}
-	if _, err := f.svc.IngredientUsage(ctx, f.jo, f.pepper.ID); !errors.Is(err, apicatalog.ErrNotFound) {
-		t.Errorf("IngredientUsage as jo: err = %v, want ErrNotFound", err)
-	}
-}
-
-func TestIngredientUsageNeedsACounter(t *testing.T) {
-	f := newFixture(t)
-	svc, err := apicatalog.New(apicatalog.Deps{Catalog: f.store, Members: f.members})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := svc.IngredientUsage(context.Background(), f.ann, f.pepper.ID); err == nil {
-		t.Fatal("IngredientUsage with no counter succeeded")
 	}
 }
 
@@ -320,7 +265,7 @@ func TestBoundSpeaksForTheCallerOfTheContext(t *testing.T) {
 // operator. That address is a member of no household.
 func operatorService(t *testing.T, f *fixture) (*apicatalog.Service, apicatalog.Caller) {
 	t.Helper()
-	svc, err := apicatalog.New(apicatalog.Deps{Catalog: f.store, Members: f.members, Operators: config.Operator{Emails: []string{"root@example.com"}}})
+	svc, err := apicatalog.New(apicatalog.Deps{Catalog: f.store, Members: f.members, Uses: noUses{}, Operators: config.Operator{Emails: []string{"root@example.com"}}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -333,18 +278,15 @@ func TestAnOperatorWhoIsNoMemberIsAdmitted(t *testing.T) {
 	f := newFixture(t)
 	svc, root := operatorService(t, f)
 	ctx := context.Background()
-	if err := f.store.SuggestIngredient(household.WithContext(ctx, f.smiths), f.pepper.ID); err != nil {
-		t.Fatal(err)
+	in, err := svc.OperatorNewIngredients(ctx, root)
+	if err != nil || len(in.Waiting) != 1 || in.Waiting[0].Ingredient.ID != f.pepper.ID {
+		t.Fatalf("OperatorNewIngredients = %+v, %v, want the Smiths' pepper", in.Waiting, err)
 	}
-	listed, err := svc.OperatorListSuggestedIngredients(ctx, root)
-	if err != nil || len(listed) != 1 || listed[0].ID != f.pepper.ID {
-		t.Fatalf("OperatorListSuggestedIngredients = %+v, %v, want the Smiths' suggestion", listed, err)
+	if n, err := svc.OperatorCountNewIngredients(ctx, root); err != nil || n != 1 {
+		t.Fatalf("OperatorCountNewIngredients = %d, %v, want 1", n, err)
 	}
-	if p, err := svc.OperatorPreviewPromotion(ctx, root, f.pepper.ID); err != nil || p.Ingredient.ID != f.pepper.ID {
-		t.Fatalf("OperatorPreviewPromotion = %+v, %v", p, err)
-	}
-	if _, err := svc.OperatorPromoteIngredient(ctx, root, f.pepper.ID); err != nil {
-		t.Fatalf("OperatorPromoteIngredient: %v", err)
+	if err := svc.OperatorAddIngredient(ctx, root, f.pepper.ID, "spices", 0); err != nil {
+		t.Fatalf("OperatorAddIngredient: %v", err)
 	}
 	eq, err := f.store.CreateEquipment(ctx, apicatalog.Equipment{Name: "zz operator tin"})
 	if err != nil {
@@ -365,8 +307,8 @@ func TestAnOperatorWhoIsNoMemberIsAdmitted(t *testing.T) {
 		t.Error("OperatorUpdateEquipment did not save")
 	}
 	// A missing entry is not found, not a refusal.
-	if _, err := svc.OperatorPreviewPromotion(ctx, root, 1<<40); !errors.Is(err, apicatalog.ErrNotFound) {
-		t.Errorf("preview of nothing: err = %v, want ErrNotFound", err)
+	if err := svc.OperatorKeepSeparate(ctx, root, 1<<40); !errors.Is(err, apicatalog.ErrNotFound) {
+		t.Errorf("a decision about nothing: err = %v, want ErrNotFound", err)
 	}
 }
 
@@ -451,9 +393,6 @@ func TestANonOperatorMemberIsRefusedTheOperatorOperations(t *testing.T) {
 	f := newFixture(t)
 	svc, _ := operatorService(t, f)
 	ctx := household.WithContext(context.Background(), f.smiths)
-	if err := f.store.SuggestIngredient(ctx, f.pepper.ID); err != nil {
-		t.Fatal(err)
-	}
 	eq, err := f.store.CreateEquipment(ctx, apicatalog.Equipment{Name: "zz member tin"})
 	if err != nil {
 		t.Fatal(err)
@@ -474,18 +413,15 @@ func TestANonOperatorMemberIsRefusedTheOperatorOperations(t *testing.T) {
 			in.Aisle = "spices"
 			return svc.OperatorUpdateIngredient(ctx, c, in)
 		},
-		"OperatorListEquipment":   func(c apicatalog.Caller) error { _, err := svc.OperatorListEquipment(ctx, c); return err },
-		"OperatorGetEquipment":    func(c apicatalog.Caller) error { _, err := svc.OperatorGetEquipment(ctx, c, eq.ID); return err },
-		"OperatorUpdateEquipment": func(c apicatalog.Caller) error { eq.Sized = true; return svc.OperatorUpdateEquipment(ctx, c, eq) },
-		"OperatorListSuggestedIngredients": func(c apicatalog.Caller) error {
-			_, err := svc.OperatorListSuggestedIngredients(ctx, c)
-			return err
-		},
-		"OperatorPreviewPromotion": func(c apicatalog.Caller) error { _, err := svc.OperatorPreviewPromotion(ctx, c, id); return err },
-		"OperatorPromoteIngredient": func(c apicatalog.Caller) error {
-			_, err := svc.OperatorPromoteIngredient(ctx, c, id)
-			return err
-		},
+		"OperatorListEquipment":       func(c apicatalog.Caller) error { _, err := svc.OperatorListEquipment(ctx, c); return err },
+		"OperatorGetEquipment":        func(c apicatalog.Caller) error { _, err := svc.OperatorGetEquipment(ctx, c, eq.ID); return err },
+		"OperatorUpdateEquipment":     func(c apicatalog.Caller) error { eq.Sized = true; return svc.OperatorUpdateEquipment(ctx, c, eq) },
+		"OperatorNewIngredients":      func(c apicatalog.Caller) error { _, err := svc.OperatorNewIngredients(ctx, c); return err },
+		"OperatorCountNewIngredients": func(c apicatalog.Caller) error { _, err := svc.OperatorCountNewIngredients(ctx, c); return err },
+		"OperatorAddIngredient":       func(c apicatalog.Caller) error { return svc.OperatorAddIngredient(ctx, c, id, "x", 0) },
+		"OperatorMergeIngredient":     func(c apicatalog.Caller) error { return svc.OperatorMergeIngredient(ctx, c, id, "onion") },
+		"OperatorKeepSeparate":        func(c apicatalog.Caller) error { return svc.OperatorKeepSeparate(ctx, c, id) },
+		"OperatorUndoMerge":           func(c apicatalog.Caller) error { return svc.OperatorUndoMerge(ctx, c, 1) },
 	}
 	callers := map[string]apicatalog.Caller{
 		"member":        f.ann,
@@ -577,5 +513,31 @@ func TestAdmissionIsCheckedOncePerRequest(t *testing.T) {
 	}
 	if err := read(ctx, f.ann, 1); err != nil {
 		t.Errorf("ann after a refusal: %v", err)
+	}
+}
+
+// noUses is a recipe counter for a catalog no recipe uses.
+type noUses struct{}
+
+func (noUses) RecipesUsingIngredient(context.Context, int64) (int64, error) { return 0, nil }
+
+// The operator's values are checked against what the page offered: a food from
+// the shipped extract, and an ingredient the central catalog has.
+func TestTheOperatorsDecisionsTakeOnlyListedValues(t *testing.T) {
+	f := newFixture(t)
+	svc, root := operatorService(t, f)
+	ctx := context.Background()
+	if err := svc.OperatorAddIngredient(ctx, root, f.pepper.ID, "spices", 1); !errors.Is(err, apicatalog.ErrInvalid) {
+		t.Errorf("an unknown food: err = %v, want ErrInvalid", err)
+	}
+	if err := svc.OperatorMergeIngredient(ctx, root, f.pepper.ID, "zz nothing"); !errors.Is(err, apicatalog.ErrInvalid) {
+		t.Errorf("an unknown ingredient: err = %v, want ErrInvalid", err)
+	}
+	// Merging by an alias or a plural finds the central ingredient.
+	if err := svc.OperatorMergeIngredient(ctx, root, f.pepper.ID, "onions"); err != nil {
+		t.Fatal(err)
+	}
+	if in, ok, err := f.svc.MatchIngredient(ctx, f.ann, "zz smiths pepper"); err != nil || !ok || in.Name != "onion" {
+		t.Errorf("after the merge the name finds %+v, %v, %v, want onion", in, ok, err)
 	}
 }

@@ -23,6 +23,12 @@ import (
 	"github.com/kaecyra/gobbler/internal/db"
 )
 
+// Uncategorised is the aisle of an ingredient nobody has filed yet: what one
+// created from a recipe has until it is completed (ADR-00064). It is the
+// shopping list's name for it (shopping.Uncategorised), which internal/ingest's
+// tests pin.
+const Uncategorised = "uncategorised"
+
 // ErrNotFound is returned when an entry looked up by id does not exist.
 var ErrNotFound = errors.New("catalog entry not found")
 
@@ -50,6 +56,9 @@ type Store struct {
 	// mergeHooks run inside the ingredient merge transaction. See
 	// OnIngredientMerge.
 	mergeHooks []MergeHook
+	// lineKeepers record and restore what an undoable merge moves. See
+	// OnUndoableMerge.
+	lineKeepers []LineKeeper
 }
 
 // New returns a Store over d, which must already be migrated.

@@ -25,15 +25,6 @@ FROM ingredients
 WHERE household_id IS NULL OR household_id = sqlc.arg(scope)
 ORDER BY name;
 
--- ListUnreviewedIngredients is the layer's own review queue: a household's
--- overlay entries, or with no household the central ones. Central entries are
--- the operator's to curate, so a household never sees them here.
--- name: ListUnreviewedIngredients :many
-SELECT id, household_id, name, aisle, density_g_per_ml, usda_fdc_id, reviewed, suggested_at
-FROM ingredients
-WHERE reviewed = 0 AND household_id IS sqlc.narg(owner)
-ORDER BY name;
-
 -- LookupOverlayIngredientID finds a term among the household's own entries and
 -- its own aliases, including its aliases for central entries.
 -- name: LookupOverlayIngredientID :one
@@ -102,28 +93,6 @@ ON CONFLICT (household_id, ingredient_id) DO UPDATE SET aisle = excluded.aisle;
 -- name: DeleteAisleOverride :exec
 DELETE FROM ingredient_aisle_overrides WHERE household_id = ? AND ingredient_id = ?;
 
--- name: SuggestIngredient :execrows
-UPDATE ingredients SET suggested_at = sqlc.arg(suggested_at)
-WHERE id = sqlc.arg(id) AND household_id = sqlc.arg(owner);
-
--- name: UnsuggestIngredient :execrows
-UPDATE ingredients SET suggested_at = NULL
-WHERE id = sqlc.arg(id) AND household_id = sqlc.arg(owner);
-
--- ListSuggestedIngredients is the operator's review queue. It selects no
--- household: the operator sees what is suggested, not who suggested it.
--- name: ListSuggestedIngredients :many
-SELECT id, household_id, name, aisle, density_g_per_ml, usda_fdc_id, reviewed, suggested_at
-FROM ingredients
-WHERE suggested_at IS NOT NULL AND household_id IS NOT NULL
-ORDER BY suggested_at, name;
-
--- name: ListSuggestedIngredientAliases :many
-SELECT a.ingredient_id, a.alias FROM ingredient_aliases a
-JOIN ingredients i ON i.id = a.ingredient_id
-WHERE i.suggested_at IS NOT NULL AND i.household_id IS NOT NULL AND a.household_id = i.household_id
-ORDER BY a.alias;
-
 -- ListPromotionDuplicates returns the overlay entries, of any household, that
 -- duplicate ingredient id: the entry's normalised name or one of its own
 -- aliases equals its name or one of its aliases (ADR-00018).
@@ -146,7 +115,7 @@ WHERE id = ? AND household_id IS NOT NULL;
 UPDATE ingredient_aliases SET household_id = NULL WHERE ingredient_id = ?;
 
 -- GetOverlayIngredient reads an overlay entry whichever household holds it.
--- Only the operator's promotion uses it.
+-- Completion and the operator's decisions use it (ADR-00064).
 -- name: GetOverlayIngredient :one
 SELECT id, household_id, name, aisle, density_g_per_ml, usda_fdc_id, reviewed, suggested_at
 FROM ingredients WHERE id = ? AND household_id IS NOT NULL;

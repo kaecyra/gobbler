@@ -155,18 +155,19 @@ test('accepting makes an independent copy without the sender private data or ove
   await expect(page.locator('body')).not.toContainText('e2e sender private note');
   await expect(page.locator('body')).not.toContainText('e2e sender private comment');
 
-  // The sender's ingredient lands in the recipient's own catalog as unreviewed,
-  // without the sender's alias.
+  // The sender's ingredient lands in the recipient's own catalog, without the
+  // sender's alias, which finds nothing there.
   await page.goto('/catalog');
-  await expect(page.getByTestId('unreviewed')).toContainText('e2e sender fruit');
-  await expect(page.locator('body')).not.toContainText('e2e sender alias');
+  await expect(page.getByTestId('all')).toContainText('e2e sender fruit');
+  await page.goto('/catalog?q=e2e+sender+alias');
+  await expect(page.getByTestId('all-row')).toHaveCount(0);
 
   // The sender still has its own recipe, with its own journal, and no copy of the other's.
   const mine = await dev.newPage();
   await mine.goto(`/recipes/${recipeId}/journal`);
   await expect(mine.locator('body')).toContainText('e2e sender private note');
-  await mine.goto('/catalog');
-  await expect(mine.locator('body')).toContainText('e2e sender alias');
+  await mine.goto('/catalog?q=e2e+sender+alias');
+  await expect(mine.getByTestId('all-row')).toContainText('e2e sender fruit');
 
   // A share is usable once: accepting it again finds nothing.
   expect((await other.request.post(accept)).status()).toBe(404);

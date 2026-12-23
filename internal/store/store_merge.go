@@ -13,6 +13,7 @@ import (
 // its ingredient merge hooks.
 type mergeRegistrar interface {
 	OnIngredientMerge(h catalog.MergeHook)
+	OnUndoableMerge(k catalog.LineKeeper)
 }
 
 // RegisterMergeHooks registers, with the catalog, the hooks that re-point
@@ -25,6 +26,29 @@ func (s *Store) RegisterMergeHooks(c mergeRegistrar) {
 	c.OnIngredientMerge(repointLines)
 	c.OnIngredientMerge(repointRevisions)
 	c.OnIngredientMerge(repointProposals)
+	c.OnUndoableMerge(catalog.LineKeeper{Record: recordLines, Restore: restoreLines})
+}
+
+// recordLines and restoreLines let an automatic merge be undone (ADR-00064).
+func recordLines(ctx context.Context, tx *sql.Tx, changeID, loserID int64) error {
+	err := storedb.New(tx).RecordChangedLines(ctx, storedb.RecordChangedLinesParams{
+		ChangeID: changeID, IngredientID: sql.NullInt64{Int64: loserID, Valid: true},
+	})
+	if err != nil {
+		return fmt.Errorf("record the recipe lines a merge moves: %w", err)
+	}
+	return nil
+}
+
+func restoreLines(ctx context.Context, tx *sql.Tx, changeID, survivorID, restoredID int64) error {
+	err := storedb.New(tx).RestoreChangedLines(ctx, storedb.RestoreChangedLinesParams{
+		RestoredID: sql.NullInt64{Int64: restoredID, Valid: true},
+		SurvivorID: sql.NullInt64{Int64: survivorID, Valid: true}, ChangeID: changeID,
+	})
+	if err != nil {
+		return fmt.Errorf("move recipe lines back: %w", err)
+	}
+	return nil
 }
 
 func repointLines(ctx context.Context, tx *sql.Tx, loserID, winnerID int64) error {

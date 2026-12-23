@@ -10,17 +10,6 @@ import (
 	"database/sql"
 )
 
-const countIngredientLines = `-- name: CountIngredientLines :one
-SELECT COUNT(*) FROM ingredient_lines WHERE ingredient_id = ?
-`
-
-func (q *Queries) CountIngredientLines(ctx context.Context, ingredientID sql.NullInt64) (int64, error) {
-	row := q.db.QueryRowContext(ctx, countIngredientLines, ingredientID)
-	var count int64
-	err := row.Scan(&count)
-	return count, err
-}
-
 const countRecipesByIngredient = `-- name: CountRecipesByIngredient :many
 SELECT l.ingredient_id AS ingredient_id, COUNT(DISTINCT c.recipe_id) AS recipes
 FROM ingredient_lines l
@@ -58,4 +47,19 @@ func (q *Queries) CountRecipesByIngredient(ctx context.Context, householdID int6
 		return nil, err
 	}
 	return items, nil
+}
+
+const countRecipesUsingIngredient = `-- name: CountRecipesUsingIngredient :one
+SELECT COUNT(DISTINCT c.recipe_id) FROM ingredient_lines l
+JOIN components c ON c.household_id = l.household_id AND c.id = l.component_id
+WHERE l.ingredient_id = ?
+`
+
+// CountRecipesUsingIngredient is how many recipes, of any household, use one
+// ingredient. Only the operator's pages read it.
+func (q *Queries) CountRecipesUsingIngredient(ctx context.Context, ingredientID sql.NullInt64) (int64, error) {
+	row := q.db.QueryRowContext(ctx, countRecipesUsingIngredient, ingredientID)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
 }

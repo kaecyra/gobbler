@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/kaecyra/gobbler/internal/catalog/complete"
 	"github.com/kaecyra/gobbler/internal/config"
 	"github.com/kaecyra/gobbler/internal/ingest"
 	"github.com/kaecyra/gobbler/internal/llm"
@@ -323,4 +324,15 @@ func TestOutputTokensIncludeThinking(t *testing.T) {
 	if rec["input_tokens"] != float64(10) || rec["output_tokens"] != float64(25) {
 		t.Errorf("logged input/output tokens = %v/%v, want 10/25 (output includes thinking)", rec["input_tokens"], rec["output_tokens"])
 	}
+}
+
+func TestClassifyContract(t *testing.T) {
+	llmtest.RunClassifyContract(t, func(t *testing.T, env llmtest.Env) complete.Classifier {
+		srv := fakeBackend(t, env.Scenario, nil)
+		p, err := gemini.New(context.Background(), llmConfig(t, env.APIKey, env.Timeout), env.Logger, gemini.WithBaseURL(srv.URL))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return p
+	})
 }

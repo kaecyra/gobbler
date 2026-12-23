@@ -21,34 +21,26 @@ const (
 )
 
 const (
-	nameMessage      = "Enter a name for the ingredient."
-	aisleMessage     = "Enter the aisle this ingredient is found in."
-	densityMessage   = "Enter the density as grams per millilitre, a number above zero, for example 0.53."
-	usdaMessage      = "Enter the USDA FoodData Central id as a whole number above zero."
-	selfMergeMessage = "An ingredient cannot be merged into itself. Choose a different ingredient."
+	nameMessage    = "Enter a name for the ingredient."
+	aisleMessage   = "Enter the aisle this ingredient is found in."
+	densityMessage = "Enter the density as grams per millilitre, a number above zero, for example 0.53."
+	usdaMessage    = "Enter the USDA FoodData Central id as a whole number above zero."
 )
 
-// listView is the catalog page: ingredients awaiting review first, then every
-// ingredient, both narrowed by the filter.
+// listView is the catalog page: every ingredient, narrowed by the filter.
 type listView struct {
-	Query      string
-	Unreviewed []row
-	All        []row
+	Query string
+	All   []row
 	// Total is the number of ingredients before the filter, so an empty
 	// result can say whether the catalog or the filter is what is empty.
 	Total int
 }
 
 type row struct {
-	ID       int64
-	Name     string
-	Aisle    string
-	Aliases  string
-	Reviewed bool
-	// Central marks an entry of the central catalog, which the household
-	// reads and customises but does not own.
-	Central   bool
-	Suggested bool
+	ID      int64
+	Name    string
+	Aisle   string
+	Aliases string
 	// Recipes is how many of the household's recipes use the ingredient.
 	Recipes int64
 }
@@ -66,12 +58,11 @@ func (r row) UsedIn() string {
 
 // newListView builds the page. uses holds the household's recipe count per
 // ingredient id; an ingredient missing from it is unused.
-func newListView(query string, unreviewed, all []apicatalog.Ingredient, uses map[int64]int64) listView {
+func newListView(query string, all []apicatalog.Ingredient, uses map[int64]int64) listView {
 	return listView{
-		Query:      query,
-		Unreviewed: rowsOf(filter(unreviewed, query), uses),
-		All:        rowsOf(filter(all, query), uses),
-		Total:      len(all),
+		Query: query,
+		All:   rowsOf(filter(all, query), uses),
+		Total: len(all),
 	}
 }
 
@@ -95,8 +86,7 @@ func filter(in []apicatalog.Ingredient, query string) []apicatalog.Ingredient {
 func rowsOf(in []apicatalog.Ingredient, uses map[int64]int64) []row {
 	out := make([]row, len(in))
 	for n, i := range in {
-		out[n] = row{ID: i.ID, Name: i.Name, Aisle: i.Aisle, Aliases: strings.Join(i.Aliases, ", "), Reviewed: i.Reviewed, Central: i.Central, Suggested: i.Suggested,
-			Recipes: uses[i.ID]}
+		out[n] = row{ID: i.ID, Name: i.Name, Aisle: i.Aisle, Aliases: strings.Join(i.Aliases, ", "), Recipes: uses[i.ID]}
 	}
 	return out
 }
@@ -112,10 +102,8 @@ type formView struct {
 	USDAID   string
 	Reviewed bool
 	// Central: the entry belongs to the central catalog, so only its aliases
-	// and aisle can be changed here. Suggested: the household has flagged its
-	// own entry for the operator to promote.
-	Central   bool
-	Suggested bool
+	// and aisle can be changed here.
+	Central bool
 	// Curator: the operator is editing the central entry itself, so its name
 	// and density can be changed too. Its USDA id stays as it is.
 	Curator  bool
@@ -126,7 +114,7 @@ type formView struct {
 
 func formFrom(in apicatalog.Ingredient) formView {
 	f := formView{ID: in.ID, Name: in.Name, Aisle: in.Aisle, Aliases: strings.Join(in.Aliases, "\n"), Reviewed: in.Reviewed,
-		Central: in.Central, Suggested: in.Suggested}
+		Central: in.Central}
 	if in.DensityGPerML != nil {
 		f.Density = strconv.FormatFloat(*in.DensityGPerML, 'g', -1, 64)
 	}
@@ -214,41 +202,14 @@ func aislesOf(all []apicatalog.Ingredient) []string {
 	return slices.Compact(out)
 }
 
-// chooserView is the first merge step: pick the ingredient to keep.
-type chooserView struct {
-	Source  apicatalog.Ingredient
-	Targets []apicatalog.Ingredient
-	Problem string
-}
-
-func newChooserView(src apicatalog.Ingredient, all []apicatalog.Ingredient, problem string) chooserView {
-	v := chooserView{Source: src, Problem: problem}
-	for _, i := range all {
-		if i.ID != src.ID {
-			v.Targets = append(v.Targets, i)
-		}
-	}
-	return v
-}
-
-// confirmView is the second merge step: what the merge will do.
-type confirmView struct {
-	Source, Target apicatalog.Ingredient
-	// Uses is the number of rows the merge re-points, as summed by the catalog
-	// over every table that references the ingredient: recipe lines and shopping
-	// rows. The counters are not told apart.
-	Uses int64
-}
-
 // formFromRequest reads the edit form of ingredient id from a parsed request.
 func formFromRequest(id int64, r *http.Request) formView {
 	return formView{
-		ID:       id,
-		Name:     r.PostForm.Get("name"),
-		Aisle:    r.PostForm.Get("aisle"),
-		Aliases:  r.PostForm.Get("aliases"),
-		Density:  r.PostForm.Get("density"),
-		USDAID:   r.PostForm.Get("usda_id"),
-		Reviewed: r.PostForm.Get("reviewed") != "",
+		ID:      id,
+		Name:    r.PostForm.Get("name"),
+		Aisle:   r.PostForm.Get("aisle"),
+		Aliases: r.PostForm.Get("aliases"),
+		Density: r.PostForm.Get("density"),
+		USDAID:  r.PostForm.Get("usda_id"),
 	}
 }

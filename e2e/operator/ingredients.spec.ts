@@ -11,7 +11,7 @@ import { expectTapTargets } from '../fixtures/tap';
 // Central ingredients (ADR-00018, Catalog): the operator is the only curator of
 // the central layer and edits a central entry's name, aliases, aisle and
 // density. This spec seeds its own data directory (ingredients/seed/main.go)
-// and starts its own gobbler on it, as the promotion spec does. DEV is an
+// and starts its own gobbler on it, as the new ingredients spec does. DEV is an
 // operator here as well as a member of the dev household, so the edits run as
 // an operator whose household is on the request: they must change the central
 // entry every household reads, not the dev household's own aisle and aliases.
@@ -155,9 +155,10 @@ test.describe('the operator', () => {
         const rows = p.getByTestId('all-row');
         await expect(rows, who).toHaveCount(1);
         await expect(rows, who).toContainText('e2e saffron strands');
-        await expect(rows, who).toContainText('baking');
-        await expect(rows, who).toContainText('e2e kesar');
-        await expect(rows.getByTestId('central-badge'), who).toBeVisible();
+        await expect(rows, who).toContainText('Baking');
+        // The new alias finds it too.
+        await p.goto('/catalog?q=e2e+kesar');
+        await expect(rows, who).toHaveCount(1);
       } finally {
         await ctx.close();
       }

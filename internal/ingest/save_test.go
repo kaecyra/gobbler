@@ -75,13 +75,18 @@ func TestSavePastedTextCreatesProposalsUnreviewedOnlyOnSave(t *testing.T) {
 	if len(d.Proposed) == 0 {
 		t.Fatal("fixture should propose ingredients")
 	}
-	if unrev, err := e.catalog.ListUnreviewedIngredients(e.ctx); err != nil || len(unrev) != 0 {
-		t.Fatalf("after ingest: unreviewed ingredients %v, err %v", unrev, err)
+	if queued, err := e.catalog.QueuedIngredients(e.ctx); err != nil || len(queued) != 0 {
+		t.Fatalf("after ingest: queued ingredients %v, err %v", queued, err)
 	}
 
 	saved, err := e.saver().Save(e.ctx, confirm(t, d))
 	if err != nil {
 		t.Fatalf("Save: %v", err)
+	}
+	// Saving queues each new one for completion and waits for nothing
+	// (ADR-00064).
+	if queued, err := e.catalog.QueuedIngredients(e.ctx); err != nil || len(queued) == 0 || len(queued) != len(saved.NewIngredients) {
+		t.Errorf("after save: queued %v, err %v, want the %d new ingredients", queued, err, len(saved.NewIngredients))
 	}
 	if len(saved.NewIngredients) != len(d.Proposed) {
 		t.Errorf("created %d ingredients for %d proposals", len(saved.NewIngredients), len(d.Proposed))

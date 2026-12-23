@@ -14,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/kaecyra/gobbler/internal/catalog/complete"
 	"github.com/kaecyra/gobbler/internal/config"
 	"github.com/kaecyra/gobbler/internal/ingest"
 	"github.com/kaecyra/gobbler/internal/llm"
@@ -68,7 +69,12 @@ func wire(sc llmtest.Scenario, seen *captured) http.Handler {
 			_, _ = io.WriteString(w, `{"type":"error","error":{"type":"overloaded_error","message":"overloaded"}}`)
 		default:
 			w.Header().Set("Content-Type", "application/json")
-			_, _ = io.WriteString(w, message(sc.Payload, "tool_use", sc.Input, sc.Output))
+			answer := message(sc.Payload, "tool_use", sc.Input, sc.Output)
+			if tools, _ := body["tools"].([]any); len(tools) == 1 {
+				// Call the one tool the request offers.
+				answer = strings.Replace(answer, "record_recipe", tools[0].(map[string]any)["name"].(string), 1)
+			}
+			_, _ = io.WriteString(w, answer)
 		}
 	})
 }
@@ -381,4 +387,16 @@ func TestEquipmentInSchemaAndContext(t *testing.T) {
 	if !strings.Contains(string(sys), "equipment") {
 		t.Errorf("the system prompt does not mention equipment: %s", sys)
 	}
+}
+
+func TestClassifyContract(t *testing.T) {
+	llmtest.RunClassifyContract(t, func(t *testing.T, env llmtest.Env) complete.Classifier {
+		srv := httptest.NewServer(wire(env.Scenario, &captured{}))
+		t.Cleanup(srv.Close)
+		p, err := claude.New(context.Background(), llmConfig(t, env.APIKey, env.Timeout), env.Logger, claude.WithBaseURL(srv.URL))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return p
+	})
 }

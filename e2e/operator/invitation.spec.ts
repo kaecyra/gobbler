@@ -40,10 +40,10 @@ test.describe('the operator', () => {
     await expect(page.getByTestId('pending-invitation').filter({ hasText: email })).toHaveCount(1);
   });
 
-  test('reaches the promotion suggestions from the invitations page', async ({ page }) => {
+  test('reaches the new ingredients from the invitations page', async ({ page }) => {
     await page.goto('/operator/invitations');
-    await page.getByRole('navigation', { name: 'Operator' }).getByRole('link', { name: 'Suggested ingredients' }).click();
-    await expect(page).toHaveURL(/\/operator\/promotions\/?$/);
+    await page.getByRole('navigation', { name: 'Operator' }).getByRole('link', { name: 'New ingredients' }).click();
+    await expect(page).toHaveURL(/\/operator\/new-ingredients\/?$/);
     await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
   });
 
@@ -109,8 +109,8 @@ test.describe('a member who is not an operator, and a non-member', () => {
       await page.goto('/operator/invitations');
       await expect(page.locator('body')).not.toContainText('Pending invitations');
       await expect(page.getByRole('navigation', { name: 'Operator' })).toHaveCount(0);
-      await expect(page.getByRole('link', { name: 'Suggested ingredients' })).toHaveCount(0);
-      expect(await page.locator('a[href^="/operator/promotions"]').count()).toBe(0);
+      await expect(page.getByRole('link', { name: 'New ingredients' })).toHaveCount(0);
+      expect(await page.locator('a[href^="/operator/new-ingredients"]').count()).toBe(0);
       await ctx.close();
     });
   }

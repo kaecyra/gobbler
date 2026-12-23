@@ -29,7 +29,11 @@ glitch is cosmetic.
   ingestion or from an agent over MCP
   ([ADR-00006](./docs/adr/00006-rule-first-ingestion.md),
   [ADR-00053](./docs/adr/00053-photo-vision-transcription.md),
-  [ADR-00034](./docs/adr/00034-mcp-server.md)).
+  [ADR-00034](./docs/adr/00034-mcp-server.md)). One exception: a new
+  ingredient the LLM is sure is an existing one is merged into it, which
+  changes the ingredient a saved recipe's line points at and nothing else, and
+  the operator can undo it
+  ([ADR-00064](./docs/adr/00064-new-ingredients-complete-themselves.md)).
 - **No third-party trackers, analytics, ads or remotely loaded scripts.**
   Frontend assets are embedded in the binary. The one exception is a recipe's
   YouTube player, loaded only when its play button is pressed

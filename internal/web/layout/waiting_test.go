@@ -25,11 +25,11 @@ func renderNav(ctx context.Context, t *testing.T) string {
 // that entry asks for the count.
 func TestNavShowsTheWaitingDraftsBadge(t *testing.T) {
 	calls := 0
-	count := func(n int) WaitingDrafts {
+	count := func(n int) func(context.Context) int {
 		return func(context.Context) int { calls++; return n }
 	}
 
-	got := renderNav(WithWaitingDrafts(context.Background(), count(3)), t)
+	got := renderNav(WithWaiting(context.Background(), WaitingDrafts, count(3)), t)
 	if calls != 1 {
 		t.Errorf("counted %d times, want once", calls)
 	}
@@ -41,12 +41,12 @@ func TestNavShowsTheWaitingDraftsBadge(t *testing.T) {
 			t.Errorf("nav missing %q", want)
 		}
 	}
-	if !strings.Contains(renderNav(WithWaitingDrafts(context.Background(), count(1)), t), `aria-label="Add recipe, 1 draft waiting for review"`) {
+	if !strings.Contains(renderNav(WithWaiting(context.Background(), WaitingDrafts, count(1)), t), `aria-label="Add recipe, 1 draft waiting for review"`) {
 		t.Error("one draft is not named in the singular")
 	}
 
 	for name, ctx := range map[string]context.Context{
-		"zero":     WithWaitingDrafts(context.Background(), count(0)),
+		"zero":     WithWaiting(context.Background(), WaitingDrafts, count(0)),
 		"no count": context.Background(),
 	} {
 		got := renderNav(ctx, t)

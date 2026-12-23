@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/kaecyra/gobbler/internal/catalog"
 	"github.com/kaecyra/gobbler/internal/ingest/extract"
 	"github.com/kaecyra/gobbler/internal/parse"
 	"github.com/kaecyra/gobbler/internal/quantity"
@@ -301,7 +302,7 @@ func normalizeName(s string) string {
 
 // proposedAisle files a proposed ingredient until it is reviewed. It is the
 // shopping list's own name for "no aisle" (see the test that pins them).
-const proposedAisle = "uncategorised"
+const proposedAisle = catalog.Uncategorised
 
 func stated(s string, confidence float64) Field[string] {
 	s = strings.TrimSpace(s)

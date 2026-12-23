@@ -140,7 +140,6 @@ const PROBES: Probe[] = [
   own('GET', '/household'),
   own('GET', '/ingest'),
   own('GET', '/ingest/photo'),
-  hidden('GET', (i) => `/catalog/merge?source=${i.ingredient}&target=1`),
 
   // Operator pages, the deployment page among them, are refused to both: neither is an operator.
   refusedToBoth('GET', () => '/operator/settings'),
@@ -152,9 +151,11 @@ const PROBES: Probe[] = [
   refusedToBoth('POST', () => '/operator/settings/features/signup'),
   refusedToBoth('GET', () => '/operator'),
   refusedToBoth('GET', () => '/operator/invitations'),
-  refusedToBoth('GET', () => '/operator/promotions'),
-  refusedToBoth('GET', (i) => `/operator/promotions/${i.promotion}`),
-  refusedToBoth('POST', (i) => `/operator/promotions/${i.promotion}`),
+  refusedToBoth('GET', () => '/operator/new-ingredients'),
+  refusedToBoth('POST', (i) => `/operator/new-ingredients/${i.ingredient}/add`),
+  refusedToBoth('POST', (i) => `/operator/new-ingredients/${i.ingredient}/same`),
+  refusedToBoth('POST', (i) => `/operator/new-ingredients/${i.ingredient}/separate`),
+  refusedToBoth('POST', () => '/operator/new-ingredients/changes/1/undo'),
   refusedToBoth('GET', () => '/operator/equipment'),
   refusedToBoth('POST', () => '/operator/equipment/1/sized'),
   refusedToBoth('GET', () => '/operator/ingredients'),
@@ -203,10 +204,6 @@ const PROBES: Probe[] = [
   // Catalog.
   hidden('GET', (i) => `/catalog/${i.ingredient}`),
   hidden('POST', (i) => `/catalog/${i.ingredient}`, () => ({ name: 'hijacked fruit', aisle: 'produce' })),
-  hidden('POST', (i) => `/catalog/${i.ingredient}/reviewed`),
-  hidden('POST', (i) => `/catalog/${i.ingredient}/suggest`),
-  hidden('POST', (i) => `/catalog/${i.ingredient}/unsuggest`),
-  hidden('POST', () => '/catalog/merge', (i) => ({ source: String(i.ingredient), target: '1' })),
 
   // Shopping.
   hidden('GET', (i) => `/shopping/${i.list}`),

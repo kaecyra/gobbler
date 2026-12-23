@@ -18,6 +18,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/kaecyra/gobbler/internal/catalog/complete"
 	"github.com/kaecyra/gobbler/internal/config"
 	"github.com/kaecyra/gobbler/internal/household"
 	"github.com/kaecyra/gobbler/internal/ingest"
@@ -39,7 +40,14 @@ type Recorder interface {
 	Record(ctx context.Context, c llmusage.Call) error
 }
 
-// Router implements ingest.Provider and ingest.Availability over the saved
+// backend is what each provider package offers.
+type backend interface {
+	ingest.Provider
+	complete.Classifier
+}
+
+// Router implements ingest.Provider, complete.Classifier and
+// ingest.Availability over the saved
 // settings. It holds no per-call state and is safe for concurrent use.
 type Router struct {
 	settings llm.Reader
@@ -50,7 +58,7 @@ type Router struct {
 }
 
 var (
-	_ ingest.Provider     = (*Router)(nil)
+	_ backend             = (*Router)(nil)
 	_ ingest.Availability = (*Router)(nil)
 )
 
@@ -105,7 +113,7 @@ func (r *Router) Available(ctx context.Context, task ingest.Task) bool {
 
 // provider builds the provider the task names from the settings saved now, and
 // returns those settings.
-func (r *Router) provider(ctx context.Context, task llm.Task) (ingest.Provider, llm.Settings, error) {
+func (r *Router) provider(ctx context.Context, task llm.Task) (backend, llm.Settings, error) {
 	s, err := llm.Load(ctx, r.settings, task)
 	if errors.Is(err, llm.ErrNotConfigured) {
 		return nil, s, fmt.Errorf("%w: %w", ingest.ErrNoProvider, err)
@@ -113,7 +121,7 @@ func (r *Router) provider(ctx context.Context, task llm.Task) (ingest.Provider, 
 	if err != nil {
 		return nil, s, fmt.Errorf("load %s LLM settings: %w", task, err)
 	}
-	var p ingest.Provider
+	var p backend
 	switch s.Provider {
 	case llm.ProviderClaude:
 		p, err = claude.New(ctx, s, r.log, r.claude...)
@@ -194,6 +202,21 @@ func (r *Router) Transcribe(ctx context.Context, req ingest.TranscribeRequest) (
 		return err
 	})
 	return text, err
+}
+
+// ClassifyIngredients judges new ingredients with the text task's provider
+// (ADR-00064).
+func (r *Router) ClassifyIngredients(ctx context.Context, req complete.Request) (complete.Answer, error) {
+	p, s, err := r.provider(ctx, llm.TaskText)
+	if err != nil {
+		return complete.Answer{}, err
+	}
+	var out complete.Answer
+	err = r.call(ctx, llm.TaskText, s, func(ctx context.Context) (err error) {
+		out, err = p.ClassifyIngredients(ctx, req)
+		return err
+	})
+	return out, err
 }
 
 // ErrNoKey means the provider's API key is unset or unreadable, so there is

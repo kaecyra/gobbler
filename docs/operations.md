@@ -134,7 +134,7 @@ household without an invitation addressed to their email.
 
 The **operator** is whoever `GOBBLER_OPERATOR_EMAILS` lists (comma-separated).
 An operator email reaches the operator's pages under `/operator`: an overview,
-household invitations, suggested ingredients, the central ingredients, the
+household invitations, new ingredients, the central ingredients, the
 equipment catalog and the deployment page (`/operator/settings`: backup,
 storage and health), without being
 a member of any household; a member
@@ -632,6 +632,7 @@ The page names each task by its label; the name in the first column is the
 | `sweeps` | Draft and picture clean-up | Every hour | none | Expires old pending proposals and deletes finished ones with their unattached snapshots and picture candidates ([ADR-00035](./adr/00035-reviewing-agent-recipe-edits.md), [ADR-00039](./adr/00039-recipe-pictures.md)), then deletes offered pictures past their lifetime ([ADR-00051](./adr/00051-edit-page-picture-picker.md)) | `expired`, `deleted`, `pictures` |
 | `price-sync` | LLM price sync | Every 24 hours; an hour after a run that failed or had no model to price | `GOBBLER_OPENROUTER_URL` | Syncs model prices from OpenRouter ([LLM usage and cost](#llm-usage-and-cost)) | `wanted`, `listed`, `priced` |
 | `catalog-densities` | Ingredient densities | Every 24 hours | none | Fills missing densities from the FoodData Central extract in the binary, in the central catalog and in each household's own ingredients ([Ingredient densities](#ingredient-densities)) | `densities_filled`, `ingredients_filled`, `ingredients_matched`, `foods_checked`, `foods_unmatched`, `households_checked`, `household_densities_filled` |
+| `ingredient-completion` | New ingredients | Every hour, and within seconds of a new ingredient | the text task's LLM provider, on the Deployment page | Judges the new ingredients recipes brought in ([New ingredients](#new-ingredients)) | `added`, `merged`, `waiting`, `failed` |
 
 - One task runs at a time. A task that comes due while another runs waits its
   turn, and a task never runs twice at once.
@@ -679,6 +680,32 @@ belong to the deployment's monitoring setup, not to gobbler: nothing is
 configured on the Deployment page. A task shows `never` from a fresh deploy
 until its first run, so a daily task's monitor alerts for up to a day after one.
 The backup's `backup` and `backup_last_success` entries are still reported.
+
+### New ingredients
+
+An ingredient the catalog lacks is queued when a recipe creates it, and
+`ingredient-completion` finishes it
+([ADR-00064](./adr/00064-new-ingredients-complete-themselves.md)). It asks the
+text task's LLM for the aisle, the USDA food, from up to 40 candidates out of
+the extract below, and whether the ingredient is one the central catalog already
+has. The density is the extract's for the chosen food.
+
+- What the LLM is sure of is added to the central catalog, or merged into the
+  ingredient it already is. Both are listed on `/operator/new-ingredients`, where
+  a merge can be undone.
+- What it is not sure of waits on that page for the operator, and the menu shows
+  how many are waiting.
+- A failed call, or an answer that names something it was not offered, counts
+  against each ingredient in it. After three an ingredient waits for the
+  operator with nothing filled in. A run whose call failed is recorded as failed.
+- With no provider set for the text task nothing is judged: the ingredients stay
+  queued, are shown as waiting, and are judged at the next run once a provider is
+  set. A suspended household's ingredients stay queued until the suspension is
+  lifted.
+
+Each call sends the new ingredients' names and the names of the central
+ingredients, and is on the LLM usage page as a text call of the household the
+ingredients came from.
 
 ### Ingredient densities
 
