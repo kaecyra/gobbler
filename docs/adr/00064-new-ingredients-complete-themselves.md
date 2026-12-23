@@ -81,19 +81,36 @@ extract's own for the chosen food.
 
 An ingredient whose completion has failed three times waits for the operator
 with nothing filled in. With no text provider set, ingredients stay queued and
-the operator sees them as waiting.
+the operator sees them as waiting. A call refused because the household is
+suspended is not a failure: its ingredients stay queued, do not reach the
+operator, and complete once it is unsuspended.
 
 Completion never touches a value a person set, and an ingredient a person edited
 while it was queued is left as they made it.
 
+An automatic add merges other households' duplicates as a promotion does
+(ADR-00018, Promotion), but only those no person has reviewed or edited. Any
+other duplicate stays in its household's overlay, where matching finds it before
+the central entry. When the operator adds a waiting ingredient, every duplicate
+is merged and the operator sees the count first, as today.
+
 ### Undo
 
-An automatic merge records the ingredient it removed and the recipe lines it
-moved. Undo restores that ingredient to its household and moves back the lines
-that still point at the surviving one. It then waits for the operator and is not
-merged automatically again. A recipe saved since the merge, and past revisions,
-keep the surviving ingredient. A recipe line's original wording is never changed
-by a merge or an undo.
+An automatic merge into a central ingredient records the ingredient it removed
+with its aliases, the recipe lines it moved, and the aliases it gave the
+surviving one. Undo restores that ingredient to its household with its name and
+aliases, takes the recorded aliases off the surviving one, and moves back the
+lines that still point at it. The restored ingredient then waits for the
+operator and is not merged automatically again.
+
+Everything else that points at the surviving ingredient stays with it: recipes
+saved since the merge, past revisions, pending proposals, shopping items and
+their checks, and the pantry. A pantry row or check dropped because the
+surviving ingredient already had one is not brought back. A recipe line's
+original wording is never changed by a merge or an undo.
+
+An automatic add cannot be undone, and neither can the duplicates it merged. The
+operator corrects the central entry with Edit.
 
 ### Where people see it
 
@@ -116,18 +133,32 @@ central one. A name can therefore become visible to every household before a
 person has seen it. The plain-grocery-item judgement is the guard, and it is
 the model's.
 
+It also widens what ADR-00018 (Invitations) and
+[ADR-00062](00062-operator-household-list.md) let the operator see. The New
+ingredients page shows ingredients no household suggested, with their recipe
+counts, and the unsure ones are the likeliest to be personal names. It does not
+say which household an ingredient belongs to, and shows no recipe.
+
+ADR-00018 merged duplicates automatically because the operator reviewed every
+promotion first. An automatic add has no such review, so it merges only
+duplicates that hold nothing a person entered.
+
 It amends [ADR-00008](00008-ingredient-catalog.md): the catalog page no longer
 lists unreviewed ingredients for cleanup. It amends ADR-00061: an FDC food may
-be chosen by the LLM from the shortlist, which that ADR's rejection of looser
-automatic matching did not consider, because there nobody would have seen a
-wrong match.
+be chosen by the LLM from the shortlist. That ADR rejected looser automatic
+matching because it can attach a wrong density without anyone seeing it. Here no
+sure answer gave a wrong density in the test above, and every automatic add is
+listed for the operator with its density and Edit.
 
 It makes one exception to the boundary that LLM output never changes a recipe
 without the review screen ([ADR-00006](00006-rule-first-ingestion.md)): a sure
-merge changes which ingredient a line points at, and nothing else.
+merge changes which ingredient a saved recipe's lines, its past revisions and
+its pending proposals point at, and nothing else in them. Outside recipes, it
+moves the household's shopping items, checks and pantry row to the surviving
+ingredient.
 
-Ingestion stays deterministic. Completion runs after the recipe is saved and
-changes no draft.
+Ingestion stays deterministic. Completion runs after the recipe is saved, and
+the only change it makes to a waiting draft is the ingredient a merge moves.
 
 **Obligations:**
 
@@ -138,17 +169,27 @@ changes no draft.
 3. A test shows an ingredient's density equals the extract's for the chosen
    food, and that an answer naming a food, aisle or ingredient outside its list
    changes nothing.
-4. Tests cover each row of the outcome table, three failures, no provider, a
-   suspended household, and an ingredient edited while queued.
+4. Tests cover each row of the outcome table, three failures, no provider, and
+   an ingredient edited while queued. A test shows a suspended household's
+   ingredients stay queued with no failure counted, and complete after it is
+   unsuspended.
 5. A test merges and undoes, and shows the moved lines return, a line edited
-   since does not, and the ingredient is not merged automatically again.
+   since does not, and the ingredient is not merged automatically again. It also
+   shows the restored name and aliases match the restored ingredient and no
+   longer the surviving one, and that the pantry row, shopping items, checks and
+   pending proposals stay with the surviving one.
 6. The shortlist is a pure function, and a test pins that it holds the curated
    food for at least 83 of the seed's 85 linked ingredients.
 7. An e2e test shows the count on the operator's menu, a decision made on the
    New ingredients page, and a household catalog with no review controls.
 8. The household routes for reviewed, suggest, unsuggest and merge are removed.
 9. `AGENTS.md`'s LLM boundary names the exception and links here. ADR-00006,
-   ADR-00008, ADR-00018 and ADR-00061 each carry an amendment note pointing
-   here, and `README.md`'s index marks them.
+   ADR-00008, ADR-00018 (at Catalog, Promotion and the operator paragraph),
+   ADR-00061 and ADR-00062 each carry an amendment note pointing here, and
+   `README.md`'s index marks them.
 10. `docs/operations.md` lists the task, and `docs/ui/design.md` describes the
     New ingredients page and the count.
+11. A test shows an automatic add merges another household's unreviewed duplicate
+    and leaves a reviewed or edited one unchanged, with its density, in that
+    household's overlay.
+12. A test shows the New ingredients page names no household and no recipe.

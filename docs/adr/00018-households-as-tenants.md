@@ -216,6 +216,10 @@ Before promoting, the operator sees how many duplicates will be merged. The
 operator does not see which households they belong to. This is the one case
 where a merge reaches beyond the household that started it.
 
+> Amended by [ADR-00064](00064-new-ingredients-complete-themselves.md): an automatic
+> promotion has no operator review, so it merges only duplicates no person has
+> reviewed or edited.
+
 ### Members
 
 Every member of a household has the same powers. Any member can:
@@ -290,6 +294,11 @@ state that affects every other household.
 > name, created date, founder, member and recipe counts, LLM cost, last activity
 > and an operator-only note, and can rename, suspend and delete a household. They
 > still show no household content.
+
+> Amended by [ADR-00064](00064-new-ingredients-complete-themselves.md): the operator
+> also sees, and decides on, the household ingredients the LLM is unsure of,
+> though no household suggested them, with their recipe counts. The page does not
+> say which household an ingredient belongs to.
 
 ### Todoist
 

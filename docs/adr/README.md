@@ -76,7 +76,7 @@ index below in the same commit.
 | [00059](00059-llm-call-records-deleted-with-household.md) | A household's LLM call records are deleted with the household | Accepted |
 | [00060](00060-recipe-share-links.md) | A recipe can be shared by a link that anyone can open for 30 days | Amended by [00062](00062-operator-household-list.md) |
 | [00061](00061-maintenance-tasks.md) | Recurring maintenance runs as tasks in one in-app runner, and ingredient densities ship in the binary | Amended by [00063](00063-health-check-reports-maintenance-tasks.md), [00064](00064-new-ingredients-complete-themselves.md) |
-| [00062](00062-operator-household-list.md) | The operator sees every household, and can rename, suspend and delete one | Accepted |
+| [00062](00062-operator-household-list.md) | The operator sees every household, and can rename, suspend and delete one | Amended by [00064](00064-new-ingredients-complete-themselves.md) |
 | [00063](00063-health-check-reports-maintenance-tasks.md) | The health check reports every maintenance task, and monitoring polls it instead of gobbler pushing | Accepted |
 | [00064](00064-new-ingredients-complete-themselves.md) | A new ingredient completes itself, and only one the LLM is unsure of reaches a person | Accepted |
 
