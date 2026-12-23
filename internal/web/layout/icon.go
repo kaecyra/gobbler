@@ -49,6 +49,7 @@ const (
 	IconMore     IconName = "more"
 	IconNone     IconName = "none"
 	IconPencil   IconName = "pencil"
+	IconPhone    IconName = "phone"
 	IconPlus     IconName = "plus"
 	IconPlusBare IconName = "plus-bare"
 	IconPot      IconName = "pot"
@@ -105,6 +106,7 @@ var glyphs = map[IconName]glyph{
 	IconNone:     {body: `<rect x="4" y="5" width="16" height="14" rx="2"></rect><path d="M4 19 20 5"></path>`},
 	IconPencil:   {body: `<path d="M12 20h9"></path><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"></path>`, stroke: "2", size: 20},
 	IconPlusBare: {body: `<path d="M12 5v14M5 12h14"></path>`, stroke: "2"},
+	IconPhone:    {body: `<rect x="6.5" y="2.5" width="11" height="19" rx="2.5"></rect><path d="M10.5 18.5h3"></path>`},
 	IconPlus:     {body: `<rect x="4" y="4" width="16" height="16" rx="3"></rect><path d="M12 8.5v7M8.5 12h7"></path>`},
 	IconPot:      {body: `<path d="M4 11h16v6a3 3 0 0 1-3 3H7a3 3 0 0 1-3-3zM2 11h2M20 11h2M9 7.5c0-1 1-1.5 1-2.5M14 7.5c0-1 1-1.5 1-2.5"></path>`, stroke: "1.9"},
 	IconRetry:    {body: `<path d="M20 11a8 8 0 1 0-2.3 5.7M20 5v6h-6"></path>`, stroke: "1.8"},

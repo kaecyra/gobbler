@@ -387,6 +387,13 @@ equipment review was linked from nowhere.
   same page with the choice in `?group=recipe`. By aisle is the default. By
   recipe shows each recipe's own share of a merged line; hand-added items sit
   in a last "Added by hand" group.
+- **Shopping list phone view:** a phone icon at the right of the list's name,
+  a filled red box when on, links between the list and its phone view. On a
+  phone a list opens in the phone view. Turning it off, Edit, or submitting a
+  form on the list holds for the rest of the browser tab.
+- **Printed shopping list:** the Print button prints the list's name and the
+  unticked items with their amounts, in two columns and the grouping on
+  screen, with no header, forms or ticked items. Paper is always light.
 - **Editor save bar:** Save and Cancel sit in a bar stuck to the bottom of the
   viewport while the form scrolls, above the bottom tab bar on a phone.
 - **Parts:** every page calls a recipe component a "part" (Add a part, Part 2
