@@ -13,7 +13,7 @@ import (
 
 	"github.com/kaecyra/gobbler/internal/catalog"
 	"github.com/kaecyra/gobbler/internal/catalog/usda"
-	"github.com/kaecyra/gobbler/internal/db"
+	"github.com/kaecyra/gobbler/internal/db/dbtest"
 	"github.com/kaecyra/gobbler/internal/household"
 	"github.com/kaecyra/gobbler/internal/quantity"
 	"github.com/kaecyra/gobbler/internal/recipe"
@@ -33,15 +33,7 @@ func taskContext(t *testing.T) context.Context {
 
 func migratedTestDB(t *testing.T) *sql.DB {
 	t.Helper()
-	ctx := testContext(t)
-	d, err := db.Open(ctx, serveConfig(t))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = d.Close() })
-	if err := db.Migrate(ctx, d, db.Migrations()); err != nil {
-		t.Fatal(err)
-	}
+	d := dbtest.OpenConfig(t, serveConfig(t))
 	return d
 }
 

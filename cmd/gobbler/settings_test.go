@@ -13,6 +13,7 @@ import (
 
 	"github.com/kaecyra/gobbler/internal/config"
 	"github.com/kaecyra/gobbler/internal/db"
+	"github.com/kaecyra/gobbler/internal/db/dbtest"
 	"github.com/kaecyra/gobbler/internal/settings"
 )
 
@@ -37,14 +38,7 @@ func loadCfg(t *testing.T, dataDir, key string) config.Config {
 
 func migrated(t *testing.T, cfg config.Config) *sql.DB {
 	t.Helper()
-	d, err := db.Open(t.Context(), cfg)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = d.Close() })
-	if err := db.Migrate(t.Context(), d, db.Migrations()); err != nil {
-		t.Fatal(err)
-	}
+	d := dbtest.OpenConfig(t, cfg)
 	return d
 }
 

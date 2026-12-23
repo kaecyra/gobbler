@@ -8,7 +8,7 @@ import (
 	"github.com/kaecyra/gobbler/internal/backup"
 	"github.com/kaecyra/gobbler/internal/catalog/usda"
 	"github.com/kaecyra/gobbler/internal/config"
-	"github.com/kaecyra/gobbler/internal/db"
+	"github.com/kaecyra/gobbler/internal/db/dbtest"
 	"github.com/kaecyra/gobbler/internal/llmusage"
 )
 
@@ -53,14 +53,7 @@ func TestStartMaintenanceListsTheRegisteredTasks(t *testing.T) {
 	ctx := testContext(t)
 	cfg := serveConfig(t)
 	cfg.Backup = config.Backup{Schedule: "03:00", LocalRetention: 1, RemoteRetention: 1}
-	d, err := db.Open(ctx, cfg)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = d.Close() })
-	if err := db.Migrate(ctx, d, db.Migrations()); err != nil {
-		t.Fatal(err)
-	}
+	d := dbtest.OpenConfig(t, cfg)
 	// An OpenRouter that cannot be reached: the price sync due at start-up
 	// has nothing to price and fetches nothing.
 	deps := taskDeps{cfg: cfg, db: d, prices: llmusage.NewSyncer(llmusage.New(d, nil), "http://127.0.0.1:1", nil)}
