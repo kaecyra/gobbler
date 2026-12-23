@@ -68,6 +68,7 @@ func TestCompletionOutcomes(t *testing.T) {
 		"unsure of the aisle":   {unsure(func(g *Guess) { g.AisleSure = false }), OutcomeWaiting},
 		"no aisle fits":         {unsure(func(g *Guess) { g.Aisle = "" }), OutcomeWaiting},
 		"unsure of the food":    {unsure(func(g *Guess) { g.FoodSure = false }), OutcomeWaiting},
+		"sure only of the food": {Guess{Aisle: "produce", FoodID: 777, FoodSure: true}, OutcomeWaiting},
 		"maybe a known one":     {unsure(func(g *Guess) { g.SameSure = false }), OutcomeWaiting},
 		"not a plain grocery":   {unsure(func(g *Guess) { g.Plain = false }), OutcomeWaiting},
 		"unsure that it is one": {unsure(func(g *Guess) { g.PlainSure = false }), OutcomeWaiting},
@@ -101,24 +102,56 @@ func TestCompletionOutcomes(t *testing.T) {
 			if got.Central != added || shared != added || (waiting == 1) == added {
 				t.Errorf("central %v, seen by another household %v, waiting %d; want added = %v", got.Central, shared, waiting, added)
 			}
-			if c.guess.FoodID != 0 && (got.DensityGPerML == nil || *got.DensityGPerML != density || got.USDAID == nil || *got.USDAID != c.guess.FoodID) {
+			if !added && (got.DensityGPerML != nil || got.USDAID != nil) {
+				t.Errorf("while it waits it has food %+v, want none", got)
+			}
+			if added && c.guess.FoodID != 0 && (got.DensityGPerML == nil || *got.DensityGPerML != density || got.USDAID == nil || *got.USDAID != c.guess.FoodID) {
 				t.Errorf("food = %+v, want the food's id and its density", got)
 			}
 		})
 	}
 }
 
-// One food links one ingredient (ADR-00061): a second one gets its density and
-// no link.
+// Obligation 3: a food whose id another ingredient has gives its density and no
+// id, whichever way the new ingredient is settled, and the id stays put.
 func TestAFoodAlreadyLinkedGivesOnlyItsDensity(t *testing.T) {
-	s, _, alpha, _ := twoHouseholds(t)
-	mustIngredient(t, s, Ingredient{Name: "zz paprika", Aisle: "spices", USDAID: i64(777), Reviewed: true})
-	q := arrive(alpha, t, s, "zz smoked paprika")
-	if out, err := s.CompleteIngredient(context.Background(), q, sureNew("spices", 777), f64(0.46)); err != nil || out != OutcomeAdded {
-		t.Fatalf("= %q, %v", out, err)
-	}
-	if got := centralNamed(t, s, "zz smoked paprika"); got.USDAID != nil || got.DensityGPerML == nil || *got.DensityGPerML != 0.46 {
-		t.Errorf("= %+v, want the density and no link", got)
+	ctx := context.Background()
+	unsure := Guess{Aisle: "spices", FoodID: 777, SameSure: true}
+	for name, settle := range map[string]func(s *Store, q Queued) error{
+		"an automatic add": func(s *Store, q Queued) error {
+			_, err := s.CompleteIngredient(ctx, q, sureNew("spices", 777), f64(0.46))
+			return err
+		},
+		"Add to catalog": func(s *Store, q Queued) error {
+			_, err := s.CompleteIngredient(ctx, q, unsure, f64(0.46))
+			return errors.Join(err, s.AddWaitingIngredient(ctx, q.ID, "spices", 777, f64(0.46)))
+		},
+		"Keep private": func(s *Store, q Queued) error {
+			_, err := s.CompleteIngredient(ctx, q, unsure, f64(0.46))
+			return errors.Join(err, s.KeepPrivate(ctx, q.ID, "spices", 777, f64(0.46)))
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			s, _, alpha, _ := twoHouseholds(t)
+			paprika := Ingredient{Name: "zz paprika", Aisle: "spices", USDAID: i64(777), Reviewed: true}
+			owner := mustIngredient(t, s, paprika)
+			// The household has its own holder of the id as well.
+			paprika.Name = "zz my paprika"
+			own := mustIngredientIn(alpha, t, s, paprika)
+			q := arrive(alpha, t, s, "zz smoked paprika")
+			if err := settle(s, q); err != nil {
+				t.Fatal(err)
+			}
+			got, err := s.GetIngredient(alpha, q.ID)
+			if err != nil || got.USDAID != nil || got.DensityGPerML == nil || *got.DensityGPerML != 0.46 {
+				t.Errorf("= %+v, %v, want the density and no id", got, err)
+			}
+			for _, id := range []int64{owner.ID, own.ID} {
+				if in, _ := s.GetIngredient(alpha, id); in.USDAID == nil || *in.USDAID != 777 {
+					t.Errorf("%q lost its id", in.Name)
+				}
+			}
+		})
 	}
 }
 
@@ -344,12 +377,13 @@ func TestKeepPrivateLeavesItToItsHousehold(t *testing.T) {
 	if _, err := s.CompleteIngredient(ctx, q, Guess{Aisle: "condiments & sauces", FoodID: 777, SameSure: true, PlainSure: true}, f64(1.1)); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.KeepPrivate(ctx, q.ID, f64(1.1)); err != nil {
+	if err := s.KeepPrivate(ctx, q.ID, "zz family recipes", 777, f64(1.1)); err != nil {
 		t.Fatal(err)
 	}
 	in, ok, err := s.MatchIngredient(alpha, "zz rosa's sauce")
-	if err != nil || !ok || in.ID != q.ID || in.Central || in.Aisle != "condiments & sauces" || in.DensityGPerML == nil || *in.DensityGPerML != 1.1 {
-		t.Errorf("its household reads %+v, %v, %v, want it with the guesses filled in", in, ok, err)
+	if err != nil || !ok || in.ID != q.ID || in.Central || in.Aisle != "zz family recipes" ||
+		in.DensityGPerML == nil || *in.DensityGPerML != 1.1 || in.USDAID == nil || *in.USDAID != 777 {
+		t.Errorf("its household reads %+v, %v, %v, want the aisle and food on the page", in, ok, err)
 	}
 	if _, ok, _ := s.MatchIngredient(beta, "zz rosa's sauce"); ok {
 		t.Error("another household sees it")
@@ -363,7 +397,7 @@ func TestKeepPrivateLeavesItToItsHousehold(t *testing.T) {
 	if left, _ := s.QueuedIngredients(ctx); len(left) != 0 {
 		t.Errorf("queued again: %+v", left)
 	}
-	if err := s.KeepPrivate(ctx, q.ID, nil); !errors.Is(err, ErrNotFound) {
+	if err := s.KeepPrivate(ctx, q.ID, "", 0, nil); !errors.Is(err, ErrNotFound) {
 		t.Errorf("keeping it private twice = %v, want ErrNotFound", err)
 	}
 	// Another household's sure addition of the same name leaves it be.
@@ -427,7 +461,7 @@ func TestTheOperatorReachesOnlyUnfinishedIngredients(t *testing.T) {
 		"add":      s.AddWaitingIngredient(ctx, private.ID, "x", 0, nil),
 		"merge":    s.MergeWaitingIngredient(ctx, private.ID, onion.ID),
 		"separate": s.KeepSeparate(ctx, private.ID),
-		"private":  s.KeepPrivate(ctx, private.ID, nil),
+		"private":  s.KeepPrivate(ctx, private.ID, "", 0, nil),
 	} {
 		if !errors.Is(err, ErrNotFound) {
 			t.Errorf("%s = %v, want ErrNotFound", name, err)

@@ -21,6 +21,7 @@ import (
 	"github.com/kaecyra/gobbler/internal/household"
 	"github.com/kaecyra/gobbler/internal/quantity"
 	"github.com/kaecyra/gobbler/internal/recipe"
+	"github.com/kaecyra/gobbler/internal/recipe/display"
 	"github.com/kaecyra/gobbler/internal/shopping"
 	"github.com/kaecyra/gobbler/internal/store"
 )
@@ -204,6 +205,51 @@ func TestADensityIsTheExtractsOwn(t *testing.T) {
 	}
 	if len(w.llm.households) != 1 || w.llm.households[0] != w.home.ID {
 		t.Errorf("the call ran for households %v, want %d", w.llm.households, w.home.ID)
+	}
+}
+
+// Obligation 4: while it waits, an ingredient has its guessed aisle and no food,
+// so Weight leaves a cup of it a volume; added, a cup is grams.
+func TestWeightDoesNotConvertAWaitingIngredient(t *testing.T) {
+	w := newWorld(t)
+	bg := context.Background()
+	id := w.arrive(w.ctx, t, "zz red wine vinegar")
+	vinegar := complete.Shortlist("zz red wine vinegar", w.c.Foods, 1)[0]
+	w.llm.judge = func(complete.Item) complete.Judgement {
+		j := sure("oils & vinegars", strconv.FormatInt(vinegar.ID, 10))
+		j.FoodSure = false
+		return j
+	}
+	if rep := w.run(t); rep.Waiting != 1 {
+		t.Fatalf("report = %+v", rep)
+	}
+	opts, err := display.ParseOptions("", "", display.UnitsWeight, recipe.Recipe{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	cup := func() string {
+		t.Helper()
+		l, err := display.NewLineBuilder(w.cat, opts).Build(w.ctx, recipe.IngredientLine{
+			Amount:     quantity.Amount{Qty: quantity.Exact(quantity.Int(1)), Unit: quantity.MustUnit("cup")},
+			Ingredient: recipe.IngredientID(id), Rule: quantity.RuleLinear,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return l.Head
+	}
+	in, err := w.cat.GetIngredient(w.ctx, id)
+	if err != nil || in.Aisle != "oils & vinegars" || in.DensityGPerML != nil || in.USDAID != nil {
+		t.Errorf("waiting = %+v, %v, want the guessed aisle, no food and no density", in, err)
+	}
+	if got := cup(); !strings.Contains(got, "ml") {
+		t.Errorf("a cup of it in Weight = %q, want a volume", got)
+	}
+	if err := w.cat.AddWaitingIngredient(bg, id, in.Aisle, vinegar.ID, &vinegar.DensityGPerML); err != nil {
+		t.Fatal(err)
+	}
+	if got := cup(); !strings.Contains(got, " g") {
+		t.Errorf("a cup of it once added = %q, want grams", got)
 	}
 }
 

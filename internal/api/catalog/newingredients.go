@@ -99,9 +99,6 @@ func (s *Service) OperatorAddIngredient(ctx context.Context, c Caller, id int64,
 	if err != nil {
 		return err
 	}
-	if food == 0 {
-		return s.catalog.AddWaitingIngredient(ctx, id, aisle, 0, nil)
-	}
 	density, err := foodDensity(food)
 	if err != nil {
 		return err
@@ -109,9 +106,12 @@ func (s *Service) OperatorAddIngredient(ctx context.Context, c Caller, id int64,
 	return s.catalog.AddWaitingIngredient(ctx, id, aisle, food, density)
 }
 
-// foodDensity is the shipped extract's density for a food, or ErrInvalid for
-// one it does not hold.
+// foodDensity is the shipped extract's density for a food, nil for food 0, or
+// ErrInvalid for one it does not hold.
 func foodDensity(food int64) (*float64, error) {
+	if food == 0 {
+		return nil, nil
+	}
 	foods, err := usda.ShippedFoods()
 	if err != nil {
 		return nil, fmt.Errorf("read the shipped foods: %w", err)
@@ -124,25 +124,18 @@ func foodDensity(food int64) (*float64, error) {
 }
 
 // OperatorKeepPrivate leaves waiting ingredient id to its household for good,
-// with the guesses filled in.
-func (s *Service) OperatorKeepPrivate(ctx context.Context, c Caller, id int64) error {
+// with the aisle and food as OperatorAddIngredient takes them. The aisle may be
+// empty: something that is not a food has none.
+func (s *Service) OperatorKeepPrivate(ctx context.Context, c Caller, id int64, aisle string, food int64) error {
 	ctx, err := s.central(ctx, c)
 	if err != nil {
 		return err
 	}
-	waiting, err := s.catalog.WaitingIngredients(ctx, true)
+	density, err := foodDensity(food)
 	if err != nil {
 		return err
 	}
-	var density *float64
-	for _, w := range waiting {
-		if w.Ingredient.ID == id && w.Guess.FoodID != 0 {
-			if density, err = foodDensity(w.Guess.FoodID); err != nil {
-				return err
-			}
-		}
-	}
-	return s.catalog.KeepPrivate(ctx, id, density)
+	return s.catalog.KeepPrivate(ctx, id, aisle, food, density)
 }
 
 // OperatorMergeIngredient merges waiting ingredient id into the central
@@ -207,8 +200,8 @@ func (b *Bound) OperatorKeepSeparate(ctx context.Context, id int64) error {
 }
 
 // OperatorKeepPrivate is Service.OperatorKeepPrivate.
-func (b *Bound) OperatorKeepPrivate(ctx context.Context, id int64) error {
-	return b.s.OperatorKeepPrivate(ctx, b.who(ctx), id)
+func (b *Bound) OperatorKeepPrivate(ctx context.Context, id int64, aisle string, food int64) error {
+	return b.s.OperatorKeepPrivate(ctx, b.who(ctx), id, aisle, food)
 }
 
 // OperatorUndoMerge is Service.OperatorUndoMerge.

@@ -694,8 +694,11 @@ has. The density is the extract's for the chosen food.
   ingredient it already is. Both are listed on `/operator/new-ingredients`, where
   a merge can be undone.
 - What it is not sure of waits on that page for the operator, and the menu shows
-  how many are waiting. The operator adds it, merges it, or keeps it private to
-  its household, which ends the wait for good.
+  how many are waiting. Until then its household's lists use the guessed aisle,
+  and it has no density, so Weight does not convert it. The operator adds it,
+  merges it, or keeps it private to its household, which ends the wait for good.
+- A USDA food's id belongs to one central ingredient, and to one in each
+  household. A new ingredient whose food is taken gets the density and no id.
 - Adding one automatically merges other households' duplicates only when no
   person has reviewed or edited them.
 - A failed call, or an answer that names something it was not offered, counts

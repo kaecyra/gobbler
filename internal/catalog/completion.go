@@ -104,8 +104,8 @@ func (s *Store) FailCompletion(ctx context.Context, ids ...int64) error {
 
 // CompleteIngredient applies the judgement g to the queued ingredient qd:
 // merges it, adds it to the central catalog, or leaves it for the operator with
-// the guesses filled in (ADR-00064). density is the extract's for g's food, nil
-// without one. Only empty values are filled. An ingredient a person has edited
+// its guessed aisle and no more (ADR-00064). density is the extract's for g's
+// food, nil without one. Only empty values are filled. An ingredient a person has edited
 // since it was queued is left alone.
 func (s *Store) CompleteIngredient(ctx context.Context, qd Queued, g Guess, density *float64) (Outcome, error) {
 	out, err := s.complete(ctx, qd, g, density, g.isKnown() || g.isNew())
@@ -135,15 +135,17 @@ func (s *Store) complete(ctx context.Context, qd Queued, g Guess, density *float
 			// Renamed since it was judged: the next run judges the new name.
 			return nil
 		}
-		if g.FoodSure {
-			fillGuess(&e, g, density)
-		} else {
-			// A density the model doubts would show weights as if it did not.
-			fillGuess(&e, g, nil)
+		if e.Aisle == Uncategorised && g.Aisle != "" {
+			e.Aisle = g.Aisle
 		}
 		if settle && g.isKnown() {
 			out = OutcomeMerged
 			return s.mergeKnown(ctx, q, tx, e, g)
+		}
+		if settle && !e.DensityGPerMl.Valid {
+			// Only here: while it waits, the food and its density are on the
+			// operator's page and Weight converts nothing (ADR-00005).
+			e.DensityGPerMl = nullFloat(density)
 		}
 		if err := setFacts(ctx, q, e); err != nil {
 			return err
@@ -166,16 +168,6 @@ func (s *Store) complete(ctx context.Context, qd Queued, g Guess, density *float
 		return "", err
 	}
 	return out, nil
-}
-
-// fillGuess fills e's empty aisle and density.
-func fillGuess(e *catalogdb.Ingredient, g Guess, density *float64) {
-	if e.Aisle == Uncategorised && g.Aisle != "" {
-		e.Aisle = g.Aisle
-	}
-	if !e.DensityGPerMl.Valid {
-		e.DensityGPerMl = nullFloat(density)
-	}
 }
 
 func setFacts(ctx context.Context, q *catalogdb.Queries, e catalogdb.Ingredient) error {
@@ -346,10 +338,8 @@ func (s *Store) AddWaitingIngredient(ctx context.Context, id int64, aisle string
 			return err
 		}
 		own := e
-		e.Aisle, e.UsdaFdcID = aisle, sql.NullInt64{}
-		if food != 0 || e.Reviewed == 0 {
-			e.DensityGPerMl = nullFloat(density)
-		}
+		e.Aisle = aisle
+		takeFood(&e, food, density)
 		if err := setFacts(ctx, q, e); err != nil {
 			return err
 		}
@@ -388,16 +378,30 @@ func (s *Store) KeepSeparate(ctx context.Context, id int64) error {
 }
 
 // KeepPrivate ends an unfinished ingredient's wait and leaves it in its
-// household's overlay, with the guesses filled in where it is empty: its guessed
-// aisle and density, the extract's for the guessed food. It counts as reviewed,
-// so nothing queues it, or merges it without a person, again.
-func (s *Store) KeepPrivate(ctx context.Context, id int64, density *float64) error {
+// household's overlay, with the aisle and food the operator left on the page, as
+// AddWaitingIngredient takes them. An empty aisle leaves the one it has. It
+// counts as reviewed, so nothing queues it, or merges it without a person,
+// again.
+func (s *Store) KeepPrivate(ctx context.Context, id int64, aisle string, food int64, density *float64) error {
 	return s.withTx(ctx, func(q *catalogdb.Queries, _ *sql.Tx) error {
-		e, g, err := unfinished(ctx, q, id)
+		e, _, err := unfinished(ctx, q, id)
 		if err != nil {
 			return err
 		}
-		fillGuess(&e, g, density)
+		if aisle = normalize(aisle); aisle != "" {
+			e.Aisle = aisle
+		}
+		takeFood(&e, food, density)
+		if food != 0 {
+			// The food's id is one ingredient's in each household.
+			n, err := q.CountHouseholdWithFood(ctx, catalogdb.CountHouseholdWithFoodParams{HouseholdID: e.HouseholdID, UsdaFdcID: nullInt(&food), ID: id})
+			if err != nil {
+				return fmt.Errorf("look for the household's ingredient linked to food %d: %w", food, err)
+			}
+			if n == 0 {
+				e.UsdaFdcID = nullInt(&food)
+			}
+		}
 		if err := setFacts(ctx, q, e); err != nil {
 			return err
 		}
@@ -409,6 +413,16 @@ func (s *Store) KeepPrivate(ctx context.Context, id int64, density *float64) err
 		}
 		return nil
 	})
+}
+
+// takeFood gives e the density of the food the operator chose and no id: the
+// caller links it where the id is free. With food 0 a density stands only when
+// a person had edited the ingredient.
+func takeFood(e *catalogdb.Ingredient, food int64, density *float64) {
+	e.UsdaFdcID = sql.NullInt64{}
+	if food != 0 || e.Reviewed == 0 {
+		e.DensityGPerMl = nullFloat(density)
+	}
 }
 
 // Change is one ingredient completion settled by itself: Ingredient was added

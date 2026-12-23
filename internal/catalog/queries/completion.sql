@@ -59,6 +59,9 @@ UPDATE ingredients SET aisle = ?, density_g_per_ml = ?, usda_fdc_id = ? WHERE id
 -- name: CountCentralWithFood :one
 SELECT COUNT(*) FROM ingredients WHERE household_id IS NULL AND usda_fdc_id = ?;
 
+-- name: CountHouseholdWithFood :one
+SELECT COUNT(*) FROM ingredients WHERE household_id = sqlc.arg(household_id) AND usda_fdc_id = sqlc.arg(usda_fdc_id) AND id <> sqlc.arg(id);
+
 -- name: AddIngredientChange :one
 INSERT INTO ingredient_changes (made_at, kind, ingredient_id, household_id, removed) VALUES (?, ?, ?, ?, ?) RETURNING id;
 

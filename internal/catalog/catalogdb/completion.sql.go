@@ -64,6 +64,23 @@ func (q *Queries) CountFailedCompletion(ctx context.Context, arg CountFailedComp
 	return err
 }
 
+const countHouseholdWithFood = `-- name: CountHouseholdWithFood :one
+SELECT COUNT(*) FROM ingredients WHERE household_id = ?1 AND usda_fdc_id = ?2 AND id <> ?3
+`
+
+type CountHouseholdWithFoodParams struct {
+	HouseholdID sql.NullInt64
+	UsdaFdcID   sql.NullInt64
+	ID          int64
+}
+
+func (q *Queries) CountHouseholdWithFood(ctx context.Context, arg CountHouseholdWithFoodParams) (int64, error) {
+	row := q.db.QueryRowContext(ctx, countHouseholdWithFood, arg.HouseholdID, arg.UsdaFdcID, arg.ID)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
 const countWaitingIngredients = `-- name: CountWaitingIngredients :one
 SELECT COUNT(*) FROM ingredient_completions c JOIN ingredients i ON i.id = c.ingredient_id
 WHERE i.household_id IS NOT NULL

@@ -32,7 +32,7 @@ type NewIngredients interface {
 	OperatorAddIngredient(ctx context.Context, id int64, aisle string, food int64) error
 	OperatorMergeIngredient(ctx context.Context, id int64, name string) error
 	OperatorKeepSeparate(ctx context.Context, id int64) error
-	OperatorKeepPrivate(ctx context.Context, id int64) error
+	OperatorKeepPrivate(ctx context.Context, id int64, aisle string, food int64) error
 	OperatorUndoMerge(ctx context.Context, changeID int64) error
 }
 
@@ -51,26 +51,29 @@ func NewIngredientRoutes(d NewIngredientsDeps) chi.Router {
 	h := &newIngredientsHandler{d}
 	r := chi.NewRouter()
 	r.Get("/", h.show)
-	r.Post("/{id}/add", h.decide(func(r *http.Request, id int64) error {
-		food, err := strconv.ParseInt(r.PostFormValue("food"), 10, 64)
-		if err != nil || food < 0 {
-			return fmt.Errorf("USDA food %q: %w", r.PostFormValue("food"), layout.ErrInvalid)
-		}
-		return h.Catalog.OperatorAddIngredient(r.Context(), id, r.PostFormValue("aisle"), food)
-	}))
+	r.Post("/{id}/add", h.decide(withFacts(h.Catalog.OperatorAddIngredient)))
 	r.Post("/{id}/same", h.decide(func(r *http.Request, id int64) error {
 		return h.Catalog.OperatorMergeIngredient(r.Context(), id, r.PostFormValue("name"))
 	}))
 	r.Post("/{id}/separate", h.decide(func(r *http.Request, id int64) error {
 		return h.Catalog.OperatorKeepSeparate(r.Context(), id)
 	}))
-	r.Post("/{id}/private", h.decide(func(r *http.Request, id int64) error {
-		return h.Catalog.OperatorKeepPrivate(r.Context(), id)
-	}))
+	r.Post("/{id}/private", h.decide(withFacts(h.Catalog.OperatorKeepPrivate)))
 	r.Post("/changes/{id}/undo", h.decide(func(r *http.Request, id int64) error {
 		return h.Catalog.OperatorUndoMerge(r.Context(), id)
 	}))
 	return r
+}
+
+// withFacts is a decision that takes the aisle and food on the card.
+func withFacts(do func(ctx context.Context, id int64, aisle string, food int64) error) func(r *http.Request, id int64) error {
+	return func(r *http.Request, id int64) error {
+		food, err := strconv.ParseInt(r.PostFormValue("food"), 10, 64)
+		if err != nil || food < 0 {
+			return fmt.Errorf("USDA food %q: %w", r.PostFormValue("food"), layout.ErrInvalid)
+		}
+		return do(r.Context(), id, r.PostFormValue("aisle"), food)
+	}
 }
 
 func (h *newIngredientsHandler) show(w http.ResponseWriter, r *http.Request) {

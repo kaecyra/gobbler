@@ -122,9 +122,7 @@ templ waitingCard(w waitingView, aisles []string) {
 						<button type="submit" class="btn primary">Merge</button>
 					</form>
 				</details>
-				<form method="post" action={ templ.SafeURL(w.path("private")) }>
-					<button type="submit" class="btn">Keep private</button>
-				</form>
+				<button type="submit" form={ w.field("add") } formaction={ templ.SafeURL(w.path("private")) } formnovalidate class="btn">Keep private</button>
 			</div>
 		}
 	</section>

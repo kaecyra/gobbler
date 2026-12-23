@@ -201,11 +201,11 @@ func TestEachDecisionIsMadeInPlace(t *testing.T) {
 	if body := f.do(true, http.MethodGet, "/", nil).Body.String(); !strings.Contains(body, private) || !strings.Contains(body, "/"+itoa(rosa.ID)+"/add") {
 		t.Error("kept separate, it does not offer the three decisions")
 	}
-	if w := f.do(true, http.MethodPost, private, nil); w.Code != http.StatusSeeOther {
+	if w := f.do(true, http.MethodPost, private, url.Values{"aisle": {"baking"}, "food": {itoa(fishSauce)}}); w.Code != http.StatusSeeOther {
 		t.Fatalf("private = %d", w.Code)
 	}
-	if in, ok, err := f.cat.MatchIngredient(f.alpha, "zz rosa's sauce"); err != nil || !ok || in.Central || in.Aisle != "produce" {
-		t.Errorf("kept private = %+v, %v, %v, want the household's own in the guessed aisle", in, ok, err)
+	if in, ok, err := f.cat.MatchIngredient(f.alpha, "zz rosa's sauce"); err != nil || !ok || in.Central || in.Aisle != "baking" || cupWeight(in.DensityGPerML) != "288 g" {
+		t.Errorf("kept private = %+v, %v, %v, want the household's own as the card said", in, ok, err)
 	}
 	if in := f.central("zz golden sauce"); in.USDAID == nil || *in.USDAID != fishSauce || cupWeight(in.DensityGPerML) != "288 g" {
 		t.Errorf("the added sauce = %+v, want the fish sauce's id and density", in)

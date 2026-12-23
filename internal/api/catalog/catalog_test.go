@@ -421,7 +421,7 @@ func TestANonOperatorMemberIsRefusedTheOperatorOperations(t *testing.T) {
 		"OperatorAddIngredient":       func(c apicatalog.Caller) error { return svc.OperatorAddIngredient(ctx, c, id, "x", 0) },
 		"OperatorMergeIngredient":     func(c apicatalog.Caller) error { return svc.OperatorMergeIngredient(ctx, c, id, "onion") },
 		"OperatorKeepSeparate":        func(c apicatalog.Caller) error { return svc.OperatorKeepSeparate(ctx, c, id) },
-		"OperatorKeepPrivate":         func(c apicatalog.Caller) error { return svc.OperatorKeepPrivate(ctx, c, id) },
+		"OperatorKeepPrivate":         func(c apicatalog.Caller) error { return svc.OperatorKeepPrivate(ctx, c, id, "x", 0) },
 		"OperatorUndoMerge":           func(c apicatalog.Caller) error { return svc.OperatorUndoMerge(ctx, c, 1) },
 	}
 	callers := map[string]apicatalog.Caller{
