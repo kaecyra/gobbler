@@ -17,7 +17,7 @@ var parts = []part{
 	{"Backups", "Nightly snapshots on the same machine", true, "A second machine on the same network is planned."},
 	{"Secure tunnel", "Cloudflare", false, "Connects the home server to the internet without opening a port. It carries traffic between your browser and the server and can read it in transit. Recipes are not stored there."},
 	{"Sign-in", "Google", false, "Confirms your email address when you sign in. gobbler keeps only that address and its own session."},
-	{"LLM recipe parsing", "Anthropic Claude or Google Gemini", false, "Sees only the text or photo being imported, and only after the built-in parser has tried. Nothing it returns is saved until you review it."},
+	{"LLM recipe parsing and new ingredients", "Anthropic Claude or Google Gemini", false, "Sees each photo you import, and imported text when the built-in parser needs help with it. You review what it returns before the recipe is saved. It also sees the names of ingredients that are new to the catalog, and what it returns for those is saved without a review: an aisle and, when it is sure, an entry in the catalog every household shares or a merge into an ingredient already there."},
 	{"Recipe videos", "YouTube", false, "Loads only when you press play."},
 }
 
