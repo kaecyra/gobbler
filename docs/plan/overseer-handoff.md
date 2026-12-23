@@ -1,8 +1,26 @@
-# Overseer handoff: 2026-12-08, maintenance monitoring and tabs deployed (0.165.0)
+# Overseer handoff: 2026-12-23, 0.169.0 merged, not deployed
 
 This file holds the volatile state the graph does not. The durable record is `docs/plan/graph.json`. Read `VERSION` on main for the current version; do not trust a number written here.
 
 **Keep this file current.** Update it at every task start and stop, and commit it straight to `main` as bookkeeping. Every session ends on a handoff.
+
+## 2026-12-23: favicon, shopping list, self-completing ingredients, faster tests. Not deployed
+
+Owner-requested changes outside the plan graph. **main is at 0.169.0; the VM runs 0.166.0.** Nothing is in flight and no PRs are open.
+
+| Change | Issue | PR | SHA | VERSION |
+|---|---|---|---|---|
+| Favicon (`gob-whisk`) and home-screen icon | none | #712 | da7012a0 | 0.167.0 |
+| Shopping list: automatic phone view with a toggle, Print, shorter copy | none | #713 | 81307aa0 | 0.168.0 |
+| ADR-00064 and its mockup | none | #715 | d909143c | none |
+| One migrated test database per test binary; CI gates side by side; a hanging maintenance test fixed | none | #718 | c46a3151 | 0.168.1 |
+| New ingredients complete themselves (ADR-00064) | #714 | #717 | a6021130 | 0.169.0 |
+
+**Owner decisions (don't re-ask):** an ingredient the LLM is sure of is added or merged without asking, and a merge can be undone. Only the unsure ones reach the operator, with a count on the menu. The operator can keep one private. Households have nothing to review.
+
+**Deploy carries:** migration 00051 and no new `.env` setting. Completion needs a text provider set on the Deployment page. **The first run judges every ingredient waiting today, and no live provider has been called yet:** check Operator, New ingredients, "Added automatically" after it. Kuma needs a monitor for the new `task.ingredient-completion` on `/healthz`.
+
+**Numbers:** ADRs last used 00064. Schema migrations last used 00051.
 
 ## 2026-12-08: maintenance monitoring and tabs, deployed
 
