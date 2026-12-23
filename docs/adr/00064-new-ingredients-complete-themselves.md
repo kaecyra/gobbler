@@ -94,6 +94,30 @@ other duplicate stays in its household's overlay, where matching finds it before
 the central entry. When the operator adds a waiting ingredient, every duplicate
 is merged and the operator sees the count first, as today.
 
+### What the operator decides
+
+A waiting ingredient ends its wait in one of three ways:
+
+- **Add to catalog** promotes it with the aisle and food on the page.
+- **Same as** an existing central ingredient merges it into that one.
+- **Keep private** leaves it in its household's overlay. It keeps working in
+  that household's recipes and lists with the guesses filled in, no other
+  household sees its name, and it is never queued or counted again. This is the
+  answer for a personal name or something that is not a food.
+
+Where the question is whether it is the same as a named ingredient, **Keep it
+separate** rejects that match. The ingredient then waits with its aisle and food
+filled in and the three choices above.
+
+### Ingredients that exist when this ships
+
+- Unreviewed, with the placeholder aisle and no alias: queued.
+- Unreviewed, with an aisle or an alias a person gave it: treated as edited, so
+  it is not queued and stays as it is in its household.
+- Already suggested for the central catalog, reviewed or not: waits for the
+  operator, because a person asked for that decision.
+- Reviewed and not suggested: left alone.
+
 ### Undo
 
 An automatic merge into a central ingredient records the ingredient it removed
@@ -165,7 +189,8 @@ the only change it makes to a waiting draft is the ingredient a merge moves.
 1. Tests show an unreviewed ingredient created by import, by the editor and by
    accepting a shared recipe is queued, and that saving the recipe does not wait
    for or fail with the LLM call.
-2. A migration queues the overlay ingredients that are unreviewed today.
+2. A migration treats the overlay ingredients that exist today as the Decision's
+   list says, and a test covers each of its four cases.
 3. A test shows an ingredient's density equals the extract's for the chosen
    food, and that an answer naming a food, aisle or ingredient outside its list
    changes nothing.
@@ -193,3 +218,6 @@ the only change it makes to a waiting draft is the ingredient a merge moves.
     and leaves a reviewed or edited one unchanged, with its density, in that
     household's overlay.
 12. A test shows the New ingredients page names no household and no recipe.
+13. Tests cover the operator's three decisions and Keep it separate. The one for
+    Keep private shows the ingredient still resolves in its household, is
+    invisible to another, and is neither counted nor queued again.
