@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"sync"
 	"testing"
 	"time"
 
@@ -70,5 +71,59 @@ func TestAQueuedIngredientStartsTheCompletionTask(t *testing.T) {
 		if time.Now().After(deadline) {
 			t.Fatal(errors.New("the queued ingredient was not completed"))
 		}
+	}
+}
+
+// blocking is an LLM that answers only when released.
+type blocking struct {
+	once           *sync.Once
+	asked, release chan struct{}
+}
+
+func (b blocking) ClassifyIngredients(context.Context, complete.Request) (complete.Answer, error) {
+	b.once.Do(func() { close(b.asked) })
+	<-b.release
+	return complete.Answer{}, errors.New("overloaded")
+}
+
+// ADR-00064 obligation 1: what saved the ingredient neither waits for the call
+// nor sees it fail, and the catalog can be written while it is made.
+func TestSavingDoesNotWaitForTheCall(t *testing.T) {
+	d := migratedTestDB(t)
+	bg := context.Background()
+	cat := catalog.New(d)
+	llm := blocking{once: new(sync.Once), asked: make(chan struct{}), release: make(chan struct{})}
+	c := &complete.Completer{Catalog: cat, Classifier: llm, Suspensions: noneSuspended{}, Available: func(context.Context) bool { return true }}
+	task, err := completionTask(c)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r, err := maintenance.NewRunner(maintenance.NewStore(d), []maintenance.Task{task}, maintenance.WithLogger(slog.New(slog.DiscardHandler)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.Start(bg)
+	defer r.Stop()
+	if _, err := r.RunWait(bg, complete.TaskName); err != nil {
+		t.Fatal(err)
+	}
+	h, err := household.New(d).Create(bg, "Home", "home@example.com")
+	if err != nil {
+		t.Fatal(err)
+	}
+	home := household.WithContext(bg, h)
+	save := func(name string) {
+		t.Helper()
+		if _, err := cat.CreateIngredient(home, catalog.Ingredient{Name: name, Aisle: catalog.Uncategorised}); err != nil {
+			t.Fatal(err)
+		}
+		completeQueued(c, r, slog.New(slog.DiscardHandler))(bg)
+	}
+	save("zz first")
+	<-llm.asked
+	save("zz second") // the first call is still being made
+	close(llm.release)
+	if _, ok, err := cat.MatchIngredient(home, "zz second"); err != nil || !ok {
+		t.Errorf("the ingredient saved during the call: %v, %v", ok, err)
 	}
 }

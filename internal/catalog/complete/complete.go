@@ -134,6 +134,9 @@ func (c *Completer) batch(ctx context.Context, batch []catalog.Queued, rep *Repo
 		return ctx.Err() // shutting down, not a failed judgement
 	}
 	if err != nil {
+		if held, herr := c.held(ctx, batch[0].HouseholdID); held || herr != nil {
+			return herr
+		}
 		rep.Failed += int64(len(batch))
 		all := make([]int64, len(batch))
 		for i, q := range batch {
@@ -159,6 +162,20 @@ func (c *Completer) batch(ctx context.Context, batch []catalog.Queued, rep *Repo
 		}
 	}
 	return nil
+}
+
+// held reports whether the household was suspended, or the provider removed,
+// while its call was made. The call was then refused, which is no failure of
+// its ingredients: they stay queued.
+func (c *Completer) held(ctx context.Context, householdID int64) (bool, error) {
+	if !c.Available(ctx) {
+		return true, nil
+	}
+	off, err := c.Suspensions.IsSuspended(ctx, householdID)
+	if err != nil {
+		return false, fmt.Errorf("read whether household %d is suspended: %w", householdID, err)
+	}
+	return off, nil
 }
 
 // settle applies one judgement. An unusable one is counted against the

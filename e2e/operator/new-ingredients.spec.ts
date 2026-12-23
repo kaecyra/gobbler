@@ -87,13 +87,13 @@ test.describe('the operator', () => {
 
   test('sees on the menu how many wait, and each with its question', async ({ page }) => {
     await page.goto('/operator');
-    const menu = page.getByRole('button', { name: 'More sections, 2 waiting' });
-    await expect(menu.getByTestId('menu-waiting')).toHaveText('2');
+    const menu = page.getByRole('button', { name: 'More sections, 3 waiting' });
+    await expect(menu.getByTestId('menu-waiting')).toHaveText('3');
     await menu.click();
-    await expect(page.getByRole('link', { name: 'Operator, 2 ingredients waiting for a decision' })).toBeVisible();
+    await expect(page.getByRole('link', { name: 'Operator, 3 ingredients waiting for a decision' })).toBeVisible();
 
     await page.goto('/operator/new-ingredients');
-    await expect(page.getByTestId('waiting-count')).toHaveText('2');
+    await expect(page.getByTestId('waiting-count')).toHaveText('3');
     await expect(card(page, 'roma tomato')).toContainText('Is this the same as tomato?');
     await expect(card(page, 'roma tomato')).toContainText('in 1 recipe');
     const paprika = card(page, 'hot smoked paprika');
@@ -111,6 +111,39 @@ test.describe('the operator', () => {
     await expect(settled(page, 'golden mountain sauce')).toContainText('288 g');
     await expect(settled(page, 'gochujang')).toContainText('Not in USDA');
     await expect(settled(page, 'freshly cracked black pepper')).toContainText('Same as black pepper');
+  });
+
+  test('on a phone Edit and Undo sit beside the name, with no sideways scrolling', async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto('/operator/new-ingredients');
+    for (const [name, action] of [['golden mountain sauce', /^Edit/], ['freshly cracked black pepper', /^Undo/]] as const) {
+      const control = settled(page, name).locator('.act').locator('a, button');
+      await expect(control).toHaveAccessibleName(action);
+      const box = (await control.boundingBox())!;
+      expect(box.x, name).toBeGreaterThanOrEqual(0);
+      expect(box.x + box.width, name).toBeLessThanOrEqual(390);
+      expect(box.height, name).toBeGreaterThanOrEqual(44);
+    }
+    const panel = page.getByTestId('automatic').locator('.panel');
+    expect(await panel.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(0);
+    expect(await expectTapTargets(page)).toBeGreaterThan(5);
+  });
+
+  test('keeps one private: it leaves the list and only its household has it', async ({ page, browser }) => {
+    await page.goto('/operator/new-ingredients');
+    await card(page, "rosa's red sauce").getByRole('button', { name: 'Keep private' }).click();
+    await expect(card(page, "rosa's red sauce")).toHaveCount(0);
+    await expect(page.getByTestId('waiting-count')).toHaveText('2');
+    for (const [who, rows] of [['dev@localhost', 1], [OTHER, 0]] as const) {
+      const ctx = await browser.newContext({ baseURL: origin, ...asIdentity(who) });
+      try {
+        const p = await ctx.newPage();
+        await p.goto('/catalog?q=red+sauce');
+        await expect(p.getByTestId('all-row').filter({ hasText: "rosa's red sauce" }), who).toHaveCount(rows);
+      } finally {
+        await ctx.close();
+      }
+    }
   });
 
   test('every control is at least 44px tall', async ({ page }) => {

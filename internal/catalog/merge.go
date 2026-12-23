@@ -145,10 +145,10 @@ func (s *Store) fold(ctx context.Context, q *catalogdb.Queries, tx *sql.Tx, winn
 
 // keepAisle gives the household an aisle override on the central winner when
 // the loser had a reviewed aisle of its own that differs, so its shopping list
-// keeps its order. An unreviewed loser's aisle is the placeholder ingestion
-// proposed, never a choice, and is not kept.
+// keeps its order. An unreviewed loser's aisle is a placeholder or the LLM's
+// guess, never a choice, and is not kept.
 func keepAisle(ctx context.Context, q *catalogdb.Queries, household int64, winner, loser catalogdb.Ingredient) error {
-	if loser.Reviewed == 0 || loser.Aisle == winner.Aisle {
+	if loser.Reviewed == 0 || loser.Aisle == Uncategorised || loser.Aisle == winner.Aisle {
 		return nil
 	}
 	err := q.SetAisleOverride(ctx, catalogdb.SetAisleOverrideParams{HouseholdID: household, IngredientID: winner.ID, Aisle: loser.Aisle})

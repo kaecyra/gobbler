@@ -155,6 +155,7 @@ const PROBES: Probe[] = [
   refusedToBoth('POST', (i) => `/operator/new-ingredients/${i.ingredient}/add`),
   refusedToBoth('POST', (i) => `/operator/new-ingredients/${i.ingredient}/same`),
   refusedToBoth('POST', (i) => `/operator/new-ingredients/${i.ingredient}/separate`),
+  refusedToBoth('POST', (i) => `/operator/new-ingredients/${i.ingredient}/private`),
   refusedToBoth('POST', () => '/operator/new-ingredients/changes/1/undo'),
   refusedToBoth('GET', () => '/operator/equipment'),
   refusedToBoth('POST', () => '/operator/equipment/1/sized'),

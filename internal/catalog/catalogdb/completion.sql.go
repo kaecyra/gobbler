@@ -66,7 +66,9 @@ func (q *Queries) CountFailedCompletion(ctx context.Context, arg CountFailedComp
 
 const countWaitingIngredients = `-- name: CountWaitingIngredients :one
 SELECT COUNT(*) FROM ingredient_completions c JOIN ingredients i ON i.id = c.ingredient_id
-WHERE i.household_id IS NOT NULL AND (c.state = 'waiting' OR CAST(?1 AS INTEGER) = 1)
+WHERE i.household_id IS NOT NULL
+  AND (c.state = 'waiting' OR (CAST(?1 AS INTEGER) = 1
+       AND i.household_id NOT IN (SELECT h.id FROM households h WHERE h.suspended_at IS NOT NULL)))
 `
 
 func (q *Queries) CountWaitingIngredients(ctx context.Context, withQueued int64) (int64, error) {
@@ -110,7 +112,7 @@ func (q *Queries) DropHouseholdAlias(ctx context.Context, arg DropHouseholdAlias
 }
 
 const getCompletion = `-- name: GetCompletion :one
-SELECT ingredient_id, state, attempts, queued_at, guess FROM ingredient_completions WHERE ingredient_id = ?
+SELECT ingredient_id, state, attempts, queued_at, guess, restored FROM ingredient_completions WHERE ingredient_id = ?
 `
 
 func (q *Queries) GetCompletion(ctx context.Context, ingredientID int64) (IngredientCompletion, error) {
@@ -122,6 +124,7 @@ func (q *Queries) GetCompletion(ctx context.Context, ingredientID int64) (Ingred
 		&i.Attempts,
 		&i.QueuedAt,
 		&i.Guess,
+		&i.Restored,
 	)
 	return i, err
 }
@@ -240,7 +243,8 @@ const listWaitingIngredients = `-- name: ListWaitingIngredients :many
 SELECT ingredients.id, ingredients.household_id, ingredients.name, ingredients.aisle, ingredients.density_g_per_ml, ingredients.usda_fdc_id, ingredients.reviewed, ingredients.suggested_at, c.guess
 FROM ingredient_completions c JOIN ingredients ON ingredients.id = c.ingredient_id
 WHERE ingredients.household_id IS NOT NULL
-  AND (c.state = 'waiting' OR CAST(?1 AS INTEGER) = 1)
+  AND (c.state = 'waiting' OR (CAST(?1 AS INTEGER) = 1
+       AND ingredients.household_id NOT IN (SELECT h.id FROM households h WHERE h.suspended_at IS NOT NULL)))
 ORDER BY c.queued_at, ingredients.name
 `
 
@@ -251,7 +255,8 @@ type ListWaitingIngredientsRow struct {
 
 // ListWaitingIngredients is the operator's list, of every household's
 // ingredients and naming none. with_queued adds the ones still queued, for a
-// deployment with nothing to judge them.
+// deployment with nothing to judge them; a suspended household's queue is only
+// held until it is unsuspended, so it is not added.
 func (q *Queries) ListWaitingIngredients(ctx context.Context, withQueued int64) ([]ListWaitingIngredientsRow, error) {
 	rows, err := q.db.QueryContext(ctx, listWaitingIngredients, withQueued)
 	if err != nil {
@@ -283,6 +288,24 @@ func (q *Queries) ListWaitingIngredients(ctx context.Context, withQueued int64) 
 		return nil, err
 	}
 	return items, nil
+}
+
+const markIngredientRestored = `-- name: MarkIngredientRestored :exec
+UPDATE ingredient_completions SET restored = 1 WHERE ingredient_id = ?
+`
+
+func (q *Queries) MarkIngredientRestored(ctx context.Context, ingredientID int64) error {
+	_, err := q.db.ExecContext(ctx, markIngredientRestored, ingredientID)
+	return err
+}
+
+const markIngredientReviewed = `-- name: MarkIngredientReviewed :exec
+UPDATE ingredients SET reviewed = 1 WHERE id = ?
+`
+
+func (q *Queries) MarkIngredientReviewed(ctx context.Context, id int64) error {
+	_, err := q.db.ExecContext(ctx, markIngredientReviewed, id)
+	return err
 }
 
 const queueIngredient = `-- name: QueueIngredient :exec

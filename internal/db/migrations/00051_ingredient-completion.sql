@@ -5,12 +5,15 @@
 -- finished: queued until the LLM has judged it, then, if it was not sure,
 -- waiting for the operator. guess is the LLM's answer, the JSON of
 -- catalog.Guess, NULL before there is one. attempts counts failed judgements.
+-- restored marks one an undone merge brought back: no automatic step merges it
+-- again.
 CREATE TABLE ingredient_completions (
     ingredient_id INTEGER PRIMARY KEY REFERENCES ingredients (id) ON DELETE CASCADE,
     state         TEXT NOT NULL CHECK (state IN ('queued', 'waiting')),
     attempts      INTEGER NOT NULL DEFAULT 0,
     queued_at     TEXT NOT NULL,
-    guess         TEXT
+    guess         TEXT,
+    restored      INTEGER NOT NULL DEFAULT 0 CHECK (restored IN (0, 1))
 );
 CREATE INDEX ingredient_completions_state ON ingredient_completions (state);
 
@@ -39,9 +42,15 @@ CREATE TABLE ingredient_change_lines (
 );
 CREATE INDEX ingredient_change_lines_line_id ON ingredient_change_lines (line_id);
 
--- Today's unfinished ingredients. One a household suggested for central is
--- already waiting for the operator and stays so; the other unreviewed ones are
--- queued.
+-- Today's household ingredients. One suggested for central was asked about by a
+-- person, so it waits for the operator. An unreviewed one with a real aisle or
+-- an alias was edited by a person: it is marked reviewed, which from here on
+-- means exactly that, and is not queued. The other unreviewed ones are queued.
+-- Reviewed ones nobody suggested are left alone.
+UPDATE ingredients SET reviewed = 1
+WHERE household_id IS NOT NULL AND reviewed = 0
+  AND (aisle <> 'uncategorised' OR id IN (SELECT a.ingredient_id FROM ingredient_aliases a));
+
 INSERT INTO ingredient_completions (ingredient_id, state, queued_at)
 SELECT id, CASE WHEN suggested_at IS NOT NULL THEN 'waiting' ELSE 'queued' END, strftime('%Y-%m-%dT%H:%M:%SZ', 'now')
 FROM ingredients WHERE household_id IS NOT NULL AND (reviewed = 0 OR suggested_at IS NOT NULL);
@@ -52,6 +61,7 @@ FROM ingredients WHERE household_id IS NOT NULL AND (reviewed = 0 OR suggested_a
 UPDATE ingredients SET suggested_at = NULL WHERE suggested_at IS NOT NULL;
 
 -- +goose Down
+-- Which edited ingredients were still unreviewed is not kept.
 UPDATE ingredients SET suggested_at = (SELECT queued_at FROM ingredient_completions c WHERE c.ingredient_id = ingredients.id)
 WHERE household_id IS NOT NULL AND id IN (SELECT ingredient_id FROM ingredient_completions WHERE state = 'waiting');
 DROP TABLE ingredient_change_lines;

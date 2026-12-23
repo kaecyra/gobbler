@@ -35,6 +35,8 @@ type WaitingIngredient struct {
 	Foods []Food
 	// Recipes is how many recipes use it.
 	Recipes int64
+	// Duplicates is how many other households' ingredients adding it merges.
+	Duplicates int
 }
 
 // OperatorNewIngredients returns the ingredients waiting for a decision and
@@ -71,7 +73,7 @@ func (s *Service) OperatorNewIngredients(ctx context.Context, c Caller) (NewIngr
 			return NewIngredients{}, err
 		}
 		out.Waiting = append(out.Waiting, WaitingIngredient{
-			Ingredient: w.Ingredient, Guess: w.Guess, SameAs: names[w.Guess.SameAs], Recipes: n,
+			Ingredient: w.Ingredient, Guess: w.Guess, SameAs: names[w.Guess.SameAs], Recipes: n, Duplicates: w.Duplicates,
 			Foods: complete.Shortlist(w.Ingredient.Name, foods, complete.ShortlistSize),
 		})
 	}
@@ -100,15 +102,47 @@ func (s *Service) OperatorAddIngredient(ctx context.Context, c Caller, id int64,
 	if food == 0 {
 		return s.catalog.AddWaitingIngredient(ctx, id, aisle, 0, nil)
 	}
+	density, err := foodDensity(food)
+	if err != nil {
+		return err
+	}
+	return s.catalog.AddWaitingIngredient(ctx, id, aisle, food, density)
+}
+
+// foodDensity is the shipped extract's density for a food, or ErrInvalid for
+// one it does not hold.
+func foodDensity(food int64) (*float64, error) {
 	foods, err := usda.ShippedFoods()
 	if err != nil {
-		return fmt.Errorf("read the shipped foods: %w", err)
+		return nil, fmt.Errorf("read the shipped foods: %w", err)
 	}
 	i := slices.IndexFunc(foods, func(f Food) bool { return f.ID == food })
 	if i < 0 {
-		return fmt.Errorf("%w: USDA food %d is not in the shipped extract", ErrInvalid, food)
+		return nil, fmt.Errorf("%w: USDA food %d is not in the shipped extract", ErrInvalid, food)
 	}
-	return s.catalog.AddWaitingIngredient(ctx, id, aisle, food, &foods[i].DensityGPerML)
+	return &foods[i].DensityGPerML, nil
+}
+
+// OperatorKeepPrivate leaves waiting ingredient id to its household for good,
+// with the guesses filled in.
+func (s *Service) OperatorKeepPrivate(ctx context.Context, c Caller, id int64) error {
+	ctx, err := s.central(ctx, c)
+	if err != nil {
+		return err
+	}
+	waiting, err := s.catalog.WaitingIngredients(ctx, true)
+	if err != nil {
+		return err
+	}
+	var density *float64
+	for _, w := range waiting {
+		if w.Ingredient.ID == id && w.Guess.FoodID != 0 {
+			if density, err = foodDensity(w.Guess.FoodID); err != nil {
+				return err
+			}
+		}
+	}
+	return s.catalog.KeepPrivate(ctx, id, density)
 }
 
 // OperatorMergeIngredient merges waiting ingredient id into the central
@@ -170,6 +204,11 @@ func (b *Bound) OperatorMergeIngredient(ctx context.Context, id int64, name stri
 // OperatorKeepSeparate is Service.OperatorKeepSeparate.
 func (b *Bound) OperatorKeepSeparate(ctx context.Context, id int64) error {
 	return b.s.OperatorKeepSeparate(ctx, b.who(ctx), id)
+}
+
+// OperatorKeepPrivate is Service.OperatorKeepPrivate.
+func (b *Bound) OperatorKeepPrivate(ctx context.Context, id int64) error {
+	return b.s.OperatorKeepPrivate(ctx, b.who(ctx), id)
 }
 
 // OperatorUndoMerge is Service.OperatorUndoMerge.

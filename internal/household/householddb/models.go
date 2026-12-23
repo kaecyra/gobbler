@@ -139,6 +139,7 @@ type IngredientCompletion struct {
 	Attempts     int64
 	QueuedAt     string
 	Guess        sql.NullString
+	Restored     int64
 }
 
 type IngredientLine struct {

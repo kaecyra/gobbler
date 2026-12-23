@@ -32,6 +32,7 @@ type NewIngredients interface {
 	OperatorAddIngredient(ctx context.Context, id int64, aisle string, food int64) error
 	OperatorMergeIngredient(ctx context.Context, id int64, name string) error
 	OperatorKeepSeparate(ctx context.Context, id int64) error
+	OperatorKeepPrivate(ctx context.Context, id int64) error
 	OperatorUndoMerge(ctx context.Context, changeID int64) error
 }
 
@@ -62,6 +63,9 @@ func NewIngredientRoutes(d NewIngredientsDeps) chi.Router {
 	}))
 	r.Post("/{id}/separate", h.decide(func(r *http.Request, id int64) error {
 		return h.Catalog.OperatorKeepSeparate(r.Context(), id)
+	}))
+	r.Post("/{id}/private", h.decide(func(r *http.Request, id int64) error {
+		return h.Catalog.OperatorKeepPrivate(r.Context(), id)
 	}))
 	r.Post("/changes/{id}/undo", h.decide(func(r *http.Request, id int64) error {
 		return h.Catalog.OperatorUndoMerge(r.Context(), id)
@@ -147,11 +151,13 @@ type newIngredientsView struct {
 // waitingView is one card. SameAs asks whether it is that ingredient; without
 // one the card asks for the facts.
 type waitingView struct {
-	ID        int64
-	Name      string
-	Recipes   string
-	Problem   string
-	SameAs    string
+	ID      int64
+	Name    string
+	Recipes string
+	Problem string
+	SameAs  string
+	// Merges says how many duplicates adding it merges, empty for none.
+	Merges    string
 	Aisle     string
 	AisleSure bool
 	Foods     []foodView
@@ -200,7 +206,7 @@ func newIngredientsViewOf(in apicatalog.NewIngredients, id int64, problem string
 
 func waitingViewOf(w apicatalog.WaitingIngredient) waitingView {
 	card := waitingView{
-		ID: w.Ingredient.ID, Name: w.Ingredient.Name, Recipes: recipesText(w.Recipes), SameAs: w.SameAs,
+		ID: w.Ingredient.ID, Name: w.Ingredient.Name, Recipes: recipesText(w.Recipes), SameAs: w.SameAs, Merges: mergesText(w.Duplicates),
 		Aisle: w.Ingredient.Aisle, AisleSure: w.Guess.AisleSure, FoodSure: w.Guess.FoodSure,
 	}
 	for _, f := range w.Foods {
@@ -224,6 +230,16 @@ func recipesText(n int64) string {
 		return "in 1 recipe"
 	}
 	return "in " + strconv.FormatInt(n, 10) + " recipes"
+}
+
+func mergesText(n int) string {
+	switch n {
+	case 0:
+		return ""
+	case 1:
+		return "Adding it also merges the same ingredient from 1 other household."
+	}
+	return "Adding it also merges the same ingredient from " + strconv.Itoa(n) + " other households."
 }
 
 func (w waitingView) path(action string) string {

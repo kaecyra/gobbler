@@ -30,8 +30,8 @@ templ newIngredientsPage(v newIngredientsView) {
 			if len(v.Automatic) > 0 {
 				<section aria-labelledby="automatic-h" data-testid="automatic">
 					<h2 id="automatic-h">Added automatically</h2>
-					<div class="panel table-wrap">
-						<table>
+					<div class="panel">
+						<table class="settled">
 							<thead>
 								<tr>
 									<th scope="col">Ingredient</th>
@@ -109,6 +109,9 @@ templ waitingCard(w waitingView, aisles []string) {
 					<output id={ w.field("weight") } for={ w.field("food") } data-testid="cup-weight">{ w.Weight }</output>
 				</div>
 			</form>
+			if w.Merges != "" {
+				<p class="muted" data-testid="merges">{ w.Merges }</p>
+			}
 			<div class="pair">
 				<button type="submit" form={ w.field("add") } class="btn primary">Add to catalog</button>
 				<details class="other">
@@ -119,6 +122,9 @@ templ waitingCard(w waitingView, aisles []string) {
 						<button type="submit" class="btn primary">Merge</button>
 					</form>
 				</details>
+				<form method="post" action={ templ.SafeURL(w.path("private")) }>
+					<button type="submit" class="btn">Keep private</button>
+				</form>
 			</div>
 		}
 	</section>
@@ -126,19 +132,19 @@ templ waitingCard(w waitingView, aisles []string) {
 
 templ changeRow(c changeView) {
 	<tr data-testid="automatic-row">
-		<td><b>{ c.Name }</b></td>
+		<td class="name"><b>{ c.Name }</b></td>
 		if c.SameAs != "" {
-			<td colspan="2">Same as { c.SameAs }</td>
+			<td class="what" colspan="2">Same as { c.SameAs }</td>
 		} else {
-			<td>{ c.Aisle }</td>
+			<td class="what">{ c.Aisle }</td>
 			if c.Weight != "" {
-				<td>{ c.Weight }</td>
+				<td class="weight">{ c.Weight }</td>
 			} else {
-				<td class="muted">Not in USDA</td>
+				<td class="weight muted">Not in USDA</td>
 			}
 		}
-		<td>{ c.When }</td>
-		<td>
+		<td class="when">{ c.When }</td>
+		<td class="act">
 			if c.SameAs != "" {
 				<form method="post" action={ templ.SafeURL(NewIngredientsPattern + "/changes/" + strconv.FormatInt(c.ID, 10) + "/undo") }>
 					<button type="submit" class="as-link" aria-label={ "Undo merging " + c.Name + " into " + c.SameAs }>Undo</button>

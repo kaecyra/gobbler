@@ -135,11 +135,11 @@ func (s *Store) complete(ctx context.Context, qd Queued, g Guess, density *float
 			// Renamed since it was judged: the next run judges the new name.
 			return nil
 		}
-		if e.Aisle == Uncategorised && g.Aisle != "" {
-			e.Aisle = g.Aisle
-		}
-		if !e.DensityGPerMl.Valid && g.FoodSure {
-			e.DensityGPerMl = nullFloat(density)
+		if g.FoodSure {
+			fillGuess(&e, g, density)
+		} else {
+			// A density the model doubts would show weights as if it did not.
+			fillGuess(&e, g, nil)
 		}
 		if settle && g.isKnown() {
 			out = OutcomeMerged
@@ -150,7 +150,7 @@ func (s *Store) complete(ctx context.Context, qd Queued, g Guess, density *float
 		}
 		if settle {
 			out = OutcomeAdded
-			if err := s.addCentral(ctx, q, tx, e, g.FoodID); err != nil {
+			if err := s.addCentral(ctx, q, tx, e, g.FoodID, true); err != nil {
 				return err
 			}
 			_, err := q.AddIngredientChange(ctx, catalogdb.AddIngredientChangeParams{MadeAt: stamp(), Kind: string(OutcomeAdded), IngredientID: e.ID})
@@ -166,6 +166,16 @@ func (s *Store) complete(ctx context.Context, qd Queued, g Guess, density *float
 		return "", err
 	}
 	return out, nil
+}
+
+// fillGuess fills e's empty aisle and density.
+func fillGuess(e *catalogdb.Ingredient, g Guess, density *float64) {
+	if e.Aisle == Uncategorised && g.Aisle != "" {
+		e.Aisle = g.Aisle
+	}
+	if !e.DensityGPerMl.Valid {
+		e.DensityGPerMl = nullFloat(density)
+	}
 }
 
 func setFacts(ctx context.Context, q *catalogdb.Queries, e catalogdb.Ingredient) error {
@@ -189,9 +199,9 @@ func setWaiting(ctx context.Context, q *catalogdb.Queries, id int64, g Guess) er
 
 // addCentral promotes e and links it to food, unless another central
 // ingredient has that link: a food links one ingredient (ADR-00061), and the
-// density is already copied.
-func (s *Store) addCentral(ctx context.Context, q *catalogdb.Queries, tx *sql.Tx, e catalogdb.Ingredient, food int64) error {
-	if err := s.promote(ctx, q, tx, e.ID); err != nil {
+// density is already copied. auto is promote's.
+func (s *Store) addCentral(ctx context.Context, q *catalogdb.Queries, tx *sql.Tx, e catalogdb.Ingredient, food int64, auto bool) error {
+	if err := s.promote(ctx, q, tx, e.ID, auto); err != nil {
 		return err
 	}
 	if food == 0 || e.UsdaFdcID.Valid {
@@ -254,11 +264,14 @@ func (s *Store) mergeKnown(ctx context.Context, q *catalogdb.Queries, tx *sql.Tx
 type Waiting struct {
 	Ingredient Ingredient
 	Guess      Guess
+	// Duplicates is how many other households' ingredients adding it would
+	// merge into it (ADR-00018, Promotion).
+	Duplicates int
 }
 
 // WaitingIngredients returns the ingredients waiting for the operator, oldest
 // first, naming no household. withQueued adds the ones still queued, for a
-// deployment with nothing to judge them. The caller is responsible for being
+// deployment with nothing to judge them, except a suspended household's. The caller is responsible for being
 // the operator, here and in every method below.
 func (s *Store) WaitingIngredients(ctx context.Context, withQueued bool) ([]Waiting, error) {
 	rows, err := s.q.ListWaitingIngredients(ctx, boolInt(withQueued))
@@ -271,6 +284,11 @@ func (s *Store) WaitingIngredients(ctx context.Context, withQueued bool) ([]Wait
 		if out[i].Guess, err = guessOf(r.Guess); err != nil {
 			return nil, fmt.Errorf("ingredient %d: %w", r.Ingredient.ID, err)
 		}
+		dups, err := s.q.ListPromotionDuplicates(ctx, r.Ingredient.ID)
+		if err != nil {
+			return nil, fmt.Errorf("list duplicates of ingredient %d: %w", r.Ingredient.ID, err)
+		}
+		out[i].Duplicates = len(dups)
 	}
 	return out, nil
 }
@@ -335,7 +353,7 @@ func (s *Store) AddWaitingIngredient(ctx context.Context, id int64, aisle string
 		if err := setFacts(ctx, q, e); err != nil {
 			return err
 		}
-		if err := s.addCentral(ctx, q, tx, e, food); err != nil {
+		if err := s.addCentral(ctx, q, tx, e, food, false); err != nil {
 			return err
 		}
 		return keepAisle(ctx, q, own.HouseholdID.Int64, e, own)
@@ -357,19 +375,39 @@ func (s *Store) MergeWaitingIngredient(ctx context.Context, id, winnerID int64) 
 }
 
 // KeepSeparate records that an unfinished ingredient is not the one it was
-// taken for. If that was the only doubt it is added to the central catalog;
-// otherwise it still waits, for the rest.
+// taken for. It still waits, now with its aisle and food to decide.
 func (s *Store) KeepSeparate(ctx context.Context, id int64) error {
-	return s.withTx(ctx, func(q *catalogdb.Queries, tx *sql.Tx) error {
-		e, g, err := unfinished(ctx, q, id)
+	return s.withTx(ctx, func(q *catalogdb.Queries, _ *sql.Tx) error {
+		_, g, err := unfinished(ctx, q, id)
 		if err != nil {
 			return err
 		}
 		g.SameAs, g.SameSure = 0, true
-		if g.isNew() {
-			return s.addCentral(ctx, q, tx, e, g.FoodID)
-		}
 		return setWaiting(ctx, q, id, g)
+	})
+}
+
+// KeepPrivate ends an unfinished ingredient's wait and leaves it in its
+// household's overlay, with the guesses filled in where it is empty: its guessed
+// aisle and density, the extract's for the guessed food. It counts as reviewed,
+// so nothing queues it, or merges it without a person, again.
+func (s *Store) KeepPrivate(ctx context.Context, id int64, density *float64) error {
+	return s.withTx(ctx, func(q *catalogdb.Queries, _ *sql.Tx) error {
+		e, g, err := unfinished(ctx, q, id)
+		if err != nil {
+			return err
+		}
+		fillGuess(&e, g, density)
+		if err := setFacts(ctx, q, e); err != nil {
+			return err
+		}
+		if err := q.MarkIngredientReviewed(ctx, id); err != nil {
+			return fmt.Errorf("keep ingredient %d private: %w", id, err)
+		}
+		if err := q.DeleteCompletion(ctx, id); err != nil {
+			return fmt.Errorf("end the wait of ingredient %d: %w", id, err)
+		}
+		return nil
 	})
 }
 
@@ -415,9 +453,10 @@ func removedOf(change int64, raw sql.NullString) (removedIngredient, error) {
 }
 
 // UndoMerge reverses an automatic merge (ADR-00064): the ingredient returns to
-// its household, the recipe lines the merge moved that still point at the
-// surviving ingredient move back, and it waits for the operator, so it is not
-// merged automatically again. It returns ErrNotFound for a change that is not
+// its household with its name and aliases, which leave the surviving one, the
+// recipe lines the merge moved that still point at the
+// surviving ingredient move back, and it waits for the operator and is not
+// merged automatically again. Everything else the merge moved stays. It returns ErrNotFound for a change that is not
 // a merge or was already undone, and ErrConflict when its name has been taken
 // since.
 func (s *Store) UndoMerge(ctx context.Context, changeID int64) error {
@@ -438,9 +477,21 @@ func (s *Store) UndoMerge(ctx context.Context, changeID int64) error {
 				return fmt.Errorf("drop alias %q of ingredient %d: %w", a, ch.IngredientID, err)
 			}
 		}
-		in := Ingredient{Name: rem.Name, Aisle: rem.Aisle, Aliases: rem.Aliases, DensityGPerML: rem.DensityGPerML, USDAID: rem.USDAID}
+		var aliases []string
+		for _, a := range rem.Aliases {
+			// One the central catalog has taken since is not the household's.
+			if _, taken, err := findIngredient(ctx, q, ch.HouseholdID.Int64, a); err != nil {
+				return err
+			} else if !taken {
+				aliases = append(aliases, a)
+			}
+		}
+		in := Ingredient{Name: rem.Name, Aisle: rem.Aisle, Aliases: aliases, DensityGPerML: rem.DensityGPerML, USDAID: rem.USDAID}
 		if err := createIngredient(ctx, q, ch.HouseholdID.Int64, &in); err != nil {
 			return err
+		}
+		if err := q.MarkIngredientRestored(ctx, in.ID); err != nil {
+			return fmt.Errorf("mark ingredient %d restored: %w", in.ID, err)
 		}
 		rem.Guess.SameSure = false
 		if err := setWaiting(ctx, q, in.ID, rem.Guess); err != nil {

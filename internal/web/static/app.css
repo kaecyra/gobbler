@@ -718,7 +718,22 @@ main { max-width: 1180px; margin: 0 auto; padding: 26px 16px 0; }
 .ing .other label { flex-basis: 100%; margin-bottom: -10px; }
 .ing .other input { width: 18rem; }
 .new-ing .as-link { min-height: var(--tap); padding: 0; border: 0; background: none; font: inherit; color: var(--wattle-ink); text-decoration: underline; cursor: pointer; }
-@media (max-width: 560px) { .ing .facts { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 560px) {
+  .ing .facts { grid-template-columns: minmax(0, 1fr); }
+  /* Each settled ingredient is a block: its name with Edit or Undo at the right
+     edge, then its facts, so the action never needs sideways scrolling. */
+  .new-ing .settled, .new-ing .settled tbody { display: block; }
+  .new-ing .settled thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .new-ing .settled tr { display: flex; flex-wrap: wrap; align-items: center; gap: 0 14px; padding: 6px 0; border-top: 1px solid var(--line); }
+  .new-ing .settled tr:first-child { border-top: 0; }
+  .new-ing .settled td { padding: 0; border: 0; font-size: 15px; }
+  .new-ing .settled .name { flex: 1 1 calc(100% - 80px); min-width: 0; overflow-wrap: anywhere; }
+  .new-ing .settled .act { order: 1; flex: none; min-width: 44px; text-align: right; }
+  .new-ing .settled .act form { justify-content: flex-end; }
+  .new-ing .settled :is(.what, .weight, .when) { order: 2; color: var(--ink-2); }
+  .new-ing .settled .what { flex-basis: 100%; }
+  .new-ing .settled .weight:not(.muted)::after { content: " a cup"; }
+}
 
 /* A page's one search box. */
 .pg .find-one { margin: 0 0 14px; }

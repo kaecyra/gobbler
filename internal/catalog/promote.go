@@ -14,10 +14,13 @@ import (
 // rewrite. Every other household's overlay entry that duplicates it, by exact
 // name or alias, is merged into it: that household's rows are re-pointed
 // through the merge hooks, and its aliases and reviewed aisle stay as its own
-// aliases and aisle override on the promoted entry. It returns ErrConflict if
+// aliases and aisle override on the promoted entry. With auto set nobody has
+// looked at the promotion, so a duplicate a person has reviewed, edited or
+// undone a merge of stays in its overlay (ADR-00064), where matching finds it
+// first. It returns ErrConflict if
 // the entry's name or an alias is already central, and ErrNotFound if id is not
 // an overlay entry.
-func (s *Store) promote(ctx context.Context, q *catalogdb.Queries, tx *sql.Tx, id int64) error {
+func (s *Store) promote(ctx context.Context, q *catalogdb.Queries, tx *sql.Tx, id int64, auto bool) error {
 	e, err := overlayEntry(ctx, q, id)
 	if err != nil {
 		return err
@@ -51,11 +54,36 @@ func (s *Store) promote(ctx context.Context, q *catalogdb.Queries, tx *sql.Tx, i
 		if err != nil {
 			return err
 		}
+		if auto {
+			settled, err := settledByPerson(ctx, q, loser)
+			if err != nil {
+				return err
+			}
+			if settled {
+				continue
+			}
+		}
 		if err := s.fold(ctx, q, tx, id, loser); err != nil {
 			return fmt.Errorf("merge duplicate of ingredient %d: %w", id, err)
 		}
 	}
 	return nil
+}
+
+// settledByPerson reports whether a person has reviewed or edited the overlay
+// entry e, or undone an automatic merge of it.
+func settledByPerson(ctx context.Context, q *catalogdb.Queries, e catalogdb.Ingredient) (bool, error) {
+	if e.Reviewed != 0 {
+		return true, nil
+	}
+	c, err := q.GetCompletion(ctx, e.ID)
+	if errors.Is(err, sql.ErrNoRows) {
+		return false, nil
+	}
+	if err != nil {
+		return false, fmt.Errorf("read the completion of ingredient %d: %w", e.ID, err)
+	}
+	return c.Restored != 0, nil
 }
 
 // overlayEntry reads the overlay entry id whichever household holds it, or

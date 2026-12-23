@@ -21,6 +21,7 @@ import (
 	"github.com/kaecyra/gobbler/internal/household"
 	"github.com/kaecyra/gobbler/internal/quantity"
 	"github.com/kaecyra/gobbler/internal/recipe"
+	"github.com/kaecyra/gobbler/internal/shopping"
 	"github.com/kaecyra/gobbler/internal/store"
 )
 
@@ -79,11 +80,16 @@ type fakeLLM struct {
 	judge      func(it complete.Item) complete.Judgement
 	err        error
 	households []int64
+	// before runs first, inside the call.
+	before func()
 }
 
 func (f *fakeLLM) ClassifyIngredients(ctx context.Context, req complete.Request) (complete.Answer, error) {
 	h, _ := household.FromContext(ctx)
 	f.households = append(f.households, h.ID)
+	if f.before != nil {
+		f.before()
+	}
 	if f.err != nil {
 		return complete.Answer{}, f.err
 	}
@@ -105,6 +111,7 @@ type world struct {
 	d    *sql.DB
 	cat  *catalog.Store
 	rec  *store.Store
+	shop *shopping.Store
 	hs   *household.Store
 	llm  *fakeLLM
 	c    *complete.Completer
@@ -126,6 +133,8 @@ func newWorld(t *testing.T) *world {
 	}
 	w := &world{d: d, cat: catalog.New(d), rec: store.New(d), hs: household.New(d), llm: &fakeLLM{}, on: true}
 	w.rec.RegisterMergeHooks(w.cat)
+	w.shop = shopping.New(d, w.rec, w.cat)
+	w.shop.RegisterMergeHooks(w.cat)
 	w.c = &complete.Completer{
 		Catalog: w.cat, Classifier: w.llm, Suspensions: w.hs, Foods: shippedFoods(t), Log: slog.New(slog.DiscardHandler),
 		Available: func(context.Context) bool { return w.on },
@@ -276,6 +285,35 @@ func TestASuspendedHouseholdsIngredientsStayQueued(t *testing.T) {
 	if q, _ := w.cat.QueuedIngredients(w.ctx); len(q) != 1 || q[0].Name != "zz mine" || q[0].Attempts != 0 {
 		t.Errorf("queued = %+v, want the suspended household's, untried", q)
 	}
+	// Nothing judging ingredients does not bring it to the operator either.
+	if n, err := w.cat.CountWaitingIngredients(context.Background(), true); err != nil || n != 0 {
+		t.Errorf("the operator is asked about %d of them, %v, want none", n, err)
+	}
+	if err := w.hs.Unsuspend(context.Background(), w.home.ID); err != nil {
+		t.Fatal(err)
+	}
+	if rep := w.run(t); rep.Added != 1 {
+		t.Errorf("after unsuspending, report = %+v, want it added", rep)
+	}
+}
+
+// A household suspended while its call is made has the call refused: that is no
+// failure, for the run or for the ingredients.
+func TestARefusalForSuspensionCountsNoFailure(t *testing.T) {
+	w := newWorld(t)
+	w.arrive(w.ctx, t, "zz mine")
+	w.llm.err = errors.New("this household is suspended")
+	w.llm.before = func() {
+		if err := w.hs.Suspend(context.Background(), w.home.ID); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if rep := w.run(t); rep.Failed != 0 {
+		t.Errorf("report = %+v, want no failure", rep)
+	}
+	if q, _ := w.cat.QueuedIngredients(w.ctx); len(q) != 1 || q[0].Attempts != 0 {
+		t.Errorf("queued = %+v, want it untried", q)
+	}
 }
 
 // Obligation 5: a merge moves the recipe lines, and undoing it moves back those
@@ -296,6 +334,38 @@ func TestUndoMovesBackTheLinesNobodyEdited(t *testing.T) {
 	edited, err := w.rec.Create(w.ctx, r("Edited"))
 	if err != nil {
 		t.Fatal(err)
+	}
+	// Everything else that can point at it: the pantry, a list's item and its
+	// check, and a proposed edit waiting for review.
+	list, err := w.shop.CreateList(w.ctx, "Week")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := w.shop.AddToPantry(w.ctx, recipe.IngredientID(id)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := w.shop.AddManualItem(w.ctx, list.ID, shopping.ManualItem{Ingredient: recipe.IngredientID(id)}); err != nil {
+		t.Fatal(err)
+	}
+	if err := w.shop.SetChecked(w.ctx, list.ID, shopping.ItemKey("i:"+strconv.FormatInt(id, 10)), true); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := w.rec.ProposeEdit(w.ctx, untouched, 1, r("Proposed"), store.Provenance{Person: auth.DevEmail}); err != nil {
+		t.Fatal(err)
+	}
+	others := func(ing int64) (n int) {
+		t.Helper()
+		err := w.d.QueryRow(`SELECT (SELECT count(*) FROM shopping_pantry WHERE ingredient_id = ?1)
+			+ (SELECT count(*) FROM shopping_manual_items WHERE ingredient_id = ?1)
+			+ (SELECT count(*) FROM shopping_checks WHERE item_key = 'i:' || ?1)
+			+ (SELECT count(*) FROM proposal_ingredients WHERE ingredient_id = ?1)`, ing).Scan(&n)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+	if n := others(id); n != 4 {
+		t.Fatalf("%d other rows point at it before the merge, want 4", n)
 	}
 	w.llm.judge = func(complete.Item) complete.Judgement {
 		return complete.Judgement{Aisle: complete.None, Food: complete.None, SameAs: "black pepper", SameAsSure: true}
@@ -337,6 +407,9 @@ func TestUndoMovesBackTheLinesNobodyEdited(t *testing.T) {
 	}
 	if got := line(untouched); int64(got.Ingredient) != back.ID || got.Raw != "some cracked pepper" {
 		t.Errorf("the untouched line = %+v, want ingredient %d", got, back.ID)
+	}
+	if onPepper, onBack := others(int64(pepper)), others(back.ID); onPepper != 4 || onBack != 0 {
+		t.Errorf("other rows: %d on black pepper and %d on the restored one, want all 4 left where the merge put them", onPepper, onBack)
 	}
 	if got := line(edited); got.Ingredient != pepper {
 		t.Errorf("the edited recipe's line = %+v, want it left on black pepper", got)

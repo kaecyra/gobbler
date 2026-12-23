@@ -109,6 +109,7 @@ type Catalog interface {
 	AddWaitingIngredient(ctx context.Context, id int64, aisle string, food int64, density *float64) error
 	MergeWaitingIngredient(ctx context.Context, id, winnerID int64) error
 	KeepSeparate(ctx context.Context, id int64) error
+	KeepPrivate(ctx context.Context, id int64, density *float64) error
 	IngredientChanges(ctx context.Context, limit int) ([]Change, error)
 	UndoMerge(ctx context.Context, changeID int64) error
 }

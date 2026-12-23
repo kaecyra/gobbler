@@ -62,6 +62,7 @@ func run(dir string) error {
 	}{
 		{"roma tomato", catalog.Guess{SameAs: known("tomato"), Aisle: "produce", AisleSure: true, Plain: true, PlainSure: true}, nil},
 		{"hot smoked paprika", catalog.Guess{Aisle: "spices & seasonings", AisleSure: true, FoodID: paprikaFood, SameSure: true, Plain: true, PlainSure: true}, &paprika},
+		{"rosa's red sauce", catalog.Guess{Aisle: "condiments & sauces", AisleSure: true, FoodSure: true, SameSure: true, PlainSure: true}, nil},
 		{"golden mountain sauce", catalog.Guess{Aisle: "condiments & sauces", AisleSure: true, FoodID: fishSauceFood, FoodSure: true, SameSure: true, Plain: true, PlainSure: true}, &fish},
 		{"gochujang", catalog.Guess{Aisle: "condiments & sauces", AisleSure: true, FoodSure: true, SameSure: true, Plain: true, PlainSure: true}, nil},
 		{"freshly cracked black pepper", catalog.Guess{SameAs: known("black pepper"), SameSure: true}, nil},

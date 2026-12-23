@@ -694,14 +694,17 @@ has. The density is the extract's for the chosen food.
   ingredient it already is. Both are listed on `/operator/new-ingredients`, where
   a merge can be undone.
 - What it is not sure of waits on that page for the operator, and the menu shows
-  how many are waiting.
+  how many are waiting. The operator adds it, merges it, or keeps it private to
+  its household, which ends the wait for good.
+- Adding one automatically merges other households' duplicates only when no
+  person has reviewed or edited them.
 - A failed call, or an answer that names something it was not offered, counts
   against each ingredient in it. After three an ingredient waits for the
   operator with nothing filled in. A run whose call failed is recorded as failed.
 - With no provider set for the text task nothing is judged: the ingredients stay
   queued, are shown as waiting, and are judged at the next run once a provider is
   set. A suspended household's ingredients stay queued until the suspension is
-  lifted.
+  lifted, are not shown as waiting, and count no failure.
 
 Each call sends the new ingredients' names and the names of the central
 ingredients, and is on the LLM usage page as a text call of the household the

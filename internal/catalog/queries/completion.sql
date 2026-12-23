@@ -11,7 +11,7 @@ WHERE c.state = 'queued' AND i.household_id IS NOT NULL
 ORDER BY i.household_id, i.id;
 
 -- name: GetCompletion :one
-SELECT ingredient_id, state, attempts, queued_at, guess FROM ingredient_completions WHERE ingredient_id = ?;
+SELECT ingredient_id, state, attempts, queued_at, guess, restored FROM ingredient_completions WHERE ingredient_id = ?;
 
 -- name: UnqueueIngredient :exec
 DELETE FROM ingredient_completions WHERE ingredient_id = ? AND state = 'queued';
@@ -29,19 +29,29 @@ UPDATE ingredient_completions
 SET attempts = attempts + 1, state = CASE WHEN attempts + 1 >= CAST(sqlc.arg(allowed) AS INTEGER) THEN 'waiting' ELSE state END
 WHERE ingredient_id = sqlc.arg(ingredient_id) AND state = 'queued';
 
+-- name: MarkIngredientRestored :exec
+UPDATE ingredient_completions SET restored = 1 WHERE ingredient_id = ?;
+
+-- name: MarkIngredientReviewed :exec
+UPDATE ingredients SET reviewed = 1 WHERE id = ?;
+
 -- ListWaitingIngredients is the operator's list, of every household's
 -- ingredients and naming none. with_queued adds the ones still queued, for a
--- deployment with nothing to judge them.
+-- deployment with nothing to judge them; a suspended household's queue is only
+-- held until it is unsuspended, so it is not added.
 -- name: ListWaitingIngredients :many
 SELECT sqlc.embed(ingredients), c.guess
 FROM ingredient_completions c JOIN ingredients ON ingredients.id = c.ingredient_id
 WHERE ingredients.household_id IS NOT NULL
-  AND (c.state = 'waiting' OR CAST(sqlc.arg(with_queued) AS INTEGER) = 1)
+  AND (c.state = 'waiting' OR (CAST(sqlc.arg(with_queued) AS INTEGER) = 1
+       AND ingredients.household_id NOT IN (SELECT h.id FROM households h WHERE h.suspended_at IS NOT NULL)))
 ORDER BY c.queued_at, ingredients.name;
 
 -- name: CountWaitingIngredients :one
 SELECT COUNT(*) FROM ingredient_completions c JOIN ingredients i ON i.id = c.ingredient_id
-WHERE i.household_id IS NOT NULL AND (c.state = 'waiting' OR CAST(sqlc.arg(with_queued) AS INTEGER) = 1);
+WHERE i.household_id IS NOT NULL
+  AND (c.state = 'waiting' OR (CAST(sqlc.arg(with_queued) AS INTEGER) = 1
+       AND i.household_id NOT IN (SELECT h.id FROM households h WHERE h.suspended_at IS NOT NULL)));
 
 -- name: SetIngredientFacts :exec
 UPDATE ingredients SET aisle = ?, density_g_per_ml = ?, usda_fdc_id = ? WHERE id = ?;

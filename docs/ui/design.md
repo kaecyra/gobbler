@@ -264,9 +264,12 @@ equipment review was linked from nowhere.
   card with its name, how many recipes use it and one question: whether it is
   the same as an ingredient the catalog has, or, when that is settled, its aisle
   and USDA food, with the guesses filled in and a `--grain` border on the ones
-  in doubt. What a cup weighs follows the food and is never typed. Below, a
+  in doubt. That card ends in Add to catalog, Same as another ingredient or Keep
+  private, and says how many other households' duplicates adding it merges, when
+  there are any. What a cup weighs follows the food and is never typed. Below, a
   table lists what was added or merged automatically, with Edit for an added one
-  and Undo for a merge.
+  and Undo for a merge. On a phone each row is a block with its action beside the
+  name.
 - **Households.** `/operator/households` is a table of every household's
   metadata (ADR-00062): name and created date, founder, member and recipe
   counts, LLM cost over 30 days and lifetime, last activity, a Suspended mark,

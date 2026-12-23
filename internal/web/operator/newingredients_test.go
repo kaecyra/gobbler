@@ -19,6 +19,8 @@ import (
 	"github.com/kaecyra/gobbler/internal/config"
 	"github.com/kaecyra/gobbler/internal/db"
 	"github.com/kaecyra/gobbler/internal/household"
+	"github.com/kaecyra/gobbler/internal/quantity"
+	"github.com/kaecyra/gobbler/internal/recipe"
 	"github.com/kaecyra/gobbler/internal/store"
 	"github.com/kaecyra/gobbler/internal/web/layout"
 )
@@ -120,11 +122,27 @@ func itoa(n int64) string { return strconv.FormatInt(n, 10) }
 
 func ptr(v float64) *float64 { return &v }
 
-func TestThePageAsksOneQuestionPerIngredientAndNamesNoHousehold(t *testing.T) {
+func TestThePageAsksOneQuestionPerIngredientAndNamesNoHouseholdOrRecipe(t *testing.T) {
 	f := newNewIngredientsFixture(t)
 	tomato := f.central("tomato")
 	f.arrived("roma tomato", catalog.Guess{SameAs: tomato.ID, Aisle: "produce", AisleSure: true}, nil)
-	f.arrived("hot smoked paprika", catalog.Guess{Aisle: "spices & seasonings", AisleSure: true, FoodID: paprikaFood, SameSure: true}, ptr(0.46))
+	paprika := f.arrived("hot smoked paprika", catalog.Guess{Aisle: "spices & seasonings", AisleSure: true, FoodID: paprikaFood, SameSure: true}, ptr(0.46))
+	req := httptest.NewRequest(http.MethodGet, "/", nil)
+	h, _ := household.FromContext(f.alpha)
+	if _, err := store.New(f.d).Create(household.WithContext(verified(t, req), h), recipe.Recipe{Name: "Hidden Goulash", Components: []recipe.Component{{
+		Lines: []recipe.IngredientLine{{Ingredient: recipe.IngredientID(paprika.ID), Rule: quantity.RuleLinear, Raw: "paprika"}},
+		Steps: []recipe.Step{{ID: "s", Text: "Stew."}},
+	}}}); err != nil {
+		t.Fatal(err)
+	}
+	// Another household has it too: the operator is told before adding it.
+	other, err := household.New(f.d).Create(context.Background(), "Beta Secret Household", "beta@example.com")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.cat.CreateIngredient(household.WithContext(context.Background(), other), catalog.Ingredient{Name: "hot smoked paprika", Aisle: "x", Reviewed: true}); err != nil {
+		t.Fatal(err)
+	}
 
 	w := f.do(true, http.MethodGet, "/", nil)
 	body := w.Body.String()
@@ -132,7 +150,7 @@ func TestThePageAsksOneQuestionPerIngredientAndNamesNoHousehold(t *testing.T) {
 		t.Fatalf("= %d\n%s", w.Code, body)
 	}
 	for _, want := range []string{
-		`data-testid="waiting-count">2<`, "Is this the same as tomato?", "Same as tomato", "in no recipe",
+		`data-testid="waiting-count">2<`, "Is this the same as tomato?", "Same as tomato", "in no recipe", "in 1 recipe", "from 1 other household", "Keep private",
 		`<option value="spices &amp; seasonings" selected>Spices &amp; seasonings</option>`,
 		`selected>Spices, paprika?</option>`, `109 g</output>`,
 	} {
@@ -140,8 +158,8 @@ func TestThePageAsksOneQuestionPerIngredientAndNamesNoHousehold(t *testing.T) {
 			t.Errorf("the page lacks %q", want)
 		}
 	}
-	if strings.Contains(body, "Secret") {
-		t.Error("the page names a household")
+	if strings.Contains(body, "Secret") || strings.Contains(body, "Goulash") {
+		t.Error("the page names a household or a recipe")
 	}
 }
 
@@ -154,10 +172,10 @@ func TestEachDecisionIsMadeInPlace(t *testing.T) {
 	ragu := f.arrived("zz tomato thing", catalog.Guess{SameSure: true}, nil)
 
 	for path, form := range map[string]url.Values{
-		"/" + itoa(roma.ID) + "/same":     {"name": {"tomato"}},
-		"/" + itoa(plum.ID) + "/separate": nil,
-		"/" + itoa(sauce.ID) + "/add":     {"aisle": {"condiments & sauces"}, "food": {itoa(fishSauce)}},
-		"/" + itoa(ragu.ID) + "/same":     {"name": {"Tomatoes"}},
+		"/" + itoa(roma.ID) + "/same": {"name": {"tomato"}},
+		"/" + itoa(plum.ID) + "/add":  {"aisle": {"produce"}, "food": {"0"}},
+		"/" + itoa(sauce.ID) + "/add": {"aisle": {"condiments & sauces"}, "food": {itoa(fishSauce)}},
+		"/" + itoa(ragu.ID) + "/same": {"name": {"Tomatoes"}},
 	} {
 		w := f.do(true, http.MethodPost, path, form)
 		if w.Code != http.StatusSeeOther || w.Header().Get("Location") != NewIngredientsPattern {
@@ -169,6 +187,25 @@ func TestEachDecisionIsMadeInPlace(t *testing.T) {
 		if err != nil || !ok || in.ID != want || !in.Central {
 			t.Errorf("%q finds %+v, %v, %v, want central %d", name, in, ok, err, want)
 		}
+	}
+	// Kept separate, an ingredient asks for its aisle and food; kept private it
+	// is asked about no more.
+	rosa := f.arrived("zz rosa's sauce", doubt, nil)
+	private := "/" + itoa(rosa.ID) + "/private"
+	if body := f.do(true, http.MethodGet, "/", nil).Body.String(); strings.Contains(body, private) {
+		t.Error("the same-ingredient question offers Keep private")
+	}
+	if w := f.do(true, http.MethodPost, "/"+itoa(rosa.ID)+"/separate", nil); w.Code != http.StatusSeeOther {
+		t.Fatalf("separate = %d", w.Code)
+	}
+	if body := f.do(true, http.MethodGet, "/", nil).Body.String(); !strings.Contains(body, private) || !strings.Contains(body, "/"+itoa(rosa.ID)+"/add") {
+		t.Error("kept separate, it does not offer the three decisions")
+	}
+	if w := f.do(true, http.MethodPost, private, nil); w.Code != http.StatusSeeOther {
+		t.Fatalf("private = %d", w.Code)
+	}
+	if in, ok, err := f.cat.MatchIngredient(f.alpha, "zz rosa's sauce"); err != nil || !ok || in.Central || in.Aisle != "produce" {
+		t.Errorf("kept private = %+v, %v, %v, want the household's own in the guessed aisle", in, ok, err)
 	}
 	if in := f.central("zz golden sauce"); in.USDAID == nil || *in.USDAID != fishSauce || cupWeight(in.DensityGPerML) != "288 g" {
 		t.Errorf("the added sauce = %+v, want the fish sauce's id and density", in)
