@@ -21,7 +21,7 @@ import (
 	"github.com/kaecyra/gobbler/internal/auth"
 	"github.com/kaecyra/gobbler/internal/catalog"
 	"github.com/kaecyra/gobbler/internal/config"
-	"github.com/kaecyra/gobbler/internal/db"
+	"github.com/kaecyra/gobbler/internal/db/dbtest"
 	"github.com/kaecyra/gobbler/internal/household"
 	ingestcore "github.com/kaecyra/gobbler/internal/ingest"
 	"github.com/kaecyra/gobbler/internal/ingest/extract"
@@ -299,14 +299,7 @@ func (f *fixture) holdDraft(t *testing.T, token string, d ingestcore.Draft) {
 func newFixture(t *testing.T) *fixture {
 	t.Helper()
 	ctx := context.Background()
-	conn, err := db.Open(ctx, config.Config{Server: config.Server{DataDir: t.TempDir()}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = conn.Close() })
-	if err := db.Migrate(ctx, conn, db.Migrations()); err != nil {
-		t.Fatal(err)
-	}
+	conn := dbtest.Open(t)
 	for i, email := range []string{auth.DevEmail, auth.DevOtherEmail} {
 		if _, err := household.New(conn).Create(ctx, fmt.Sprintf("Household %d", i+1), email); err != nil {
 			t.Fatal(err)

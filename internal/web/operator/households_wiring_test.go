@@ -15,7 +15,7 @@ import (
 	"github.com/kaecyra/gobbler/internal/apikey"
 	"github.com/kaecyra/gobbler/internal/auth"
 	"github.com/kaecyra/gobbler/internal/config"
-	"github.com/kaecyra/gobbler/internal/db"
+	"github.com/kaecyra/gobbler/internal/db/dbtest"
 	"github.com/kaecyra/gobbler/internal/household"
 	"github.com/kaecyra/gobbler/internal/media"
 	"github.com/kaecyra/gobbler/internal/oauth"
@@ -45,14 +45,7 @@ func TestAfterTheOperatorDeletesAHouseholdNoFormerMemberCredentialAdmits(t *test
 		Ingestion: config.Ingestion{ConfidenceThreshold: 0.7, FetchTimeout: time.Second, UserAgent: "test"},
 		MCP:       config.MCP{Rate: 100, Burst: 100},
 	}
-	d, err := db.Open(ctx, cfg)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = d.Close() })
-	if err := db.Migrate(ctx, d, db.Migrations()); err != nil {
-		t.Fatal(err)
-	}
+	d := dbtest.OpenConfig(t, cfg)
 	quiet := slog.New(slog.NewJSONHandler(io.Discard, nil))
 	sessions, err := session.New(d, time.Hour)
 	if err != nil {

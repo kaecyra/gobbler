@@ -11,8 +11,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/kaecyra/gobbler/internal/config"
-	"github.com/kaecyra/gobbler/internal/db"
+	"github.com/kaecyra/gobbler/internal/db/dbtest"
 	"github.com/kaecyra/gobbler/internal/llm"
 	"github.com/kaecyra/gobbler/internal/llmusage"
 	"github.com/kaecyra/gobbler/internal/web/layout"
@@ -37,15 +36,7 @@ type usageEnv struct {
 
 func newUsageEnv(t *testing.T) *usageEnv {
 	t.Helper()
-	ctx := context.Background()
-	d, err := db.Open(ctx, config.Config{Server: config.Server{DataDir: t.TempDir()}})
-	if err != nil {
-		t.Fatalf("db.Open: %v", err)
-	}
-	t.Cleanup(func() { _ = d.Close() })
-	if err := db.Migrate(ctx, d, db.Migrations()); err != nil {
-		t.Fatalf("db.Migrate: %v", err)
-	}
+	d := dbtest.Open(t)
 	e := &usageEnv{db: d, store: llmusage.New(d, nil), sync: &fakeSync{}}
 	e.deps = Deps{Usage: e.store, PriceSync: e.sync}
 	return e

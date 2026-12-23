@@ -14,6 +14,7 @@ import (
 
 	"github.com/kaecyra/gobbler/internal/config"
 	"github.com/kaecyra/gobbler/internal/db"
+	"github.com/kaecyra/gobbler/internal/db/dbtest"
 	"github.com/kaecyra/gobbler/internal/recipe"
 	"github.com/kaecyra/gobbler/internal/store/storedb"
 )
@@ -214,14 +215,7 @@ func openShortBusy(t *testing.T, dir string) *sql.DB {
 func TestDeleteWaitsForWriteQueueInsteadOfFailingBusy(t *testing.T) {
 	dir := t.TempDir()
 	ctx := context.Background()
-	setup, err := db.Open(ctx, config.Config{Server: config.Server{DataDir: dir}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = setup.Close() })
-	if err := db.Migrate(ctx, setup, db.Migrations()); err != nil {
-		t.Fatal(err)
-	}
+	setup := dbtest.OpenConfig(t, config.Config{Server: config.Server{DataDir: dir}})
 	seedHouseholds(t, setup)
 	s := New(openShortBusy(t, dir))
 	actx := authedCtx(t)

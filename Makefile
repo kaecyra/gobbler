@@ -14,7 +14,7 @@ E2E_SETUP := cd e2e && npm ci && npx playwright install chromium
 # Keep this in step with that rule or the staleness check misreads scratch dirs.
 TEMPL_GO := find . -type d \( -name vendor -o -name node_modules -o -name '.?*' -o -name '_*' \) -prune -o -type f -name '*_templ.go'
 
-.PHONY: tools generate generate-templ templ-files generate-check fmt fmt-check lint test test-scripts e2e e2e-routes version-check check
+.PHONY: tools generate generate-templ templ-files generate-check fmt fmt-check lint test test-scripts e2e e2e-routes version-check check-static check
 
 ## tools: install the pinned golangci-lint
 tools:
@@ -95,5 +95,9 @@ e2e: e2e-routes
 version-check:
 	bash .github/scripts/check-version-bump.sh origin/main
 
-## check: every gate; fails if any one fails
-check: fmt-check generate-check lint test test-scripts e2e version-check
+## check-static: every gate that runs neither the Go tests nor the browser
+check-static: fmt-check generate-check lint test-scripts version-check
+
+## check: every gate; fails if any one fails. CI runs these three side by side,
+## a job each, so a new gate belongs in one of them.
+check: check-static test e2e

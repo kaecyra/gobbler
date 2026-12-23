@@ -2,7 +2,6 @@ package web
 
 import (
 	"bytes"
-	"context"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
@@ -11,27 +10,19 @@ import (
 	"testing"
 	"time"
 
-	"github.com/kaecyra/gobbler/internal/db"
+	"github.com/kaecyra/gobbler/internal/db/dbtest"
 )
 
 // csrfRouter is the real router, with a migrated database so the mounted
 // feature routes (ingest, recipe view) are the real handlers (ADR-00016).
 func csrfRouter(t *testing.T, log *slog.Logger) http.Handler {
 	t.Helper()
-	ctx := context.Background()
 	cfg := devConfig()
 	cfg.Server.DataDir = t.TempDir()
 	cfg.Ingestion.ConfidenceThreshold = 0.7
 	cfg.Ingestion.FetchTimeout = 5 * time.Second
 	cfg.Ingestion.UserAgent = "gobbler-test"
-	d, err := db.Open(ctx, cfg)
-	if err != nil {
-		t.Fatalf("db.Open: %v", err)
-	}
-	t.Cleanup(func() { _ = d.Close() })
-	if err := db.Migrate(ctx, d, db.Migrations()); err != nil {
-		t.Fatalf("db.Migrate: %v", err)
-	}
+	d := dbtest.OpenConfig(t, cfg)
 	return testRouter(t, cfg, Deps{DB: d, Logger: log})
 }
 

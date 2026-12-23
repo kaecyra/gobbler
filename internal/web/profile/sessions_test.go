@@ -14,7 +14,7 @@ import (
 
 	"github.com/kaecyra/gobbler/internal/auth"
 	"github.com/kaecyra/gobbler/internal/config"
-	"github.com/kaecyra/gobbler/internal/db"
+	"github.com/kaecyra/gobbler/internal/db/dbtest"
 	"github.com/kaecyra/gobbler/internal/session"
 	"github.com/kaecyra/gobbler/internal/web/layout"
 )
@@ -34,15 +34,7 @@ func newSessionSite(t *testing.T) *sessionSite { return buildSessionSite(t, fals
 // identity is the dev header and the cookie plays no part in it.
 func buildSessionSite(t *testing.T, bypass bool) *sessionSite {
 	t.Helper()
-	ctx := context.Background()
-	d, err := db.Open(ctx, config.Config{Server: config.Server{DataDir: t.TempDir()}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = d.Close() })
-	if err := db.Migrate(ctx, d, db.Migrations()); err != nil {
-		t.Fatal(err)
-	}
+	d := dbtest.Open(t)
 	sessions, err := session.New(d, time.Hour)
 	if err != nil {
 		t.Fatal(err)
