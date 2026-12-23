@@ -8,8 +8,7 @@ import (
 
 	"github.com/kaecyra/gobbler/internal/api/profile"
 	"github.com/kaecyra/gobbler/internal/apikey"
-	"github.com/kaecyra/gobbler/internal/config"
-	"github.com/kaecyra/gobbler/internal/db"
+	"github.com/kaecyra/gobbler/internal/db/dbtest"
 	"github.com/kaecyra/gobbler/internal/household"
 	"github.com/kaecyra/gobbler/internal/media"
 	"github.com/kaecyra/gobbler/internal/oauth"
@@ -40,14 +39,7 @@ type fixture struct {
 func newFixture(t *testing.T, withSessions bool) fixture {
 	t.Helper()
 	ctx := context.Background()
-	d, err := db.Open(ctx, config.Config{Server: config.Server{DataDir: t.TempDir()}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = d.Close() })
-	if err := db.Migrate(ctx, d, db.Migrations()); err != nil {
-		t.Fatal(err)
-	}
+	d := dbtest.Open(t)
 	hs := household.New(d)
 	smiths, err := hs.Create(ctx, "Smiths", annEmail)
 	if err != nil {

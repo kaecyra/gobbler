@@ -12,6 +12,7 @@ import (
 	"github.com/kaecyra/gobbler/internal/catalog"
 	"github.com/kaecyra/gobbler/internal/config"
 	"github.com/kaecyra/gobbler/internal/db"
+	"github.com/kaecyra/gobbler/internal/db/dbtest"
 	"github.com/kaecyra/gobbler/internal/household"
 	"github.com/kaecyra/gobbler/internal/quantity"
 	"github.com/kaecyra/gobbler/internal/recipe"
@@ -35,15 +36,7 @@ type fixture struct {
 
 func newFixture(t *testing.T) *fixture {
 	t.Helper()
-	ctx := context.Background()
-	d, err := db.Open(ctx, config.Config{Server: config.Server{DataDir: t.TempDir()}})
-	if err != nil {
-		t.Fatalf("db.Open: %v", err)
-	}
-	t.Cleanup(func() { _ = d.Close() })
-	if err := db.Migrate(ctx, d, db.Migrations()); err != nil {
-		t.Fatalf("db.Migrate: %v", err)
-	}
+	d := dbtest.Open(t)
 	f := &fixture{t: t, d: d, ctx: inDevHousehold(authedCtx(t), t, d), catalog: catalog.New(d), recipes: store.New(d)}
 	f.s = New(d, f.recipes, f.catalog)
 	f.flour, f.butter = f.ingredient("zz test flour", "baking"), f.ingredient("zz test butter", "dairy")

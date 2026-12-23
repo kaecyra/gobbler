@@ -11,8 +11,7 @@ import (
 	"testing/iotest"
 	"time"
 
-	"github.com/kaecyra/gobbler/internal/config"
-	"github.com/kaecyra/gobbler/internal/db"
+	"github.com/kaecyra/gobbler/internal/db/dbtest"
 )
 
 const lifetime = 30 * 24 * time.Hour
@@ -26,15 +25,7 @@ type fixture struct {
 
 func newFixture(t *testing.T) *fixture {
 	t.Helper()
-	ctx := context.Background()
-	d, err := db.Open(ctx, config.Config{Server: config.Server{DataDir: t.TempDir()}})
-	if err != nil {
-		t.Fatalf("db.Open: %v", err)
-	}
-	t.Cleanup(func() { _ = d.Close() })
-	if err := db.Migrate(ctx, d, db.Migrations()); err != nil {
-		t.Fatalf("db.Migrate: %v", err)
-	}
+	d := dbtest.Open(t)
 	s, err := New(d, lifetime)
 	if err != nil {
 		t.Fatal(err)

@@ -12,21 +12,13 @@ import (
 	"testing/fstest"
 
 	"github.com/kaecyra/gobbler/internal/catalog"
-	"github.com/kaecyra/gobbler/internal/config"
-	"github.com/kaecyra/gobbler/internal/db"
+	"github.com/kaecyra/gobbler/internal/db/dbtest"
 )
 
 func newStore(t *testing.T) (*catalog.Store, *sql.DB) {
 	t.Helper()
 	ctx := context.Background()
-	d, err := db.Open(ctx, config.Config{Server: config.Server{DataDir: t.TempDir()}})
-	if err != nil {
-		t.Fatalf("db.Open: %v", err)
-	}
-	t.Cleanup(func() { _ = d.Close() })
-	if err := db.Migrate(ctx, d, db.Migrations()); err != nil {
-		t.Fatalf("db.Migrate: %v", err)
-	}
+	d := dbtest.Open(t)
 	// Start from an empty catalog so each test controls exactly which
 	// ingredients exist; the migration seed would otherwise match fixture foods.
 	if _, err := d.ExecContext(ctx, `DELETE FROM ingredients`); err != nil {

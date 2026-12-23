@@ -11,7 +11,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/kaecyra/gobbler/internal/db"
+	"github.com/kaecyra/gobbler/internal/db/dbtest"
 	"github.com/kaecyra/gobbler/internal/llm"
 	"github.com/kaecyra/gobbler/internal/llmusage"
 	"github.com/kaecyra/gobbler/internal/maintenance"
@@ -66,14 +66,7 @@ func (c *stepClock) step(d time.Duration) {
 // once a model is chosen that run prices it; then it waits a day.
 func TestPriceSyncRetriesWithinTheHourUntilAModelIsChosen(t *testing.T) {
 	ctx := testContext(t)
-	d, err := db.Open(ctx, serveConfig(t))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = d.Close() })
-	if err := db.Migrate(ctx, d, db.Migrations()); err != nil {
-		t.Fatal(err)
-	}
+	d := dbtest.OpenConfig(t, serveConfig(t))
 	listing, err := os.ReadFile("../../internal/llmusage/testdata/openrouter_models.json")
 	if err != nil {
 		t.Fatal(err)

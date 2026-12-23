@@ -6,7 +6,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/kaecyra/gobbler/internal/db"
+	"github.com/kaecyra/gobbler/internal/db/dbtest"
 	"github.com/kaecyra/gobbler/internal/media"
 	"github.com/kaecyra/gobbler/internal/profile"
 )
@@ -15,14 +15,7 @@ import (
 func TestStartAvatarsResumesInterruptedJobs(t *testing.T) {
 	ctx := testContext(t)
 	cfg := serveConfig(t)
-	d, err := db.Open(ctx, cfg)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = d.Close() })
-	if err := db.Migrate(ctx, d, db.Migrations()); err != nil {
-		t.Fatal(err)
-	}
+	d := dbtest.OpenConfig(t, cfg)
 
 	// The previous process queued a job and stopped before running it.
 	profiles := profile.New(d)

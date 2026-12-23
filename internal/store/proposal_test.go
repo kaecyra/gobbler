@@ -11,6 +11,7 @@ import (
 
 	"github.com/kaecyra/gobbler/internal/config"
 	"github.com/kaecyra/gobbler/internal/db"
+	"github.com/kaecyra/gobbler/internal/db/dbtest"
 	"github.com/kaecyra/gobbler/internal/quantity"
 	"github.com/kaecyra/gobbler/internal/recipe"
 )
@@ -65,13 +66,7 @@ func TestProposalSurvivesARestart(t *testing.T) {
 	ctx := context.Background()
 	dir := t.TempDir()
 	cfg := config.Config{Server: config.Server{DataDir: dir}}
-	d1, err := db.Open(ctx, cfg)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := db.Migrate(ctx, d1, db.Migrations()); err != nil {
-		t.Fatal(err)
-	}
+	d1 := dbtest.OpenConfig(t, cfg)
 	seedHouseholds(t, d1)
 	_, ids := seedCatalog(t, d1)
 	s1 := New(d1)

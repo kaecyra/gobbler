@@ -17,7 +17,7 @@ import (
 	"github.com/kaecyra/gobbler/internal/catalog/seed"
 	"github.com/kaecyra/gobbler/internal/catalog/usda"
 	"github.com/kaecyra/gobbler/internal/config"
-	"github.com/kaecyra/gobbler/internal/db"
+	"github.com/kaecyra/gobbler/internal/db/dbtest"
 	"github.com/kaecyra/gobbler/internal/household"
 	"github.com/kaecyra/gobbler/internal/quantity"
 	"github.com/kaecyra/gobbler/internal/recipe"
@@ -123,15 +123,7 @@ type world struct {
 
 func newWorld(t *testing.T) *world {
 	t.Helper()
-	bg := context.Background()
-	d, err := db.Open(bg, config.Config{Server: config.Server{DataDir: t.TempDir()}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = d.Close() })
-	if err := db.Migrate(bg, d, db.Migrations()); err != nil {
-		t.Fatal(err)
-	}
+	d := dbtest.Open(t)
 	w := &world{d: d, cat: catalog.New(d), rec: store.New(d), hs: household.New(d), llm: &fakeLLM{}, on: true}
 	w.rec.RegisterMergeHooks(w.cat)
 	w.shop = shopping.New(d, w.rec, w.cat)

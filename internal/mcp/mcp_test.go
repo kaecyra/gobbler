@@ -23,7 +23,7 @@ import (
 	"github.com/kaecyra/gobbler/internal/auth"
 	"github.com/kaecyra/gobbler/internal/catalog"
 	"github.com/kaecyra/gobbler/internal/config"
-	"github.com/kaecyra/gobbler/internal/db"
+	"github.com/kaecyra/gobbler/internal/db/dbtest"
 	"github.com/kaecyra/gobbler/internal/household"
 	"github.com/kaecyra/gobbler/internal/ingest"
 	"github.com/kaecyra/gobbler/internal/mcp"
@@ -97,17 +97,11 @@ func newSiteDrafting(t *testing.T, limits config.MCP, drafter func(*catalog.Stor
 func newSiteDescribing(t *testing.T, limits config.MCP, drafter func(*catalog.Store) mcp.Drafter, service bool, descriptions apiingest.DescriptionSource) *site {
 	t.Helper()
 	ctx := context.Background()
-	d, err := db.Open(ctx, config.Config{Server: config.Server{DataDir: t.TempDir()}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = d.Close() })
-	if err := db.Migrate(ctx, d, db.Migrations()); err != nil {
-		t.Fatal(err)
-	}
+	d := dbtest.Open(t)
 	s := &site{t: t, d: d, keys: apikey.New(d), oauth: oauth.New(d), rec: store.New(d), now: time.Date(2026, 11, 3, 12, 0, 0, 0, time.UTC)}
 	s.drafts = ingest.NewDrafts(s.rec)
 	hs := household.New(d)
+	var err error
 	if s.smiths, err = hs.Create(ctx, "Smiths", "ann@example.com"); err != nil {
 		t.Fatal(err)
 	}

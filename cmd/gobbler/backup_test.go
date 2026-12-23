@@ -10,6 +10,7 @@ import (
 	"github.com/kaecyra/gobbler/internal/backup"
 	"github.com/kaecyra/gobbler/internal/config"
 	"github.com/kaecyra/gobbler/internal/db"
+	"github.com/kaecyra/gobbler/internal/db/dbtest"
 )
 
 // The backup command takes a snapshot through the backup task and records the
@@ -20,13 +21,7 @@ func TestBackupNowWritesLocalSnapshotAndRecordsTheRun(t *testing.T) {
 	cfg := config.Config{}
 	cfg.Server.DataDir = t.TempDir()
 	cfg.Backup = config.Backup{Schedule: "03:30", LocalRetention: 3, RemoteRetention: 3}
-	d, err := db.Open(ctx, cfg)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := db.Migrate(ctx, d, db.Migrations()); err != nil {
-		t.Fatal(err)
-	}
+	d := dbtest.OpenConfig(t, cfg)
 	if err := d.Close(); err != nil {
 		t.Fatal(err)
 	}

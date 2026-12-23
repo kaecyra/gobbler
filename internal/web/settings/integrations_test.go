@@ -11,8 +11,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/kaecyra/gobbler/internal/config"
-	"github.com/kaecyra/gobbler/internal/db"
+	"github.com/kaecyra/gobbler/internal/db/dbtest"
 	store "github.com/kaecyra/gobbler/internal/settings"
 )
 
@@ -34,15 +33,7 @@ func integrationsHandler(t *testing.T, key []byte) (http.Handler, *store.Store) 
 
 func integrationsFixture(t *testing.T, key []byte) (http.Handler, *store.Store, *sql.DB) {
 	t.Helper()
-	ctx := context.Background()
-	d, err := db.Open(ctx, config.Config{Server: config.Server{DataDir: t.TempDir()}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = d.Close() })
-	if err := db.Migrate(ctx, d, db.Migrations()); err != nil {
-		t.Fatal(err)
-	}
+	d := dbtest.Open(t)
 	s, err := store.New(d, key)
 	if err != nil {
 		t.Fatal(err)

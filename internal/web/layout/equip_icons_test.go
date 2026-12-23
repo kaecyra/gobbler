@@ -6,8 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/kaecyra/gobbler/internal/config"
-	"github.com/kaecyra/gobbler/internal/db"
+	"github.com/kaecyra/gobbler/internal/db/dbtest"
 )
 
 // centralEquipmentNames reads the central equipment catalog as the migrations
@@ -16,14 +15,7 @@ import (
 func centralEquipmentNames(t *testing.T) []string {
 	t.Helper()
 	ctx := context.Background()
-	d, err := db.Open(ctx, config.Config{Server: config.Server{DataDir: t.TempDir()}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = d.Close() })
-	if err := db.Migrate(ctx, d, db.Migrations()); err != nil {
-		t.Fatal(err)
-	}
+	d := dbtest.Open(t)
 	rows, err := d.QueryContext(ctx, `SELECT name FROM equipment ORDER BY name`)
 	if err != nil {
 		t.Fatal(err)

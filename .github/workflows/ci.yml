@@ -17,7 +17,9 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  check:
+  # The three parts of `make check` run side by side; the check job below is
+  # their one result.
+  static:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7.0.1
@@ -30,15 +32,38 @@ jobs:
       - uses: actions/setup-node@v7.1.0
         with:
           node-version-file: e2e/.node-version
-          cache: npm
-          cache-dependency-path: e2e/package-lock.json
       - name: install golangci-lint
         run: make tools
+      - name: check
+        run: make check-static
+
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: actions/setup-go@v7.0.0
+        with:
+          go-version-file: go.mod
+      - name: test
+        run: make test
+
+  e2e:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: actions/setup-go@v7.0.0
+        with:
+          go-version-file: go.mod
+      - uses: actions/setup-node@v7.1.0
+        with:
+          node-version-file: e2e/.node-version
+          cache: npm
+          cache-dependency-path: e2e/package-lock.json
       - name: install e2e dependencies
         working-directory: e2e
         run: npm ci && npx playwright install --with-deps chromium
-      - name: check
-        run: make check
+      - name: e2e
+        run: make e2e
       - name: upload Playwright report
         if: failure()
         uses: actions/upload-artifact@v7.0.2
@@ -48,6 +73,20 @@ jobs:
             e2e/playwright-report/
             e2e/test-results/
           if-no-files-found: ignore
+
+  check:
+    # ADR-00026: publish needs this job. It runs even when a part failed or was
+    # cancelled, and fails then: a skipped job would read as a pass.
+    needs: [static, test, e2e]
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - name: every part passed
+        env:
+          RESULTS: ${{ needs.static.result }} ${{ needs.test.result }} ${{ needs.e2e.result }}
+        run: |
+          echo "static, test, e2e: $RESULTS"
+          test "$RESULTS" = "success success success"
 
   image:
     # ADR-00013 obligation 1: the production image has no Node runtime and

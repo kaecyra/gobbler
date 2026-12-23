@@ -58,7 +58,8 @@ the next change, however ready that change is.
 | `make e2e` | Playwright against a running binary; every route has a test | pre-push hook |
 | `make test-scripts` | the shell and Node tests for the gate scripts themselves (version-bump check, templ staleness check, image check, e2e route coverage) | `make check` |
 | `make generate-check` | `sqlc diff` plus a templ regenerate-and-compare, failing if committed sqlc or templ output is stale | `make check` |
-| `make check` | all of the above plus the version-bump check | before every push |
+| `make check-static` | formatting, `make generate-check`, `make lint`, `make test-scripts` and the version-bump check | CI, as its own job |
+| `make check` | `make check-static`, `make test` and `make e2e`; CI runs the three side by side | before every push |
 
 Hooks are managed by `lefthook`. No `--no-verify`.
 
