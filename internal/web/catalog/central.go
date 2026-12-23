@@ -36,10 +36,10 @@ type centralHandler struct{ CentralDeps }
 
 // CentralRoutes returns the operator's editor of the central ingredient layer,
 // relative to CentralPattern: the list, with the same filter as the catalog
-// page, and an edit form for the name, aliases, aisle and density of one entry.
+// page, and an edit form for the name, aliases, aisle, density and USDA id of one
+// entry, so a food the LLM matched wrongly can be corrected (ADR-00064).
 // The operator is the only curator of the central layer (ADR-00018, Catalog).
-// There is no merge and no delete here, and the USDA id is kept as the import
-// set it.
+// There is no merge and no delete here.
 func CentralRoutes(d CentralDeps) chi.Router {
 	h := &centralHandler{d}
 	r := chi.NewRouter()
@@ -81,9 +81,9 @@ func (h *centralHandler) editShow(w http.ResponseWriter, r *http.Request) {
 	h.renderEdit(w, r, http.StatusOK, f)
 }
 
-// editSave saves the form over the central entry. The USDA id and the reviewed
-// flag are not on the form, so they are taken from the stored entry rather
-// than from whatever the request carries.
+// editSave saves the form over the central entry. The reviewed flag is not on
+// the form, so it is taken from the stored entry rather than from whatever the
+// request carries.
 func (h *centralHandler) editSave(w http.ResponseWriter, r *http.Request) {
 	if !operatorOnly(w, r) {
 		return
@@ -102,7 +102,6 @@ func (h *centralHandler) editSave(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	f := formFromRequest(id, r)
-	f.USDAID = formFrom(cur).USDAID
 	f.Reviewed = cur.Reviewed
 	f.Central, f.Curator = true, true
 	in, problems := f.ingredient()

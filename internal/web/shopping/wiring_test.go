@@ -25,9 +25,9 @@ import (
 // the merged ingredient. The real router wires the shopping store's merge hooks
 // onto the catalog store that merges; without them the merge is refused by the
 // foreign keys of the pantry and the manual items.
-func TestCatalogMergeRepointsShoppingRows(t *testing.T) {
+func TestMergingAnIngredientRepointsShoppingRows(t *testing.T) {
 	ctx := context.Background()
-	cfg := config.Config{Server: config.Server{ListenAddr: "127.0.0.1:0", DataDir: t.TempDir(), DevAuthBypass: true}}
+	cfg := config.Config{Server: config.Server{ListenAddr: "127.0.0.1:0", DataDir: t.TempDir(), DevAuthBypass: true}, Operator: config.Operator{Emails: []string{auth.DevEmail}}}
 	d := dbtest.OpenConfig(t, cfg)
 	a, err := auth.New(cfg, auth.WithLogger(slog.New(slog.NewJSONHandler(io.Discard, nil))))
 	if err != nil {
@@ -38,8 +38,8 @@ func TestCatalogMergeRepointsShoppingRows(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// The ingredients are the dev household's own, as the router resolves it
-	// for the dev identity: a household merges only its own entries.
+	// The ingredient is the dev household's own, as the router resolves it for
+	// the dev identity, who is also the operator and merges it.
 	if err := household.New(d).Seed(ctx, "Dev household", auth.DevEmail); err != nil {
 		t.Fatal(err)
 	}
@@ -49,11 +49,7 @@ func TestCatalogMergeRepointsShoppingRows(t *testing.T) {
 	}
 	ctx = household.WithContext(ctx, dev)
 	cat := catalog.New(d)
-	loser, err := cat.CreateIngredient(ctx, catalog.Ingredient{Name: "zz scallion", Aisle: "produce"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	winner, err := cat.CreateIngredient(ctx, catalog.Ingredient{Name: "zz green onion", Aisle: "produce"})
+	loser, err := cat.CreateIngredient(ctx, catalog.Ingredient{Name: "zz scallion", Aisle: catalog.Uncategorised})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -65,7 +61,7 @@ func TestCatalogMergeRepointsShoppingRows(t *testing.T) {
 		router.ServeHTTP(rec, req)
 		return rec
 	}
-	loserID, winnerID := strconv.FormatInt(loser.ID, 10), strconv.FormatInt(winner.ID, 10)
+	loserID := strconv.FormatInt(loser.ID, 10)
 
 	// The loser is in the pantry and on a list as a manual item.
 	if rec := do(http.MethodPost, "/shopping/pantry/add", url.Values{"ingredient": {loserID}}); rec.Code != http.StatusSeeOther {
@@ -80,25 +76,18 @@ func TestCatalogMergeRepointsShoppingRows(t *testing.T) {
 		t.Fatalf("add manual item: %d %s", rec.Code, rec.Body)
 	}
 
-	// The confirmation counts the pantry row and the manual item.
-	confirm := httptest.NewRecorder()
-	router.ServeHTTP(confirm, httptest.NewRequest(http.MethodGet, "/catalog/merge?source="+loserID+"&target="+winnerID, nil))
-	if body := confirm.Body.String(); !strings.Contains(body, `data-testid="merge-uses">2<`) {
-		t.Errorf("merge confirmation does not count the shopping rows:\n%s", body)
-	}
-
-	if rec := do(http.MethodPost, "/catalog/merge", url.Values{"source": {loserID}, "target": {winnerID}}); rec.Code != http.StatusSeeOther {
+	if rec := do(http.MethodPost, "/operator/new-ingredients/"+loserID+"/same", url.Values{"name": {"green onion"}}); rec.Code != http.StatusSeeOther {
 		t.Fatalf("merge: status %d, body %s", rec.Code, rec.Body)
 	}
 
 	pantry := httptest.NewRecorder()
 	router.ServeHTTP(pantry, httptest.NewRequest(http.MethodGet, "/shopping/pantry", nil))
-	if body := pantry.Body.String(); !strings.Contains(body, "zz green onion") || strings.Contains(body, "zz scallion") {
+	if body := pantry.Body.String(); !strings.Contains(body, "green onion") || strings.Contains(body, "zz scallion") {
 		t.Errorf("pantry after the merge should hold the winner only:\n%s", body)
 	}
 	page := httptest.NewRecorder()
 	router.ServeHTTP(page, httptest.NewRequest(http.MethodGet, list, nil))
-	if body := page.Body.String(); !strings.Contains(body, "zz green onion") || strings.Contains(body, "zz scallion") {
+	if body := page.Body.String(); !strings.Contains(body, "green onion") || strings.Contains(body, "zz scallion") {
 		t.Errorf("list after the merge should hold the winner only:\n%s", body)
 	}
 }

@@ -57,6 +57,10 @@ Copy these from the `:root` block of [`mockup.html`](mockup.html), including its
   every width and in the phone bar, with the count in its accessible name
   ([ADR-00049](../adr/00049-pending-drafts-listed-and-counted.md)). At zero
   there is no badge.
+- **New ingredients waiting.** While new ingredients need a decision, the
+  operator sees their count in the same badge on the Operator entry of the menu,
+  and on the menu button, since the menu is closed on most pages
+  ([ADR-00064](../adr/00064-new-ingredients-complete-themselves.md)).
 - **Header spacing.** Every item in the header's right-hand group, the nav
   entries, the coral action and the account button, is separated by the same
   gap, the `--nav-gap` token (8px), at every width. No item adds a margin of
@@ -244,19 +248,31 @@ Every operator page sits under `/operator`, and the header's menu has one
 Operator entry that opens it. The pages used to link each other ad hoc, and the
 equipment review was linked from nowhere.
 
-- **Overview.** `/operator` has one card per section. Invitations, suggested
+- **Overview.** `/operator` has one card per section. Invitations, new
   ingredients and deployment say what is waiting there: pending invitations,
-  suggestions to review, and the last backup, shown as an alert when it failed.
+  ingredients that need a decision, and the last backup, shown as an alert when it failed.
 - **Rail.** Every operator page is drawn in `layout.OperatorPage`, with a rail
   of the sections beside it: Overview, Invitations (`/operator/invitations`),
-  Households (`/operator/households`), Suggested ingredients (`/operator/promotions`), Central ingredients
+  Households (`/operator/households`), New ingredients (`/operator/new-ingredients`), Central ingredients
   (`/operator/ingredients`), Equipment (`/operator/equipment`), Deployment
   (`/operator/settings`) and LLM usage (`/operator/usage`). The section of the page is marked current, subpages
   included. Below 768px the rail becomes a strip above the page that scrolls
   sideways, since a rail beside the tables would leave them too little width.
 - **Breadcrumb.** Every page but the overview opens with the same `.crumbs`
   trail the recipe pages use: Operator, the section and, on a page inside a
-  section (an ingredient's edit page, a suggestion's review), that page.
+  section (an ingredient's edit page), that page.
+- **New ingredients.** `/operator/new-ingredients` follows
+  `docs/ui/ingredients-mockup.html`. Each ingredient that needs a decision is a
+  card with its name, how many recipes use it and one question: whether it is
+  the same as an ingredient the catalog has, or, when that is settled, its aisle
+  and USDA food, with the guesses filled in and a `--grain` border on the ones
+  in doubt. That card ends in Add to catalog, Same as another ingredient or Keep
+  private, and says how many other households' duplicates adding it merges, when
+  there are any. A food or density the household entered is filled in ahead of
+  the guess. What a cup weighs follows the food and is never typed. Below, a
+  table lists what was added or merged automatically, with Edit for an added one
+  and Undo for a merge. On a phone each row is a block with its action beside the
+  name.
 - **Households.** `/operator/households` is a table of every household's
   metadata (ADR-00062): name and created date, founder, member and recipe
   counts, LLM cost over 30 days and lifetime, last activity, a Suspended mark,
@@ -399,6 +415,9 @@ equipment review was linked from nowhere.
 - **Parts:** every page calls a recipe component a "part" (Add a part, Part 2
   name, Parts of this recipe). The data model, the ADRs, field names and the
   MCP tools keep "component".
+- **Ingredients.** A household's catalog is a search box and one table: the
+  ingredient, its aisle and how many recipes use it. It has nothing to review
+  (ADR-00064).
 - **Pages with no mockup** take the same tokens and components: the editor,
   settings, household and invitations, the profile page, sharing, catalog, pantry, shopping
   build and export, and the operator pages. They are reviewed from screenshots

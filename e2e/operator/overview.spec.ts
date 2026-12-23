@@ -12,7 +12,7 @@ const sections = [
   { name: 'Overview', path: '/operator', heading: 'Operator' },
   { name: 'Invitations', path: '/operator/invitations', heading: 'Household invitations' },
   { name: 'Households', path: '/operator/households', heading: 'Households' },
-  { name: 'Suggested ingredients', path: '/operator/promotions', heading: 'Suggested ingredients' },
+  { name: 'New ingredients', path: '/operator/new-ingredients', heading: 'New ingredients' },
   { name: 'Central ingredients', path: '/operator/ingredients', heading: 'Central ingredients' },
   { name: 'Equipment', path: '/operator/equipment', heading: 'Equipment catalog' },
   { name: 'Deployment', path: '/operator/settings', heading: 'Deployment' },
@@ -27,7 +27,7 @@ test.describe('the operator area', () => {
     expect(res?.status()).toBe(200);
     await expect(page.getByRole('heading', { name: 'Operator', level: 1 })).toBeVisible();
     await expect(page.getByTestId('overview-invitations')).toContainText(/waiting/);
-    await expect(page.getByTestId('overview-suggestions')).toContainText(/waiting for review/);
+    await expect(page.getByTestId('overview-ingredients')).toContainText(/needs? a decision/);
     await expect(page.getByTestId('overview-backup')).toContainText(/backup/i);
     await expect(page.locator('body')).not.toContainText('Dev household');
   });

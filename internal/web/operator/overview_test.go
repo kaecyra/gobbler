@@ -9,7 +9,6 @@ import (
 	"testing"
 	"time"
 
-	apicatalog "github.com/kaecyra/gobbler/internal/api/catalog"
 	apihouseholds "github.com/kaecyra/gobbler/internal/api/households"
 	"github.com/kaecyra/gobbler/internal/backup"
 	"github.com/kaecyra/gobbler/internal/web/layout"
@@ -18,21 +17,21 @@ import (
 func TestNewOverviewView(t *testing.T) {
 	ok := time.Date(2026, 3, 9, 2, 30, 0, 0, time.UTC)
 	cases := []struct {
-		name                       string
-		pending, suggested         int
-		st                         backup.Status
-		wantPending, wantSuggested string
-		wantBackup                 string
-		wantFailed                 bool
+		name                         string
+		pending, ingredients         int
+		st                           backup.Status
+		wantPending, wantIngredients string
+		wantBackup                   string
+		wantFailed                   bool
 	}{
-		{"nothing waiting", 0, 0, backup.Status{}, "No invitations are waiting.", "No ingredient is waiting for review.", "No backup has completed yet.", false},
-		{"one of each", 1, 1, backup.Status{LastSuccess: ok}, "1 invitation is waiting.", "1 ingredient is waiting for review.", "Last successful backup: 2026-03-09 02:30 UTC", false},
-		{"several, failed backup", 3, 2, backup.Status{LastSuccess: ok, LastError: "disk full"}, "3 invitations are waiting.", "2 ingredients are waiting for review.", "The last backup failed.", true},
+		{"nothing waiting", 0, 0, backup.Status{}, "No invitations are waiting.", "No ingredient needs a decision.", "No backup has completed yet.", false},
+		{"one of each", 1, 1, backup.Status{LastSuccess: ok}, "1 invitation is waiting.", "1 ingredient needs a decision.", "Last successful backup: 2026-03-09 02:30 UTC", false},
+		{"several, failed backup", 3, 2, backup.Status{LastSuccess: ok, LastError: "disk full"}, "3 invitations are waiting.", "2 ingredients need a decision.", "The last backup failed.", true},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			v := newOverviewView(c.pending, c.suggested, c.st)
-			if v.Pending != c.wantPending || v.Suggested != c.wantSuggested || v.Backup != c.wantBackup || v.BackupFailed != c.wantFailed {
+			v := newOverviewView(c.pending, c.ingredients, c.st)
+			if v.Pending != c.wantPending || v.Ingredients != c.wantIngredients || v.Backup != c.wantBackup || v.BackupFailed != c.wantFailed {
 				t.Errorf("= %+v", v)
 			}
 		})
@@ -48,13 +47,13 @@ func (f fakeHouseholds) OperatorPending(context.Context, apihouseholds.Caller) (
 	return f.pending, nil
 }
 
-type fakeSuggestions struct {
-	entries []apicatalog.Ingredient
+type fakeIngredients struct {
+	waiting int
 	err     error
 }
 
-func (f fakeSuggestions) OperatorListSuggestedIngredients(context.Context) ([]apicatalog.Ingredient, error) {
-	return f.entries, f.err
+func (f fakeIngredients) OperatorCountNewIngredients(context.Context) (int, error) {
+	return f.waiting, f.err
 }
 
 type fakeBackup backup.Status
@@ -82,7 +81,7 @@ func serveOverview(t *testing.T, d Deps, asOperator bool) *httptest.ResponseReco
 func TestOverviewShowsWhatIsWaiting(t *testing.T) {
 	d := Deps{
 		Households:  fakeHouseholds{pending: make([]apihouseholds.Invitation, 2)},
-		Suggestions: fakeSuggestions{entries: make([]apicatalog.Ingredient, 1)},
+		Ingredients: fakeIngredients{waiting: 1},
 		Backup:      fakeBackup{LastError: "disk full"},
 	}
 	rec := serveOverview(t, d, true)
@@ -90,7 +89,7 @@ func TestOverviewShowsWhatIsWaiting(t *testing.T) {
 	if rec.Code != http.StatusOK {
 		t.Fatalf("= %d:\n%s", rec.Code, body)
 	}
-	for _, want := range []string{"2 invitations are waiting.", "1 ingredient is waiting for review.", "The last backup failed.", `href="/operator" aria-current="page"`, `href="/operator/equipment"`} {
+	for _, want := range []string{"2 invitations are waiting.", "1 ingredient needs a decision.", "The last backup failed.", `href="/operator" aria-current="page"`, `href="/operator/equipment"`} {
 		if !strings.Contains(body, want) {
 			t.Errorf("overview lacks %q:\n%s", want, body)
 		}
@@ -98,14 +97,14 @@ func TestOverviewShowsWhatIsWaiting(t *testing.T) {
 }
 
 func TestOverviewRefusesANonOperator(t *testing.T) {
-	rec := serveOverview(t, Deps{Households: fakeHouseholds{}, Suggestions: fakeSuggestions{}, Backup: fakeBackup{}}, false)
+	rec := serveOverview(t, Deps{Households: fakeHouseholds{}, Ingredients: fakeIngredients{}, Backup: fakeBackup{}}, false)
 	if rec.Code != http.StatusForbidden {
 		t.Errorf("= %d, want 403", rec.Code)
 	}
 }
 
 func TestOverviewFailsLoudWhenTheCatalogFails(t *testing.T) {
-	rec := serveOverview(t, Deps{Households: fakeHouseholds{}, Suggestions: fakeSuggestions{err: errors.New("db gone")}, Backup: fakeBackup{}}, true)
+	rec := serveOverview(t, Deps{Households: fakeHouseholds{}, Ingredients: fakeIngredients{err: errors.New("db gone")}, Backup: fakeBackup{}}, true)
 	if rec.Code < http.StatusInternalServerError {
 		t.Errorf("= %d, want a 5xx rather than an overview with a guessed count", rec.Code)
 	}
@@ -114,7 +113,7 @@ func TestOverviewFailsLoudWhenTheCatalogFails(t *testing.T) {
 // A backup status that cannot be read fails the overview, rather than showing
 // a guess about the backup.
 func TestOverviewFailsLoudWhenTheBackupCannotBeRead(t *testing.T) {
-	rec := serveOverview(t, Deps{Households: fakeHouseholds{}, Suggestions: fakeSuggestions{}, Backup: unreadableBackup{}}, true)
+	rec := serveOverview(t, Deps{Households: fakeHouseholds{}, Ingredients: fakeIngredients{}, Backup: unreadableBackup{}}, true)
 	if rec.Code < http.StatusInternalServerError {
 		t.Errorf("= %d, want a 5xx rather than an overview with a guessed backup line", rec.Code)
 	}

@@ -3,8 +3,10 @@ package catalog
 import (
 	"context"
 	"database/sql"
+	"io/fs"
 	"testing"
 
+	"github.com/kaecyra/gobbler/internal/db"
 	"github.com/kaecyra/gobbler/internal/db/dbtest"
 	"github.com/kaecyra/gobbler/internal/household"
 )
@@ -63,3 +65,8 @@ func mustIngredientIn(ctx context.Context, t *testing.T, s *Store, in Ingredient
 
 func f64(v float64) *float64 { return &v }
 func i64(v int64) *int64     { return &v }
+
+func readMigration(name string) (string, error) {
+	raw, err := fs.ReadFile(db.Migrations(), name)
+	return string(raw), err
+}

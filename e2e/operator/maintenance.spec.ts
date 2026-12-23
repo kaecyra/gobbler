@@ -11,17 +11,18 @@ import { OPERATOR, asIdentity } from '../fixtures/identity';
 test.describe('maintenance', () => {
   test.use(asIdentity(OPERATOR));
 
-  test('lists the backup, the sweeps, the price sync and the densities by name with their schedules', async ({ page }) => {
+  test('lists every task by name with its schedule', async ({ page }) => {
     const res = await page.goto('/operator/settings');
     expect(res?.status()).toBe(200);
     const section = page.getByTestId('maintenance');
     await expect(section.getByRole('heading', { name: 'Maintenance', level: 2 })).toBeVisible();
     // One tab per task, its accessible name carrying the last run's outcome.
-    await expect(section.getByRole('tab')).toHaveText([/^Backup, /, /^Draft and picture clean-up, /, /^LLM price sync, /, /^Ingredient densities, /]);
+    await expect(section.getByRole('tab')).toHaveText([/^Backup, /, /^Draft and picture clean-up, /, /^LLM price sync, /, /^Ingredient densities, /, /^New ingredients, /]);
     await expect(page.getByTestId('task-backup').getByTestId('task-schedule')).toHaveText(/^Daily at \d{2}:\d{2}$/);
     await expect(page.getByTestId('task-sweeps').getByTestId('task-schedule')).toHaveText('Every hour');
     await expect(page.getByTestId('task-price-sync').getByTestId('task-schedule')).toHaveText('Every 24 hours');
     await expect(page.getByTestId('task-catalog-densities').getByTestId('task-schedule')).toHaveText('Every 24 hours');
+    await expect(page.getByTestId('task-ingredient-completion').getByTestId('task-schedule')).toHaveText('Every hour');
     // The start-up sweep is recorded with what it did.
     await expect(page.getByTestId('task-sweeps').getByTestId('task-run').first()).toContainText('Proposals:');
   });
@@ -89,8 +90,8 @@ test.describe('maintenance', () => {
       await page.goto('/operator/settings');
       const section = page.getByTestId('maintenance');
       await expect(section.getByRole('tablist')).toBeHidden();
-      await expect(section.getByRole('heading', { level: 3 })).toHaveText(['Backup', 'Draft and picture clean-up', 'LLM price sync', 'Ingredient densities']);
-      for (const task of ['backup', 'sweeps', 'price-sync', 'catalog-densities']) {
+      await expect(section.getByRole('heading', { level: 3 })).toHaveText(['Backup', 'Draft and picture clean-up', 'LLM price sync', 'Ingredient densities', 'New ingredients']);
+      for (const task of ['backup', 'sweeps', 'price-sync', 'catalog-densities', 'ingredient-completion']) {
         await expect(page.getByTestId(`task-${task}`)).toBeVisible();
       }
     });

@@ -2,7 +2,6 @@ package catalog
 
 import (
 	"fmt"
-	"strconv"
 
 	"github.com/kaecyra/gobbler/internal/web/layout"
 )
@@ -15,91 +14,45 @@ func postURL(id int64, suffix string) string {
 	return fmt.Sprintf("%s/%d%s", Pattern, id, suffix)
 }
 
-func mergeURL(id int64) templ.SafeURL {
-	return templ.SafeURL(fmt.Sprintf("%s/merge?source=%d", Pattern, id))
-}
-
 templ listPage(v listView) {
-	@layout.Page("Ingredient catalog") {
+	@layout.Page("Ingredients") {
 		<div class="pg wide">
-			<div class="screen-h"><h1>Ingredient catalog</h1></div>
-			<form class="fields find panel" method="get" action="/catalog" role="search" data-testid="catalog-filter">
-				<label for="q">Filter ingredients</label>
-				<input type="search" id="q" name="q" value={ v.Query }/>
-				<button type="submit" class="btn primary">Filter</button>
+			<div class="screen-h"><h1>Ingredients</h1></div>
+			<form class="find-one" method="get" action="/catalog" role="search" data-testid="catalog-filter">
+				<input type="search" name="q" value={ v.Query } placeholder="Find an ingredient" aria-label="Find an ingredient" enterkeyhint="search"/>
 			</form>
-		<section class="panel" aria-labelledby="unreviewed-h" data-testid="unreviewed">
-			<h2 id="unreviewed-h">Needs review</h2>
-			if len(v.Unreviewed) == 0 {
-				<p class="muted" data-testid="unreviewed-empty">
-					if v.Query != "" {
-						No ingredient awaiting review matches the filter.
-					} else {
-						Nothing to review. Ingredients proposed by ingestion appear here.
-					}
-				</p>
-			} else {
-				<ul class="list">
-					for _, r := range v.Unreviewed {
-						<li data-testid="unreviewed-row">
-							<span class="grow"><a href={ editURL(r.ID) }>{ r.Name }</a> <span class="muted">{ r.Aisle }</span> <span class="muted" data-testid="used-in">{ r.UsedIn() }</span></span>
-							<form class="row-form" method="post" action={ templ.SafeURL(postURL(r.ID, "/reviewed")) }>
-								<button type="submit" class="btn" aria-label={ "Mark " + r.Name + " reviewed" }>Mark reviewed</button>
-							</form>
-							<a href={ mergeURL(r.ID) }>Merge into another</a>
-						</li>
-					}
-				</ul>
-			}
-		</section>
-		<section class="panel" aria-labelledby="all-h" data-testid="all">
-			<h2 id="all-h">All ingredients</h2>
-			if len(v.All) == 0 {
-				<p class="muted" data-testid="all-empty">
-					if v.Total == 0 {
-						The catalog is empty.
-					} else {
-						No ingredient matches the filter.
-					}
-				</p>
-			} else {
-				<div class="table-wrap">
-				<table>
-					<thead>
-						<tr>
-							<th scope="col">Name</th>
-							<th scope="col">Aisle</th>
-							<th scope="col">Also called</th>
-							<th scope="col">Used in</th>
-							<th scope="col">Status</th>
-						</tr>
-					</thead>
-					<tbody>
-						for _, r := range v.All {
-							<tr data-testid="all-row">
-								<td><a href={ editURL(r.ID) }>{ r.Name }</a></td>
-								<td>{ r.Aisle }</td>
-								<td>{ r.Aliases }</td>
-								<td data-testid="used-in">{ r.UsedIn() }</td>
-								<td>
-									if r.Central {
-										<span data-testid="central-badge">Central</span>
-									} else if r.Reviewed {
-										Reviewed
-									} else {
-										Needs review
-									}
-									if r.Suggested {
-										<span class="muted" data-testid="suggested-badge">Suggested for central</span>
-									}
-								</td>
-							</tr>
+			<section class="panel" aria-label="Ingredients" data-testid="all">
+				if len(v.All) == 0 {
+					<p class="muted" data-testid="all-empty">
+						if v.Total == 0 {
+							The catalog is empty.
+						} else {
+							No ingredient matches.
 						}
-					</tbody>
-				</table>
-				</div>
-			}
-		</section>
+					</p>
+				} else {
+					<div class="table-wrap">
+						<table>
+							<thead>
+								<tr>
+									<th scope="col">Ingredient</th>
+									<th scope="col">Aisle</th>
+									<th scope="col">Used in</th>
+								</tr>
+							</thead>
+							<tbody>
+								for _, r := range v.All {
+									<tr data-testid="all-row">
+										<td><a href={ editURL(r.ID) }>{ r.Name }</a></td>
+										<td>{ layout.Capitalize(r.Aisle) }</td>
+										<td data-testid="used-in">{ r.UsedIn() }</td>
+									</tr>
+								}
+							</tbody>
+						</table>
+					</div>
+				}
+			</section>
 		</div>
 	}
 }
@@ -125,20 +78,6 @@ templ editPage(f formView) {
 			@ingredientFields(f)
 			<button type="submit" class="btn primary">Save</button>
 		</form>
-		if !f.Central {
-			<p><a class="link" href={ mergeURL(f.ID) }>Merge this ingredient into another</a></p>
-			if f.Suggested {
-				<form method="post" action={ templ.SafeURL(postURL(f.ID, "/unsuggest")) } class="panel" data-testid="unsuggest-form">
-					<p class="muted">You suggested this ingredient for the central catalog. The operator reviews suggestions, and the name becomes visible to every household if it is promoted.</p>
-					<button type="submit" class="btn">Withdraw suggestion</button>
-				</form>
-			} else {
-				<form method="post" action={ templ.SafeURL(postURL(f.ID, "/suggest")) } class="panel" data-testid="suggest-form">
-					<p class="muted">Suggest this ingredient for the central catalog, where every household can use it. The operator reviews suggestions, and the name becomes visible to every household if it is promoted.</p>
-					<button type="submit" class="btn">Suggest for the central catalog</button>
-				</form>
-			}
-		}
 		</div>
 	}
 }
@@ -177,58 +116,7 @@ templ ingredientFields(f formView) {
 	@fieldProblem(f.Problem(fieldDensity), fieldDensity+"-error")
 	<p>
 		<label for="usda_id">USDA FoodData Central id</label>
-		<input type="text" id="usda_id" name="usda_id" value={ f.USDAID } inputmode="numeric" readonly?={ f.Central }/>
+		<input type="text" id="usda_id" name="usda_id" value={ f.USDAID } inputmode="numeric" readonly?={ f.locked() }/>
 	</p>
 	@fieldProblem(f.Problem(fieldUSDA), fieldUSDA+"-error")
-	if !f.Central {
-		<p>
-			<label class="check">
-				<input type="checkbox" name="reviewed" value="1" checked?={ f.Reviewed }/>
-				Reviewed
-			</label>
-		</p>
-	}
-}
-
-templ chooserPage(v chooserView) {
-	@layout.Page("Merge " + v.Source.Name) {
-		<div class="pg">
-		<div class="screen-h"><h1>Merge { v.Source.Name }</h1></div>
-		@fieldProblem(v.Problem, "merge-error")
-		<p>Choose the ingredient to keep. { v.Source.Name } is removed and its name becomes an alias of the one you keep.</p>
-		<form class="panel stack" method="get" action="/catalog/merge" data-testid="merge-chooser">
-			<input type="hidden" name="source" value={ strconv.FormatInt(v.Source.ID, 10) }/>
-			<label for="target">Keep</label>
-			<select id="target" name="target" required>
-				<option value="">Choose an ingredient</option>
-				for _, t := range v.Targets {
-					<option value={ strconv.FormatInt(t.ID, 10) }>{ t.Name }</option>
-				}
-			</select>
-			<button type="submit" class="btn primary">Review the merge</button>
-		</form>
-		<p><a class="link" href="/catalog">Cancel</a></p>
-		</div>
-	}
-}
-
-templ confirmPage(v confirmView) {
-	@layout.Page("Confirm merge") {
-		<div class="pg">
-		<div class="screen-h"><h1>Confirm merge</h1></div>
-		<p data-testid="merge-summary">
-			Merge <strong>{ v.Source.Name }</strong> into <strong>{ v.Target.Name }</strong>.
-			Recipe lines and shopping entries that use { v.Source.Name }:
-			<span data-testid="merge-uses">{ strconv.FormatInt(v.Uses, 10) }</span>.
-			They will be re-pointed to { v.Target.Name }.
-			{ v.Source.Name } will be removed and kept as an alias of { v.Target.Name }.
-		</p>
-		<form class="panel" method="post" action="/catalog/merge" data-testid="merge-confirm">
-			<input type="hidden" name="source" value={ strconv.FormatInt(v.Source.ID, 10) }/>
-			<input type="hidden" name="target" value={ strconv.FormatInt(v.Target.ID, 10) }/>
-			<button type="submit" class="btn accent">Merge</button>
-		</form>
-		<p><a class="link" href="/catalog">Cancel</a></p>
-		</div>
-	}
 }

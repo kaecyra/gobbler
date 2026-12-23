@@ -29,11 +29,6 @@ func TestIngredientCRUD(t *testing.T) {
 		t.Errorf("read = %+v", read)
 	}
 
-	unrev, err := s.ListUnreviewedIngredients(ctx)
-	if err != nil || len(unrev) != 1 || unrev[0].ID != got.ID {
-		t.Fatalf("ListUnreviewedIngredients = %+v err %v, want only the new ingredient", unrev, err)
-	}
-
 	read.Reviewed, read.Aisle, read.DensityGPerML, read.Aliases = true, "pantry", nil, []string{"zz test meal", "zz test powder"}
 	if err := s.UpdateIngredient(ctx, read); err != nil {
 		t.Fatal(err)
@@ -45,14 +40,6 @@ func TestIngredientCRUD(t *testing.T) {
 	if !after.Reviewed || after.Aisle != "pantry" || after.DensityGPerML != nil || len(after.Aliases) != 2 {
 		t.Errorf("after update = %+v", after)
 	}
-	unrev, err = s.ListUnreviewedIngredients(ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(unrev) != 0 {
-		t.Errorf("reviewed ingredient still listed unreviewed: %+v", unrev)
-	}
-
 	all, err := s.ListIngredients(ctx)
 	if err != nil || len(all) == 0 {
 		t.Fatalf("ListIngredients = %d rows err %v", len(all), err)
@@ -289,13 +276,15 @@ func TestEquipmentCRUD(t *testing.T) {
 func TestListsCarryAliases(t *testing.T) {
 	s := newTestStore(t)
 	ctx := context.Background()
-	mustIngredient(t, s, Ingredient{Name: "zz test list", Aisle: "a", Aliases: []string{"zz test zebra", "zz test apple"}})
-	ings, err := s.ListUnreviewedIngredients(ctx)
+	in := mustIngredient(t, s, Ingredient{Name: "zz test list", Aisle: "a", Aliases: []string{"zz test zebra", "zz test apple"}})
+	ings, err := s.ListIngredients(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(ings) != 1 || len(ings[0].Aliases) != 2 || ings[0].Aliases[0] != "zz test apple" {
-		t.Errorf("ListUnreviewedIngredients = %+v, want both aliases, sorted", ings)
+	for _, got := range ings {
+		if got.ID == in.ID && (len(got.Aliases) != 2 || got.Aliases[0] != "zz test apple") {
+			t.Errorf("listed = %+v, want both aliases, sorted", got)
+		}
 	}
 	units, err := s.ListUnits(ctx)
 	if err != nil {

@@ -23,6 +23,7 @@ import (
 	apiingest "github.com/kaecyra/gobbler/internal/api/ingest"
 	apiprofile "github.com/kaecyra/gobbler/internal/api/profile"
 	apirecipes "github.com/kaecyra/gobbler/internal/api/recipes"
+	apishop "github.com/kaecyra/gobbler/internal/api/shopping"
 	"github.com/kaecyra/gobbler/internal/apikey"
 	"github.com/kaecyra/gobbler/internal/config"
 	"github.com/kaecyra/gobbler/internal/llm/router"
@@ -101,6 +102,10 @@ type Deps struct {
 	// MCPVerifier checks the bearer credential of the MCP endpoint (ADR-00034).
 	// Nil means API keys (ADR-00031) and OAuth access tokens (ADR-00034).
 	MCPVerifier mcp.Verifier
+	// CompleteIngredients is called after every request that may have written
+	// something, to have new ingredients completed (ADR-00064). It must return
+	// quickly. Nil does nothing.
+	CompleteIngredients func(ctx context.Context)
 	// Media is the store recipe pictures and draft candidates are read from
 	// and deleted with a household (ADR-00039). Nil means the store the
 	// configuration asks for (media.New), which is the one avatars use.
@@ -111,9 +116,9 @@ type Deps struct {
 	// Recipes is the recipe service the recipe screens share (ADR-00043). Nil
 	// means one over DB, Media and Pictures.
 	Recipes *apirecipes.Service
-	// Catalog is the catalog service the recipe screens read ingredient and
-	// equipment names from, speaking for the Caller of each request
-	// (ADR-00043). Nil means one over DB.
+	// Catalog is the catalog service the recipe screens, the catalog page and
+	// the operator's New ingredients page share, speaking for the Caller of each
+	// request (ADR-00043). Nil means one over DB.
 	Catalog *apicatalog.Bound
 	// Profile is the profile service the profile pages and the header avatar
 	// share (ADR-00043). Nil means one over DB, Avatars and Sessions.
@@ -180,7 +185,14 @@ func newRouter(d Deps) (*chi.Mux, error) {
 	}
 
 	if d.Catalog == nil {
-		svc, err := apicatalog.New(apicatalog.Deps{Catalog: apicatalog.NewStore(d.DB), Members: apihouseholds.NewStore(d.DB)})
+		cat, rec := apicatalog.NewStore(d.DB), apirecipes.NewStore(d.DB)
+		// The operator's decisions merge ingredients, which re-points the rows
+		// the recipe and shopping stores own.
+		rec.RegisterMergeHooks(cat)
+		apishop.NewStore(d.DB, rec, cat).RegisterMergeHooks(cat)
+		svc, err := apicatalog.New(apicatalog.Deps{
+			Catalog: cat, Members: apihouseholds.NewStore(d.DB), Operators: d.Config.Operator, Uses: rec, Completing: textAvailable(d.LLM),
+		})
 		if err != nil {
 			return nil, fmt.Errorf("web: build the catalog service: %w", err)
 		}
@@ -218,7 +230,7 @@ func newRouter(d Deps) (*chi.Mux, error) {
 		r.Use(markSignIn)
 	}
 	r.Use(onSession(d.Auth.Middleware(layout.IsPublic)), onBearer(siteOf(d.Config), mcp.Bearer(d.MCPVerifier, log)), membership(members, d.Config.Operator), cop.Handler)
-	r.Use(avatarSource(d.Profile, log), waitingDrafts(d.Recipes, log), admitOnce)
+	r.Use(avatarSource(d.Profile, log), waitingCounts(d.Recipes, d.Catalog, log), admitOnce, completeAfterWrites(d.CompleteIngredients))
 	r.NotFound(func(w http.ResponseWriter, r *http.Request) {
 		layout.WriteError(w, r, layout.ErrNotFound)
 	})
@@ -237,6 +249,15 @@ func newRouter(d Deps) (*chi.Mux, error) {
 	r.Handle("/static/*", staticHandler())
 	mountFeatures(r, d)
 	return r, nil
+}
+
+// textAvailable reports whether p can take a text call now: whether new
+// ingredients are being completed (ADR-00064).
+func textAvailable(p apiingest.Provider) func(ctx context.Context) bool {
+	return func(ctx context.Context) bool {
+		a, ok := p.(apiingest.Availability)
+		return ok && a.Available(ctx, apiingest.TaskText)
+	}
 }
 
 // markSignIn tells the layout that people sign in to this deployment, so the

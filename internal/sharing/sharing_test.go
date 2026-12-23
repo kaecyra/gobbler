@@ -6,6 +6,7 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"testing"
 
 	"github.com/kaecyra/gobbler/internal/auth"
@@ -172,6 +173,9 @@ func TestAcceptAddsAnUnreviewedEntryToTheRecipientsOverlayOnly(t *testing.T) {
 	if ing.Central || ing.Reviewed || ing.Name != senderOnly || ing.Aisle != shopping.Uncategorised {
 		t.Errorf("new entry = %+v, want an unreviewed overlay entry in %q", ing, shopping.Uncategorised)
 	}
+	if q, err := w.cat.QueuedIngredients(w.beta); err != nil || !slices.ContainsFunc(q, func(q catalog.Queued) bool { return q.ID == ing.ID }) {
+		t.Errorf("queued for completion = %v, %v, want the new entry (ADR-00064)", q, err)
+	}
 	// Not the sender's entry: neither its alias nor its aisle came along.
 	if len(ing.Aliases) != 0 {
 		t.Errorf("the sender's aliases reached beta: %v", ing.Aliases)
@@ -213,9 +217,10 @@ func TestAcceptReusesWhatTheRecipientsCatalogAlreadyKnows(t *testing.T) {
 	if int64(got.Components[0].Lines[0].Ingredient) != mine.ID {
 		t.Errorf("the line points at %d, want beta's matching entry %d", got.Components[0].Lines[0].Ingredient, mine.ID)
 	}
-	list, err := w.cat.ListUnreviewedIngredients(w.beta)
-	if err != nil || len(list) != 0 {
-		t.Errorf("beta has unreviewed entries %v (%v), want none", list, err)
+	queued, err := w.cat.QueuedIngredients(w.beta)
+	betaHome, _ := household.FromContext(w.beta)
+	if err != nil || slices.ContainsFunc(queued, func(q catalog.Queued) bool { return q.HouseholdID == betaHome.ID }) {
+		t.Errorf("ingredients %v are queued (%v), want none of beta's", queued, err)
 	}
 }
 

@@ -11,7 +11,7 @@
 // (household.FromContext, ADR-00018) and fails with ErrNoHousehold when there
 // is none; a recipe of another household is ErrNotFound, never found. The
 // catalog merge hooks (RegisterMergeHooks) and the usage counter
-// (RegisterUsageCounters, CountIngredientLines) are the exceptions: they act on
+// (RecipesUsingIngredient) are the exceptions: they act on
 // every household's rows until t-catalog-overlay (#137). Every
 // edit writes a revision of the document it replaces in the same transaction.
 //

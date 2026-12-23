@@ -134,7 +134,7 @@ household without an invitation addressed to their email.
 
 The **operator** is whoever `GOBBLER_OPERATOR_EMAILS` lists (comma-separated).
 An operator email reaches the operator's pages under `/operator`: an overview,
-household invitations, suggested ingredients, the central ingredients, the
+household invitations, new ingredients, the central ingredients, the
 equipment catalog and the deployment page (`/operator/settings`: backup,
 storage and health), without being
 a member of any household; a member
@@ -632,6 +632,7 @@ The page names each task by its label; the name in the first column is the
 | `sweeps` | Draft and picture clean-up | Every hour | none | Expires old pending proposals and deletes finished ones with their unattached snapshots and picture candidates ([ADR-00035](./adr/00035-reviewing-agent-recipe-edits.md), [ADR-00039](./adr/00039-recipe-pictures.md)), then deletes offered pictures past their lifetime ([ADR-00051](./adr/00051-edit-page-picture-picker.md)) | `expired`, `deleted`, `pictures` |
 | `price-sync` | LLM price sync | Every 24 hours; an hour after a run that failed or had no model to price | `GOBBLER_OPENROUTER_URL` | Syncs model prices from OpenRouter ([LLM usage and cost](#llm-usage-and-cost)) | `wanted`, `listed`, `priced` |
 | `catalog-densities` | Ingredient densities | Every 24 hours | none | Fills missing densities from the FoodData Central extract in the binary, in the central catalog and in each household's own ingredients ([Ingredient densities](#ingredient-densities)) | `densities_filled`, `ingredients_filled`, `ingredients_matched`, `foods_checked`, `foods_unmatched`, `households_checked`, `household_densities_filled` |
+| `ingredient-completion` | New ingredients | Every hour, and within seconds of a new ingredient | the text task's LLM provider, on the Deployment page | Judges the new ingredients recipes brought in ([New ingredients](#new-ingredients)) | `added`, `merged`, `waiting`, `failed` |
 
 - One task runs at a time. A task that comes due while another runs waits its
   turn, and a task never runs twice at once.
@@ -680,6 +681,40 @@ configured on the Deployment page. A task shows `never` from a fresh deploy
 until its first run, so a daily task's monitor alerts for up to a day after one.
 The backup's `backup` and `backup_last_success` entries are still reported.
 
+### New ingredients
+
+An ingredient the catalog lacks is queued when a recipe creates it, and
+`ingredient-completion` finishes it
+([ADR-00064](./adr/00064-new-ingredients-complete-themselves.md)). It asks the
+text task's LLM for the aisle, the USDA food, from up to 40 candidates out of
+the extract below, and whether the ingredient is one the central catalog already
+has. The density is the extract's for the chosen food.
+
+- What the LLM is sure of is added to the central catalog, or merged into the
+  ingredient it already is. Both are listed on `/operator/new-ingredients`, where
+  a merge can be undone.
+- What it is not sure of waits on that page for the operator, and the menu shows
+  how many are waiting. Until then its household's lists use the guessed aisle,
+  and it has no density, so Weight does not convert it. The operator adds it,
+  merges it, or keeps it private to its household, which ends the wait for good.
+- A USDA food's id belongs to one central ingredient, and to one in each
+  household. A new ingredient whose food is taken gets the density and no id.
+- Adding one automatically merges other households' duplicates only when no
+  person has reviewed or edited them.
+- A failed call, or an answer that names something it was not offered, counts
+  against each ingredient in it. After three an ingredient waits for the
+  operator with nothing filled in. A failed ingredient is retried by the hourly
+  run or Run now, not by the run a new ingredient starts. A run whose call failed
+  is recorded as failed.
+- With no provider set for the text task nothing is judged: the ingredients stay
+  queued, are shown as waiting, and are judged at the next run once a provider is
+  set. A suspended household's ingredients stay queued until the suspension is
+  lifted, are not shown as waiting, and count no failure.
+
+Each call sends the new ingredients' names and the names of the central
+ingredients, and is on the LLM usage page as a text call of the household the
+ingredients came from.
+
 ### Ingredient densities
 
 Weight mode turns a volume into grams only for an ingredient with a density
@@ -726,9 +761,14 @@ migration 00049 sets those ids on an existing database's central rows that
 have none. An ingredient with no id is filled only by a food whose whole
 description equals its name or one of its aliases, because FoodData Central
 names foods its own way ("Wheat flour, white, all-purpose, enriched,
-bleached"). A central ingredient's id comes from the seed and is read-only
-on the catalog page. A food linked to one ingredient is never given to
-another by name.
+bleached"). A central ingredient's id comes from the seed or from the LLM's
+match when it was added (ADR-00064), and the operator can change or clear it
+under Central ingredients. Changing the id and leaving the density as it was
+replaces the density with the new food's, and clears it if the extract does not
+hold the food or the id was cleared. A density typed in the same save is kept.
+An ingredient whose id and density are both cleared stays without a density,
+unless its name or an alias is a food's whole description. A food linked to one
+ingredient is never given to another by name.
 
 **Regenerating the extract** from a newer release:
 

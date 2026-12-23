@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/kaecyra/gobbler/internal/catalog/complete"
 	"github.com/kaecyra/gobbler/internal/household"
 	"github.com/kaecyra/gobbler/internal/ingest"
 	"github.com/kaecyra/gobbler/internal/llm"
@@ -118,6 +119,23 @@ func TestEveryCallIsRecorded(t *testing.T) {
 	got = e.calls(t)
 	if len(got) != 2 || got[1].task != "vision" || got[1].provider != "gemini" || got[1].cost.Valid || got[1].household.Valid || got[1].in != 1 || got[1].out != 1 {
 		t.Errorf("transcribe record = %+v, want vision, gemini, 1 and 1 tokens, unpriced and no household", got)
+	}
+}
+
+// ADR-00064: judging ingredients is a text call, recorded against the household
+// they came from.
+func TestClassifyingIngredientsIsRecordedAsATextCall(t *testing.T) {
+	e := newUsageEnv(t, fakeClaude(t).srv.URL, fakeGemini(t).srv.URL, realRecorder)
+	if _, err := e.db.Exec(`INSERT INTO households (id, name, created_at) VALUES (1, 'Fixture', '2026-01-01T00:00:00Z')`); err != nil {
+		t.Fatal(err)
+	}
+	// The fake answers with a recipe, so the call fails; it was still made.
+	if _, err := e.rt.ClassifyIngredients(household.WithContext(context.Background(), household.Household{ID: 1}), complete.Request{}); err == nil {
+		t.Fatal("an answer that judges nothing succeeded")
+	}
+	got := e.calls(t)
+	if len(got) != 1 || got[0].task != "text" || got[0].provider != "claude" || got[0].household.Int64 != 1 || got[0].in != 1 {
+		t.Errorf("records = %+v, want one text call by claude for household 1", got)
 	}
 }
 

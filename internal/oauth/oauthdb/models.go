@@ -119,6 +119,29 @@ type IngredientAlias struct {
 	IngredientID int64
 }
 
+type IngredientChange struct {
+	ID           int64
+	MadeAt       string
+	Kind         string
+	IngredientID int64
+	HouseholdID  sql.NullInt64
+	Removed      sql.NullString
+}
+
+type IngredientChangeLine struct {
+	ChangeID int64
+	LineID   int64
+}
+
+type IngredientCompletion struct {
+	IngredientID int64
+	State        string
+	Attempts     int64
+	QueuedAt     string
+	Guess        sql.NullString
+	Restored     int64
+}
+
 type IngredientLine struct {
 	ID            int64
 	HouseholdID   int64

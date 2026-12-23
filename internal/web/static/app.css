@@ -693,6 +693,55 @@ main { max-width: 1180px; margin: 0 auto; padding: 26px 16px 0; }
   .op-rail a { flex: none; white-space: nowrap; }
 }
 
+/* The New ingredients page, internal/web/operator (docs/ui/design.md). */
+.count {
+  display: inline-grid; place-items: center; min-width: 22px; height: 22px; padding: 0 6px;
+  border-radius: var(--r-sm); background: var(--wattle-ink); color: var(--on-accent); font-size: 13px; font-weight: 700;
+}
+.new-ing h2 { font-size: 18px; margin: 18px 0 12px; }
+.new-ing section + section h2 { margin-top: 26px; }
+.new-ing .ing { padding: 16px; margin-bottom: 14px; }
+.ing-h { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; margin-bottom: 12px; }
+.ing-h h3 { font-size: 19px; margin: 0; overflow-wrap: anywhere; }
+.ing-h .muted { font-size: 14px; }
+.ing .q { font-weight: 600; }
+.ing .pair { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 10px; }
+.ing form { margin: 0; }
+.ing .facts { display: grid; grid-template-columns: 200px minmax(0, 1fr) 130px; gap: 12px; margin-bottom: 14px; }
+.ing .facts label { font-size: 14px; color: var(--ink); }
+.ing .facts select { max-width: none; background: var(--paper); font-size: 15px; }
+.ing .facts select.ask { border: 2px solid var(--grain); }
+.ing .facts output {
+  display: flex; align-items: center; min-height: var(--tap); margin-top: 4px; padding: 8px 10px;
+  border-radius: var(--r); background: var(--sunk); font-size: 15px;
+}
+.ing .other > summary { list-style: none; }
+.ing .other > summary::-webkit-details-marker { display: none; }
+.ing .other form { display: flex; flex-wrap: wrap; align-items: end; gap: 10px; margin-top: 10px; }
+.ing .other label { flex-basis: 100%; margin-bottom: -10px; }
+.ing .other input { width: 18rem; }
+.new-ing .as-link { min-height: var(--tap); padding: 0; border: 0; background: none; font: inherit; color: var(--wattle-ink); text-decoration: underline; cursor: pointer; }
+@media (max-width: 560px) {
+  .ing .facts { grid-template-columns: minmax(0, 1fr); }
+  /* Each settled ingredient is a block: its name with Edit or Undo at the right
+     edge, then its facts, so the action never needs sideways scrolling. */
+  .new-ing .settled, .new-ing .settled tbody { display: block; }
+  .new-ing .settled thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .new-ing .settled tr { display: flex; flex-wrap: wrap; align-items: center; gap: 0 14px; padding: 6px 0; border-top: 1px solid var(--line); }
+  .new-ing .settled tr:first-child { border-top: 0; }
+  .new-ing .settled td { padding: 0; border: 0; font-size: 15px; }
+  .new-ing .settled .name { flex: 1 1 calc(100% - 80px); min-width: 0; overflow-wrap: anywhere; }
+  .new-ing .settled .act { order: 1; flex: none; min-width: 44px; text-align: right; }
+  .new-ing .settled .act form { justify-content: flex-end; }
+  .new-ing .settled :is(.what, .weight, .when) { order: 2; color: var(--ink-2); }
+  .new-ing .settled .what { flex-basis: 100%; }
+  .new-ing .settled .weight:not(.muted)::after { content: " a cup"; }
+}
+
+/* A page's one search box. */
+.pg .find-one { margin: 0 0 14px; }
+.pg .find-one input { max-width: none; }
+
 /* ---- profile page (internal/web/profile) ---- */
 
 .profile-head { display: flex; align-items: center; gap: 16px; }

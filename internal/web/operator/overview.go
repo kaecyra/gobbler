@@ -11,17 +11,17 @@ const timeLayout = "2006-01-02 15:04 MST"
 
 // overviewView is what each card of the overview says is waiting.
 type overviewView struct {
-	Pending   string
-	Suggested string
-	Backup    string
+	Pending     string
+	Ingredients string
+	Backup      string
 	// BackupFailed marks the backup line as an alert.
 	BackupFailed bool
 }
 
-func newOverviewView(pending, suggested int, st backup.Status) overviewView {
+func newOverviewView(pending, ingredients int, st backup.Status) overviewView {
 	v := overviewView{
-		Pending:   count(pending, "invitation is waiting", "invitations are waiting", "No invitations are waiting."),
-		Suggested: count(suggested, "ingredient is waiting for review", "ingredients are waiting for review", "No ingredient is waiting for review."),
+		Pending:     count(pending, "invitation is waiting", "invitations are waiting", "No invitations are waiting."),
+		Ingredients: count(ingredients, "ingredient needs a decision", "ingredients need a decision", "No ingredient needs a decision."),
 	}
 	switch {
 	case st.LastError != "":

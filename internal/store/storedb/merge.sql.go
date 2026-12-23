@@ -97,6 +97,23 @@ func (q *Queries) ListRevisionsNamingIngredient(ctx context.Context, ingredientI
 	return items, nil
 }
 
+const recordChangedLines = `-- name: RecordChangedLines :exec
+INSERT INTO ingredient_change_lines (change_id, line_id)
+SELECT CAST(?1 AS INTEGER), l.id FROM ingredient_lines l WHERE l.ingredient_id = ?2
+`
+
+type RecordChangedLinesParams struct {
+	ChangeID     int64
+	IngredientID sql.NullInt64
+}
+
+// RecordChangedLines keeps which recipe lines a catalog change is about to
+// move (ADR-00064), so undoing it can move them back.
+func (q *Queries) RecordChangedLines(ctx context.Context, arg RecordChangedLinesParams) error {
+	_, err := q.db.ExecContext(ctx, recordChangedLines, arg.ChangeID, arg.IngredientID)
+	return err
+}
+
 const repointIngredientLines = `-- name: RepointIngredientLines :exec
 
 UPDATE ingredient_lines SET ingredient_id = ?1 WHERE ingredient_id = ?2
@@ -139,6 +156,23 @@ type RepointRevisionIndexParams struct {
 
 func (q *Queries) RepointRevisionIndex(ctx context.Context, arg RepointRevisionIndexParams) error {
 	_, err := q.db.ExecContext(ctx, repointRevisionIndex, arg.WinnerID, arg.LoserID)
+	return err
+}
+
+const restoreChangedLines = `-- name: RestoreChangedLines :exec
+UPDATE ingredient_lines SET ingredient_id = ?1
+WHERE ingredient_id = ?2
+  AND id IN (SELECT cl.line_id FROM ingredient_change_lines cl WHERE cl.change_id = ?3)
+`
+
+type RestoreChangedLinesParams struct {
+	RestoredID sql.NullInt64
+	SurvivorID sql.NullInt64
+	ChangeID   int64
+}
+
+func (q *Queries) RestoreChangedLines(ctx context.Context, arg RestoreChangedLinesParams) error {
+	_, err := q.db.ExecContext(ctx, restoreChangedLines, arg.RestoredID, arg.SurvivorID, arg.ChangeID)
 	return err
 }
 

@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"math"
-	"time"
 
 	"github.com/kaecyra/gobbler/internal/catalog/catalogdb"
 )
@@ -15,13 +14,12 @@ import (
 // without qualifiers and Aliases hold plurals and synonyms; both are stored
 // trimmed and lower-case. DensityGPerML is grams per millilitre and nil when
 // unknown, never guessed (ADR-00005). USDAID is the FoodData Central id.
-// Reviewed is false for an ingredient proposed by ingestion and not yet
-// checked on the catalog page.
+// Reviewed is false for an ingredient created from a recipe that neither its
+// completion (ADR-00064) nor a person has settled.
 //
 // Central is true for an entry of the central layer, which households read but
 // do not edit (ADR-00018). A household sees its own aliases and aisle for a
-// central entry in Aliases and Aisle. Suggested is true for an overlay entry
-// its household flagged for promotion.
+// central entry in Aliases and Aisle.
 type Ingredient struct {
 	ID            int64
 	Name          string
@@ -31,7 +29,6 @@ type Ingredient struct {
 	USDAID        *int64
 	Reviewed      bool
 	Central       bool
-	Suggested     bool
 }
 
 func (i *Ingredient) prepare() error {
@@ -56,7 +53,7 @@ func (i *Ingredient) prepare() error {
 func ingredientFrom(r catalogdb.Ingredient) Ingredient {
 	i := Ingredient{
 		ID: r.ID, Name: r.Name, Aisle: r.Aisle, Reviewed: r.Reviewed != 0,
-		Central: !r.HouseholdID.Valid, Suggested: r.SuggestedAt.Valid,
+		Central: !r.HouseholdID.Valid,
 	}
 	if r.DensityGPerMl.Valid {
 		i.DensityGPerML = &r.DensityGPerMl.Float64
@@ -70,7 +67,8 @@ func ingredientFrom(r catalogdb.Ingredient) Ingredient {
 // CreateIngredient stores a new ingredient and returns it with its id. In a
 // household's scope it lands in that household's overlay; with no household
 // on the context it is a central entry. Set Reviewed to false for an
-// ingredient proposed by ingestion. It returns ErrConflict if the name or an
+// ingredient created from a recipe: in a household's scope that queues it for
+// completion (ADR-00064). It returns ErrConflict if the name or an
 // alias already belongs to another ingredient the caller can see.
 func (s *Store) CreateIngredient(ctx context.Context, in Ingredient) (Ingredient, error) {
 	if err := in.prepare(); err != nil {
@@ -102,6 +100,9 @@ func createIngredient(ctx context.Context, q *catalogdb.Queries, scope int64, in
 		return err
 	}
 	in.Central = scope == 0
+	if !in.Central && !in.Reviewed {
+		return queueCompletion(ctx, q, in.ID)
+	}
 	return nil
 }
 
@@ -168,6 +169,13 @@ func updateWhole(ctx context.Context, q *catalogdb.Queries, cur catalogdb.Ingred
 	}
 	if err := requireAffected(n, "ingredient", in.ID); err != nil {
 		return err
+	}
+	if in.Reviewed {
+		// A person has settled it, so completion leaves it as they made it
+		// (ADR-00064). One already waiting for the operator still waits.
+		if err := q.UnqueueIngredient(ctx, in.ID); err != nil {
+			return fmt.Errorf("take ingredient %d off the completion queue: %w", in.ID, err)
+		}
 	}
 	return replaceIngredientAliases(ctx, q, cur.HouseholdID, in.ID, in.Aliases)
 }
@@ -259,15 +267,6 @@ func getIngredient(ctx context.Context, q *catalogdb.Queries, scope, id int64) (
 func (s *Store) ListIngredients(ctx context.Context) ([]Ingredient, error) {
 	scope := scopeOf(ctx)
 	rows, err := s.q.ListIngredients(ctx, readScope(scope))
-	return s.withIngredientAliases(ctx, scope, rows, err)
-}
-
-// ListUnreviewedIngredients returns the household's own ingredients awaiting
-// review, ordered by name, for the catalog cleanup page. Central entries are
-// the operator's, so they are not listed (with no household, only they are).
-func (s *Store) ListUnreviewedIngredients(ctx context.Context) ([]Ingredient, error) {
-	scope := scopeOf(ctx)
-	rows, err := s.q.ListUnreviewedIngredients(ctx, owner(scope))
 	return s.withIngredientAliases(ctx, scope, rows, err)
 }
 
@@ -420,33 +419,4 @@ func checkAliasScope(ctx context.Context, q *catalogdb.Queries, layer sql.NullIn
 		return fmt.Errorf("%w: an alias must stay in the scope of ingredient %d", ErrInvalid, id)
 	}
 	return nil
-}
-
-// SuggestIngredient flags an overlay entry of the caller's household for the
-// operator to consider promoting to the central layer (ADR-00018). It returns
-// ErrNotFound for a central entry, another household's entry or no household.
-func (s *Store) SuggestIngredient(ctx context.Context, id int64) error {
-	return s.setSuggested(ctx, id, sql.NullString{String: time.Now().UTC().Format(time.RFC3339), Valid: true})
-}
-
-// UnsuggestIngredient withdraws the flag SuggestIngredient set.
-func (s *Store) UnsuggestIngredient(ctx context.Context, id int64) error {
-	return s.setSuggested(ctx, id, sql.NullString{})
-}
-
-func (s *Store) setSuggested(ctx context.Context, id int64, at sql.NullString) error {
-	scope := scopeOf(ctx)
-	return s.withTx(ctx, func(q *catalogdb.Queries, _ *sql.Tx) error {
-		var n int64
-		var err error
-		if at.Valid {
-			n, err = q.SuggestIngredient(ctx, catalogdb.SuggestIngredientParams{SuggestedAt: at, ID: id, Owner: readScope(scope)})
-		} else {
-			n, err = q.UnsuggestIngredient(ctx, catalogdb.UnsuggestIngredientParams{ID: id, Owner: readScope(scope)})
-		}
-		if err != nil {
-			return fmt.Errorf("flag ingredient %d for central: %w", id, err)
-		}
-		return requireAffected(n, "ingredient", id)
-	})
 }

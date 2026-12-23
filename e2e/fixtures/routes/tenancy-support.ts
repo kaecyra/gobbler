@@ -221,7 +221,6 @@ export interface Ids {
   /** Invitations are named by their code (ADR-00028). */
   joinInvitation: string;
   operatorInvitation: string;
-  promotion: number;
   share: number;
   link: number;
   /** The id of DEV's household API key. */
@@ -297,8 +296,8 @@ export async function populate(dev: APIRequestContext, op: APIRequestContext, re
   expect(await page(dev, `/shopping/${list}/live`)).toContain(`data-key="i:${ingredient}"`);
   await ok(dev, 'POST', `/shopping/${list}/check`, { key: `i:${ingredient}`, checked: '1' });
   await ok(dev, 'POST', '/shopping/pantry/add', { ingredient: String(ingredient) });
-  await ok(dev, 'POST', `/catalog/${ingredient}/suggest`);
-  const promotion = lastId(await page(op, '/operator/promotions'), /\/operator\/promotions\/(\d+)"/g, 'promotion');
+  // Nothing judges new ingredients here, so the fruit waits for the operator.
+  expect(await page(op, '/operator/new-ingredients')).toContain(`/operator/new-ingredients/${ingredient}/add`);
 
   const draft = await ok(dev, 'POST', '/ingest', { text: `1 cup ${DRAFT_TEXT}\nMix it.` });
   const token = draft.headers().location?.split('/').pop() ?? '';
@@ -317,7 +316,7 @@ export async function populate(dev: APIRequestContext, op: APIRequestContext, re
   await ok(dev, 'POST', '/household/keys', { name: KEY_NAME, lifetime: '30d' });
   await ok(dev, 'POST', '/household/style', { style: HOUSE_STYLE });
   const key = lastId(await page(dev, '/household'), /\/household\/keys\/(\d+)\/revoke/g, 'household key');
-  return { recipe, list, entry, manual, ingredient, token, joinInvitation, operatorInvitation, promotion, share: 0, link, key, profile: '', personalKey: 0, otherProfile: '' };
+  return { recipe, list, entry, manual, ingredient, token, joinInvitation, operatorInvitation, share: 0, link, key, profile: '', personalKey: 0, otherProfile: '' };
 }
 
 /**
@@ -401,7 +400,7 @@ export async function expectUntouched(ids: Ids, who: { dev: APIRequestContext; o
   expect(keys).toContain(`/profile/${ids.profile}/keys/${ids.personalKey}/revoke`);
   expect(keys).not.toContain('Hijack');
   expect(await page(op, '/operator/invitations')).toContain(`/operator/invitations/${ids.operatorInvitation}/revoke`);
-  expect(await page(op, '/operator/promotions')).toContain(`/operator/promotions/${ids.promotion}`);
+  expect(await page(op, '/operator/new-ingredients')).toContain(`/operator/new-ingredients/${ids.ingredient}/add`);
   // The share is still pending for the household it was sent to.
   expect(await page(third, '/shares')).toContain(`/shares/${ids.share}/accept`);
   // The share link is still live, and nobody made a second one on DEV's recipe.
@@ -436,8 +435,11 @@ function tables(db: DatabaseSync): Table[] {
   });
 }
 
+// maintenance_runs is left out: it holds the server's own runs, no household's,
+// and how many of the start-up tasks had run when each server stopped is a
+// matter of timing.
 function counts(db: DatabaseSync): Record<string, number> {
-  return Object.fromEntries(tables(db).map((t) => [t.name, (db.prepare(`SELECT count(*) AS n FROM "${t.name}"`).get() as { n: number }).n]));
+  return Object.fromEntries(tables(db).filter((t) => t.name !== 'maintenance_runs').map((t) => [t.name, (db.prepare(`SELECT count(*) AS n FROM "${t.name}"`).get() as { n: number }).n]));
 }
 
 /**
@@ -449,6 +451,9 @@ function counts(db: DatabaseSync): Record<string, number> {
  * when an e2e request can create it.
  */
 export const UNPOPULATED: Record<string, string> = {
+  ingredient_changes:
+    'only a merge the LLM was sure of writes it, and the e2e server this check starts has no provider saved. ' +
+    'Household deletion reaches it through the household_id cascade (TestDeletingAHouseholdRemovesItsCompletions in internal/catalog).',
   api_key_writes:
     'only an MCP tool writes it, with an API key as its bearer credential (e2e/mcp), and populate() drives the HTML pages. ' +
     'Household deletion reaches it through the household_id cascade (TestDeletingAHouseholdDeletesItsKeyWrites in internal/apikey/lookup_test.go).',

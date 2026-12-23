@@ -1,6 +1,7 @@
-// Package catalog is the catalog cleanup page: the ingredients ingestion
-// proposed, listed for review, with an edit form and a merge flow (ADR-00008).
-// Persistence and the merge itself belong to internal/catalog, reached through
+// Package catalog is a household's ingredient catalog: the list, with a filter,
+// and an edit form (ADR-00008). It has nothing to review: a new ingredient
+// completes itself, or waits for the operator (ADR-00064).
+// Persistence belongs to internal/catalog, reached through
 // internal/api/catalog (ADR-00043); this package is the page over them. A
 // household edits its own overlay entries freely and, for a central entry, only
 // its own aliases and aisle (ADR-00018). It never creates an ingredient:
@@ -35,24 +36,13 @@ const maxFormBytes = 64 << 10
 // call is checked for membership there, not here.
 type Catalog interface {
 	ListIngredients(ctx context.Context) ([]apicatalog.Ingredient, error)
-	ListUnreviewedIngredients(ctx context.Context) ([]apicatalog.Ingredient, error)
 	GetIngredient(ctx context.Context, id int64) (apicatalog.Ingredient, error)
-	SuggestIngredient(ctx context.Context, id int64) error
-	UnsuggestIngredient(ctx context.Context, id int64) error
 	UpdateIngredient(ctx context.Context, in apicatalog.Ingredient) error
-	MergeIngredients(ctx context.Context, winnerID, loserID int64) (apicatalog.Ingredient, error)
-}
-
-// Usage counts what a merge would re-point (apicatalog.Bound). The
-// count comes from the tables' owners through the catalog, never from here.
-type Usage interface {
-	IngredientUsage(ctx context.Context, id int64) (int64, error)
 }
 
 // RecipeUses counts, per ingredient, how many of the household's recipes use
 // it (*apirecipes.Service satisfies it). It is the list page's "Used in"
-// column; Usage is the merge confirmation's row count and is not scoped to the
-// household, so it is not shown beside central entries.
+// column.
 type RecipeUses interface {
 	RecipeCountsByIngredient(ctx context.Context, c apirecipes.Caller) (map[int64]int64, error)
 }
@@ -60,7 +50,6 @@ type RecipeUses interface {
 // Deps is what the routes need.
 type Deps struct {
 	Catalog Catalog
-	Usage   Usage
 	Recipes RecipeUses
 }
 
@@ -69,13 +58,8 @@ func Routes(d Deps) chi.Router {
 	h := &handler{Deps: d}
 	r := chi.NewRouter()
 	r.Get("/", h.list)
-	r.Get("/merge", h.mergeShow)
-	r.Post("/merge", h.mergeDo)
 	r.Get("/{id}", h.editShow)
 	r.Post("/{id}", h.editSave)
-	r.Post("/{id}/reviewed", h.markReviewed)
-	r.Post("/{id}/suggest", h.suggest(true))
-	r.Post("/{id}/unsuggest", h.suggest(false))
 	return r
 }
 
@@ -93,11 +77,6 @@ func idParam(s string) (int64, error) {
 func (h *handler) list(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	q := strings.TrimSpace(r.URL.Query().Get("q"))
-	unreviewed, err := h.Catalog.ListUnreviewedIngredients(ctx)
-	if err != nil {
-		layout.WriteError(w, r, fmt.Errorf("list unreviewed ingredients: %w", err))
-		return
-	}
 	all, err := h.Catalog.ListIngredients(ctx)
 	if err != nil {
 		layout.WriteError(w, r, fmt.Errorf("list ingredients: %w", err))
@@ -108,7 +87,7 @@ func (h *handler) list(w http.ResponseWriter, r *http.Request) {
 		layout.WriteError(w, r, fmt.Errorf("count recipes by ingredient: %w", err))
 		return
 	}
-	layout.Render(w, r, http.StatusOK, listPage(newListView(q, unreviewed, all, uses)))
+	layout.Render(w, r, http.StatusOK, listPage(newListView(q, all, uses)))
 }
 
 func (h *handler) editShow(w http.ResponseWriter, r *http.Request) {
@@ -135,6 +114,8 @@ func (h *handler) editSave(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	f := formFromRequest(id, r)
+	// A person has now settled it, so completion leaves it alone (ADR-00064).
+	f.Reviewed = true
 	in, problems := f.ingredient()
 	if len(problems) > 0 {
 		f.Problems = problems
@@ -153,54 +134,6 @@ func (h *handler) editSave(w http.ResponseWriter, r *http.Request) {
 	http.Redirect(w, r, Pattern, http.StatusSeeOther)
 }
 
-// markReviewed sets the reviewed flag and nothing else, from the list.
-func (h *handler) markReviewed(w http.ResponseWriter, r *http.Request) {
-	id, err := idParam(chi.URLParam(r, "id"))
-	if err != nil {
-		layout.WriteError(w, r, err)
-		return
-	}
-	in, err := h.Catalog.GetIngredient(r.Context(), id)
-	if err != nil {
-		layout.WriteError(w, r, err)
-		return
-	}
-	if in.Central {
-		// The operator curates the central catalog (ADR-00018); say so rather
-		// than redirect as though it had worked.
-		layout.WriteError(w, r, fmt.Errorf("mark ingredient %d reviewed: %w: %w", id, layout.ErrInvalid, apicatalog.ErrCentral))
-		return
-	}
-	in.Reviewed = true
-	if err := h.Catalog.UpdateIngredient(r.Context(), in); err != nil {
-		layout.WriteError(w, r, fmt.Errorf("mark ingredient %d reviewed: %w", id, err))
-		return
-	}
-	http.Redirect(w, r, Pattern, http.StatusSeeOther)
-}
-
-// suggest flags the household's own entry for the operator to consider
-// promoting to the central catalog, or withdraws the flag.
-func (h *handler) suggest(on bool) http.HandlerFunc {
-	return func(w http.ResponseWriter, r *http.Request) {
-		id, err := idParam(chi.URLParam(r, "id"))
-		if err != nil {
-			layout.WriteError(w, r, err)
-			return
-		}
-		if on {
-			err = h.Catalog.SuggestIngredient(r.Context(), id)
-		} else {
-			err = h.Catalog.UnsuggestIngredient(r.Context(), id)
-		}
-		if err != nil {
-			layout.WriteError(w, r, fmt.Errorf("flag ingredient %d for the central catalog: %w", id, err))
-			return
-		}
-		http.Redirect(w, r, fmt.Sprintf("%s/%d", Pattern, id), http.StatusSeeOther)
-	}
-}
-
 func (h *handler) renderEdit(w http.ResponseWriter, r *http.Request, status int, f formView) {
 	all, err := h.Catalog.ListIngredients(r.Context())
 	if err != nil {
@@ -209,101 +142,6 @@ func (h *handler) renderEdit(w http.ResponseWriter, r *http.Request, status int,
 	}
 	f.Aisles = aislesOf(all)
 	layout.Render(w, r, status, editPage(f))
-}
-
-// mergeShow shows the target chooser, or, once source and target are both
-// given, the confirmation with the number of uses (recipe lines, shopping rows)
-// the merge re-points.
-func (h *handler) mergeShow(w http.ResponseWriter, r *http.Request) {
-	h.mergeStep(w, r, r.URL.Query().Get("source"), r.URL.Query().Get("target"))
-}
-
-// mergeDo performs the merge the confirmation described.
-func (h *handler) mergeDo(w http.ResponseWriter, r *http.Request) {
-	if !parseForm(w, r) {
-		return
-	}
-	src, dst, ok := h.mergePair(w, r, r.PostForm.Get("source"), r.PostForm.Get("target"))
-	if !ok {
-		return
-	}
-	if _, err := h.Catalog.MergeIngredients(r.Context(), dst.ID, src.ID); err != nil {
-		layout.WriteError(w, r, fmt.Errorf("merge ingredient %d into %d: %w", src.ID, dst.ID, err))
-		return
-	}
-	http.Redirect(w, r, fmt.Sprintf("%s/%d", Pattern, dst.ID), http.StatusSeeOther)
-}
-
-// mergePair parses and loads source and target. A bad pair has already been
-// answered when ok is false: a self-merge with the chooser and its message, a
-// missing ingredient or an unreadable id with the error page.
-func (h *handler) mergePair(w http.ResponseWriter, r *http.Request, source, target string) (src, dst apicatalog.Ingredient, ok bool) {
-	sourceID, err := idParam(source)
-	if err != nil {
-		layout.WriteError(w, r, err)
-		return src, dst, false
-	}
-	targetID, err := idParam(target)
-	if err != nil {
-		layout.WriteError(w, r, err)
-		return src, dst, false
-	}
-	if sourceID == targetID {
-		h.renderChooser(w, r, http.StatusBadRequest, sourceID, selfMergeMessage)
-		return src, dst, false
-	}
-	if src, err = h.Catalog.GetIngredient(r.Context(), sourceID); err != nil {
-		layout.WriteError(w, r, err)
-		return src, dst, false
-	}
-	if src.Central {
-		// Only a household's own entry can be merged away; the central
-		// catalog is the operator's (ADR-00018).
-		layout.WriteError(w, r, fmt.Errorf("merge ingredient %d: %w: %w", sourceID, layout.ErrInvalid, apicatalog.ErrCentral))
-		return src, dst, false
-	}
-	if dst, err = h.Catalog.GetIngredient(r.Context(), targetID); err != nil {
-		layout.WriteError(w, r, err)
-		return src, dst, false
-	}
-	return src, dst, true
-}
-
-func (h *handler) mergeStep(w http.ResponseWriter, r *http.Request, source, target string) {
-	if strings.TrimSpace(target) == "" {
-		sourceID, err := idParam(source)
-		if err != nil {
-			layout.WriteError(w, r, err)
-			return
-		}
-		h.renderChooser(w, r, http.StatusOK, sourceID, "")
-		return
-	}
-	src, dst, ok := h.mergePair(w, r, source, target)
-	if !ok {
-		return
-	}
-	ctx := r.Context()
-	uses, err := h.Usage.IngredientUsage(ctx, src.ID)
-	if err != nil {
-		layout.WriteError(w, r, fmt.Errorf("count references of ingredient %d: %w", src.ID, err))
-		return
-	}
-	layout.Render(w, r, http.StatusOK, confirmPage(confirmView{Source: src, Target: dst, Uses: uses}))
-}
-
-func (h *handler) renderChooser(w http.ResponseWriter, r *http.Request, status int, sourceID int64, problem string) {
-	src, err := h.Catalog.GetIngredient(r.Context(), sourceID)
-	if err != nil {
-		layout.WriteError(w, r, err)
-		return
-	}
-	all, err := h.Catalog.ListIngredients(r.Context())
-	if err != nil {
-		layout.WriteError(w, r, fmt.Errorf("list ingredients: %w", err))
-		return
-	}
-	layout.Render(w, r, status, chooserPage(newChooserView(src, all, problem)))
 }
 
 // parseForm bounds and parses the body, answering a malformed one itself.

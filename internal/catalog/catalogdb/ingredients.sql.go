@@ -182,7 +182,7 @@ FROM ingredients WHERE id = ? AND household_id IS NOT NULL
 `
 
 // GetOverlayIngredient reads an overlay entry whichever household holds it.
-// Only the operator's promotion uses it.
+// Completion and the operator's decisions use it (ADR-00064).
 func (q *Queries) GetOverlayIngredient(ctx context.Context, id int64) (Ingredient, error) {
 	row := q.db.QueryRowContext(ctx, getOverlayIngredient, id)
 	var i Ingredient
@@ -442,124 +442,6 @@ func (q *Queries) ListPromotionDuplicates(ctx context.Context, id int64) ([]List
 	return items, nil
 }
 
-const listSuggestedIngredientAliases = `-- name: ListSuggestedIngredientAliases :many
-SELECT a.ingredient_id, a.alias FROM ingredient_aliases a
-JOIN ingredients i ON i.id = a.ingredient_id
-WHERE i.suggested_at IS NOT NULL AND i.household_id IS NOT NULL AND a.household_id = i.household_id
-ORDER BY a.alias
-`
-
-type ListSuggestedIngredientAliasesRow struct {
-	IngredientID int64
-	Alias        string
-}
-
-func (q *Queries) ListSuggestedIngredientAliases(ctx context.Context) ([]ListSuggestedIngredientAliasesRow, error) {
-	rows, err := q.db.QueryContext(ctx, listSuggestedIngredientAliases)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var items []ListSuggestedIngredientAliasesRow
-	for rows.Next() {
-		var i ListSuggestedIngredientAliasesRow
-		if err := rows.Scan(&i.IngredientID, &i.Alias); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Close(); err != nil {
-		return nil, err
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
-const listSuggestedIngredients = `-- name: ListSuggestedIngredients :many
-SELECT id, household_id, name, aisle, density_g_per_ml, usda_fdc_id, reviewed, suggested_at
-FROM ingredients
-WHERE suggested_at IS NOT NULL AND household_id IS NOT NULL
-ORDER BY suggested_at, name
-`
-
-// ListSuggestedIngredients is the operator's review queue. It selects no
-// household: the operator sees what is suggested, not who suggested it.
-func (q *Queries) ListSuggestedIngredients(ctx context.Context) ([]Ingredient, error) {
-	rows, err := q.db.QueryContext(ctx, listSuggestedIngredients)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var items []Ingredient
-	for rows.Next() {
-		var i Ingredient
-		if err := rows.Scan(
-			&i.ID,
-			&i.HouseholdID,
-			&i.Name,
-			&i.Aisle,
-			&i.DensityGPerMl,
-			&i.UsdaFdcID,
-			&i.Reviewed,
-			&i.SuggestedAt,
-		); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Close(); err != nil {
-		return nil, err
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
-const listUnreviewedIngredients = `-- name: ListUnreviewedIngredients :many
-SELECT id, household_id, name, aisle, density_g_per_ml, usda_fdc_id, reviewed, suggested_at
-FROM ingredients
-WHERE reviewed = 0 AND household_id IS ?1
-ORDER BY name
-`
-
-// ListUnreviewedIngredients is the layer's own review queue: a household's
-// overlay entries, or with no household the central ones. Central entries are
-// the operator's to curate, so a household never sees them here.
-func (q *Queries) ListUnreviewedIngredients(ctx context.Context, owner sql.NullInt64) ([]Ingredient, error) {
-	rows, err := q.db.QueryContext(ctx, listUnreviewedIngredients, owner)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var items []Ingredient
-	for rows.Next() {
-		var i Ingredient
-		if err := rows.Scan(
-			&i.ID,
-			&i.HouseholdID,
-			&i.Name,
-			&i.Aisle,
-			&i.DensityGPerMl,
-			&i.UsdaFdcID,
-			&i.Reviewed,
-			&i.SuggestedAt,
-		); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Close(); err != nil {
-		return nil, err
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
 const lockIngredient = `-- name: LockIngredient :execrows
 UPDATE ingredients SET reviewed = reviewed WHERE id = ?
 `
@@ -682,43 +564,6 @@ type SetAisleOverrideParams struct {
 func (q *Queries) SetAisleOverride(ctx context.Context, arg SetAisleOverrideParams) error {
 	_, err := q.db.ExecContext(ctx, setAisleOverride, arg.HouseholdID, arg.IngredientID, arg.Aisle)
 	return err
-}
-
-const suggestIngredient = `-- name: SuggestIngredient :execrows
-UPDATE ingredients SET suggested_at = ?1
-WHERE id = ?2 AND household_id = ?3
-`
-
-type SuggestIngredientParams struct {
-	SuggestedAt sql.NullString
-	ID          int64
-	Owner       sql.NullInt64
-}
-
-func (q *Queries) SuggestIngredient(ctx context.Context, arg SuggestIngredientParams) (int64, error) {
-	result, err := q.db.ExecContext(ctx, suggestIngredient, arg.SuggestedAt, arg.ID, arg.Owner)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected()
-}
-
-const unsuggestIngredient = `-- name: UnsuggestIngredient :execrows
-UPDATE ingredients SET suggested_at = NULL
-WHERE id = ?1 AND household_id = ?2
-`
-
-type UnsuggestIngredientParams struct {
-	ID    int64
-	Owner sql.NullInt64
-}
-
-func (q *Queries) UnsuggestIngredient(ctx context.Context, arg UnsuggestIngredientParams) (int64, error) {
-	result, err := q.db.ExecContext(ctx, unsuggestIngredient, arg.ID, arg.Owner)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected()
 }
 
 const updateIngredient = `-- name: UpdateIngredient :execrows

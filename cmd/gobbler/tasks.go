@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log/slog"
 
+	"github.com/kaecyra/gobbler/internal/catalog/complete"
 	"github.com/kaecyra/gobbler/internal/config"
 	"github.com/kaecyra/gobbler/internal/llmusage"
 	"github.com/kaecyra/gobbler/internal/maintenance"
@@ -21,6 +22,8 @@ type taskDeps struct {
 	pictures pictureReaper
 	// prices is the OpenRouter price syncer the usage page's Sync now shares.
 	prices *llmusage.Syncer
+	// completer finishes new ingredients (ADR-00064).
+	completer *complete.Completer
 }
 
 // maintenanceTasks returns the tasks `gobbler serve` runs (ADR-00061). It is
@@ -43,7 +46,11 @@ func maintenanceTasks(ctx context.Context, deps taskDeps) ([]maintenance.Task, e
 	if err != nil {
 		return nil, err
 	}
-	return []maintenance.Task{backups, sweeps, prices, densities}, nil
+	completion, err := completionTask(deps.completer)
+	if err != nil {
+		return nil, err
+	}
+	return []maintenance.Task{backups, sweeps, prices, densities, completion}, nil
 }
 
 // startMaintenance builds the runner over the registered tasks and starts it.

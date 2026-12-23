@@ -22,6 +22,18 @@ func (s *Store) OnIngredientMerge(h MergeHook) {
 	s.mergeHooks = append(s.mergeHooks, h)
 }
 
+// LineKeeper lets a merge be undone (ADR-00064): the table's owner records the
+// rows a change is about to move from loserID, and moves those that still point
+// at survivorID to restoredID. Both run inside the catalog's transaction and
+// must use tx.
+type LineKeeper struct {
+	Record  func(ctx context.Context, tx *sql.Tx, changeID, loserID int64) error
+	Restore func(ctx context.Context, tx *sql.Tx, changeID, survivorID, restoredID int64) error
+}
+
+// OnUndoableMerge registers k. Register at start-up, like OnIngredientMerge.
+func (s *Store) OnUndoableMerge(k LineKeeper) { s.lineKeepers = append(s.lineKeepers, k) }
+
 // MergeIngredients folds the ingredient loserID into winnerID in one
 // transaction: the loser's aliases and its name become aliases of the winner,
 // the winner takes the loser's density and USDA id where it has none, every
@@ -29,7 +41,7 @@ func (s *Store) OnIngredientMerge(h MergeHook) {
 // Any failure leaves the catalog and all hooked tables unchanged. It returns
 // the merged winner.
 //
-// A merge is a household's act (ADR-00018): the loser must be one of the
+// A merge runs in a household's scope (ADR-00018): the loser must be one of the
 // household's own overlay entries, and the winner another of them or a central
 // entry. Two central entries are never merged. Folding into a central entry
 // keeps the loser's name and aliases as the household's own aliases of it, and
@@ -133,10 +145,10 @@ func (s *Store) fold(ctx context.Context, q *catalogdb.Queries, tx *sql.Tx, winn
 
 // keepAisle gives the household an aisle override on the central winner when
 // the loser had a reviewed aisle of its own that differs, so its shopping list
-// keeps its order. An unreviewed loser's aisle is the placeholder ingestion
-// proposed, never a choice, and is not kept.
+// keeps its order. An unreviewed loser's aisle is a placeholder or the LLM's
+// guess, never a choice, and is not kept.
 func keepAisle(ctx context.Context, q *catalogdb.Queries, household int64, winner, loser catalogdb.Ingredient) error {
-	if loser.Reviewed == 0 || loser.Aisle == winner.Aisle {
+	if loser.Reviewed == 0 || loser.Aisle == Uncategorised || loser.Aisle == winner.Aisle {
 		return nil
 	}
 	err := q.SetAisleOverride(ctx, catalogdb.SetAisleOverrideParams{HouseholdID: household, IngredientID: winner.ID, Aisle: loser.Aisle})

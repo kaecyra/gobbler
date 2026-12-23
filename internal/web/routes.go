@@ -77,7 +77,7 @@ func mountFeatures(r chi.Router, d Deps) {
 	r.Get("/", homeRoute(d))
 	mountCatalog(r, d)
 	mountHouseholds(r, d)
-	mountPromotion(r, d)
+	r.Mount(operator.NewIngredientsPattern, operator.NewIngredientRoutes(operator.NewIngredientsDeps{Catalog: d.Catalog}))
 	mountSharing(r, d, links)
 	mountCentralCatalog(r, d)
 	mountProfile(r, d)
@@ -106,45 +106,12 @@ func mountJournal(r chi.Router, d Deps) {
 	r.Mount(journal.Pattern, journal.Routes(journal.Deps{Journal: svc}))
 }
 
-// mountCatalogPage mounts the catalog cleanup page over the catalog service
-// (ADR-00043). cat is the merging store and usage its counter, so the page
-// merges and counts through the service.
-func mountCatalogPage(r chi.Router, d Deps, cat *apicatalog.Store, usage *apicatalog.Usage) {
-	svc, err := apicatalog.New(apicatalog.Deps{Catalog: cat, Members: apihouseholds.NewStore(d.DB), Usage: usage})
-	if err != nil {
-		// Unreachable while the deps above are non-nil; fail loud if that changes.
-		log := d.Logger
-		if log == nil {
-			log = slog.Default()
-		}
-		log.Error("catalog page unavailable", "error", err.Error())
-		r.Mount(webcatalog.Pattern, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-			http.Error(w, "the catalog page is not available: "+err.Error(), http.StatusInternalServerError)
-		}))
-		return
-	}
-	bound := svc.Bind(caller.FromContext)
-	r.Mount(webcatalog.Pattern, webcatalog.Routes(webcatalog.Deps{Catalog: bound, Usage: bound, Recipes: d.Recipes}))
-}
-
-// mountCatalog mounts the catalog cleanup page and the shopping pages. Its
-// catalog store is the one that merges ingredients, so the recipe store's merge
-// hooks and usage counters are registered on it here: without the hooks a merge
-// of an ingredient that recipes use fails on the foreign key, and without the
-// counters the confirmation cannot state how many rows it re-points.
+// mountCatalog mounts the catalog page and the shopping pages.
 func mountCatalog(r chi.Router, d Deps) {
-	cat, rec := apicatalog.NewStore(d.DB), apirecipes.NewStore(d.DB)
-	usage := apicatalog.NewUsage(cat)
-	rec.RegisterMergeHooks(cat)
-	rec.RegisterUsageCounters(usage)
-	mountCatalogPage(r, d, cat, usage)
+	r.Mount(webcatalog.Pattern, webcatalog.Routes(webcatalog.Deps{Catalog: d.Catalog, Recipes: d.Recipes}))
 
-	// The shopping pages share the merging catalog store: the shopping store's
-	// hooks re-point its manual items, pantry and checks on a merge, and its
-	// counter adds those rows to the merge confirmation.
+	cat, rec := apicatalog.NewStore(d.DB), apirecipes.NewStore(d.DB)
 	shop := apishop.NewStore(d.DB, rec, cat)
-	shop.RegisterMergeHooks(cat)
-	shop.RegisterUsageCounters(usage)
 	svc, err := apishop.New(apishop.Deps{Lists: shop, Recipes: rec, Catalog: cat, Members: apihouseholds.NewStore(d.DB)})
 	if err != nil {
 		// Every route still exists and answers 500 with the cause, as the MCP
@@ -227,10 +194,10 @@ func mountHouseholds(r chi.Router, d Deps) {
 
 // mountOperator mounts the operator area's overview, invitation and households
 // pages (ADR-00018, ADR-00062). The overview reads the pending invitations, the
-// suggested ingredients and the backup status.
+// new ingredients waiting for a decision and the backup status.
 func mountOperator(r chi.Router, d Deps, households operator.Households, admin operator.HouseholdAdmin) {
-	cat, err := apicatalog.New(apicatalog.Deps{Catalog: apicatalog.NewStore(d.DB), Members: apihouseholds.NewStore(d.DB), Operators: d.Config.Operator})
-	if err == nil && d.Backup == nil {
+	var err error
+	if d.Backup == nil {
 		err = errors.New("the backup status reader is required")
 	}
 	if err != nil {
@@ -254,31 +221,7 @@ func mountOperator(r chi.Router, d Deps, households operator.Households, admin o
 	if sync == nil {
 		sync = llmusage.NewSyncer(usage, d.Config.LLMUsage.OpenRouterURL, d.Logger)
 	}
-	r.Mount(operator.Pattern, operator.Routes(operator.Deps{Households: households, Suggestions: cat.Bind(caller.FromContext), Backup: d.Backup, Usage: usage, PriceSync: sync, Admin: admin}))
-}
-
-// mountPromotion mounts the operator's review of overlay entries suggested for
-// the central catalog (ADR-00018). Its catalog store has the merge hooks of the
-// stores that hold ingredient references, because promoting merges other
-// households' duplicates into the promoted entry and re-points their rows.
-func mountPromotion(r chi.Router, d Deps) {
-	cat := apicatalog.NewStore(d.DB)
-	apirecipes.NewStore(d.DB).RegisterMergeHooks(cat)
-	apishop.NewStore(d.DB, apirecipes.NewStore(d.DB), cat).RegisterMergeHooks(cat)
-	svc, err := apicatalog.New(apicatalog.Deps{Catalog: cat, Members: apihouseholds.NewStore(d.DB), Operators: d.Config.Operator})
-	if err != nil {
-		// Unreachable while the deps above are non-nil; fail loud if that changes.
-		log := d.Logger
-		if log == nil {
-			log = slog.Default()
-		}
-		log.Error("promotion pages unavailable", "error", err.Error())
-		r.Mount(operator.PromotionPattern, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-			http.Error(w, "the promotion pages are not available: "+err.Error(), http.StatusInternalServerError)
-		}))
-		return
-	}
-	r.Mount(operator.PromotionPattern, operator.PromotionRoutes(operator.PromotionDeps{Catalog: svc.Bind(caller.FromContext)}))
+	r.Mount(operator.Pattern, operator.Routes(operator.Deps{Households: households, Ingredients: d.Catalog, Backup: d.Backup, Usage: usage, PriceSync: sync, Admin: admin}))
 }
 
 // mountSharing mounts the pages that send a recipe copy to another household
@@ -361,14 +304,11 @@ func mountMCP(r chi.Router, d Deps) {
 	// propose_recipe_edit supersedes a pending re-import (ADR-00042); the recipe
 	// service d.Recipes does it with a store that deletes the re-import's
 	// picture candidates. rec is the store the shopping service reads recipes
-	// from and the merge hooks and usage counters attach to.
+	// from and the merge hooks attach to.
 	cat, rec := apicatalog.NewStore(d.DB), apirecipes.NewStore(d.DB)
-	usage := apicatalog.NewUsage(cat)
 	rec.RegisterMergeHooks(cat)
-	rec.RegisterUsageCounters(usage)
 	shop := apishop.NewStore(d.DB, rec, cat)
 	shop.RegisterMergeHooks(cat)
-	shop.RegisterUsageCounters(usage)
 	log := d.Logger
 	if log == nil {
 		log = slog.Default()

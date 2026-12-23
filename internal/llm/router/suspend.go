@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 
+	"github.com/kaecyra/gobbler/internal/catalog/complete"
 	"github.com/kaecyra/gobbler/internal/household"
 	"github.com/kaecyra/gobbler/internal/ingest"
 )
@@ -31,6 +32,23 @@ func RefuseSuspended(p ingest.Provider, s Suspensions) ingest.Provider {
 		return nil
 	}
 	return refusing{p: p, s: s}
+}
+
+// RefuseSuspendedClassifier is RefuseSuspended for a complete.Classifier.
+func RefuseSuspendedClassifier(c complete.Classifier, s Suspensions) complete.Classifier {
+	return refusingClassifier{c: c, gate: refusing{s: s}}
+}
+
+type refusingClassifier struct {
+	c    complete.Classifier
+	gate refusing
+}
+
+func (r refusingClassifier) ClassifyIngredients(ctx context.Context, req complete.Request) (complete.Answer, error) {
+	if err := r.gate.refuse(ctx); err != nil {
+		return complete.Answer{}, err
+	}
+	return r.c.ClassifyIngredients(ctx, req)
 }
 
 type refusing struct {

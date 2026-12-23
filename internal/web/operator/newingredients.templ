@@ -1,0 +1,155 @@
+package operator
+
+import (
+	"strconv"
+
+	"github.com/kaecyra/gobbler/internal/web/layout"
+)
+
+templ newIngredientsPage(v newIngredientsView) {
+	@layout.OperatorPage("New ingredients", layout.OperatorNewIngredients, "") {
+		<div class="pg wide new-ing">
+			<h1>New ingredients</h1>
+			if v.Problem != "" {
+				<p role="alert" class="field-error" data-testid="problem">{ v.Problem }</p>
+			}
+			<section aria-labelledby="waiting-h" data-testid="waiting">
+				<h2 id="waiting-h">
+					Needs a decision
+					if len(v.Waiting) > 0 {
+						<span class="count" data-testid="waiting-count">{ strconv.Itoa(len(v.Waiting)) }</span>
+					}
+				</h2>
+				if len(v.Waiting) == 0 {
+					<p class="muted" data-testid="none-waiting">Nothing needs a decision.</p>
+				}
+				for _, w := range v.Waiting {
+					@waitingCard(w, v.Aisles)
+				}
+			</section>
+			if len(v.Automatic) > 0 {
+				<section aria-labelledby="automatic-h" data-testid="automatic">
+					<h2 id="automatic-h">Added automatically</h2>
+					<div class="panel">
+						<table class="settled">
+							<thead>
+								<tr>
+									<th scope="col">Ingredient</th>
+									<th scope="col">Aisle</th>
+									<th scope="col">1 cup weighs</th>
+									<th scope="col">Added</th>
+									<th></th>
+								</tr>
+							</thead>
+							<tbody>
+								for _, c := range v.Automatic {
+									@changeRow(c)
+								}
+							</tbody>
+						</table>
+					</div>
+				</section>
+			}
+			<datalist id="existing">
+				for _, name := range v.Existing {
+					<option value={ name }></option>
+				}
+			</datalist>
+		</div>
+		<link rel="stylesheet" href={ layout.SuggestStylePath }/>
+		<script src={ layout.SuggestScriptPath } defer></script>
+		<script src={ newIngredientsScript } defer></script>
+	}
+}
+
+templ waitingCard(w waitingView, aisles []string) {
+	<section class="panel ing" aria-labelledby={ w.field("name") } data-testid="waiting-ingredient">
+		<div class="ing-h">
+			<h3 id={ w.field("name") }>{ w.Name }</h3>
+			<span class="muted">{ w.Recipes }</span>
+		</div>
+		if w.Problem != "" {
+			<p role="alert" class="field-error" data-testid="problem">{ w.Problem }</p>
+		}
+		if w.SameAs != "" {
+			<p class="q">Is this the same as { w.SameAs }?</p>
+			<div class="pair">
+				<form method="post" action={ templ.SafeURL(w.path("same")) }>
+					<input type="hidden" name="name" value={ w.SameAs }/>
+					<button type="submit" class="btn primary">Same as { w.SameAs }</button>
+				</form>
+				<form method="post" action={ templ.SafeURL(w.path("separate")) }>
+					<button type="submit" class="btn">Keep it separate</button>
+				</form>
+			</div>
+		} else {
+			<form id={ w.field("add") } class="facts" method="post" action={ templ.SafeURL(w.path("add")) } data-facts>
+				<div>
+					<label for={ w.field("aisle") }>Aisle</label>
+					<select id={ w.field("aisle") } name="aisle" class={ templ.KV("ask", !w.AisleSure) } required>
+						if !hasAisle(aisles, w.Aisle) {
+							<option value="">Choose an aisle</option>
+						}
+						for _, a := range aisles {
+							<option value={ a } selected?={ a == w.Aisle }>{ layout.Capitalize(a) }</option>
+						}
+					</select>
+				</div>
+				<div>
+					<label for={ w.field("food") }>USDA food</label>
+					<select id={ w.field("food") } name="food" class={ templ.KV("ask", !w.FoodSure) } data-food>
+						<option value="0" data-weight={ w.NoFoodWeight }>Not in USDA</option>
+						for _, f := range w.Foods {
+							<option value={ f.ID } data-weight={ f.Weight } selected?={ f.Selected }>{ f.Label }</option>
+						}
+					</select>
+				</div>
+				<div>
+					<label for={ w.field("weight") }>1 cup weighs</label>
+					<output id={ w.field("weight") } for={ w.field("food") } data-testid="cup-weight">{ w.Weight }</output>
+				</div>
+			</form>
+			if w.Merges != "" {
+				<p class="muted" data-testid="merges">{ w.Merges }</p>
+			}
+			<div class="pair">
+				<button type="submit" form={ w.field("add") } class="btn primary">Add to catalog</button>
+				<details class="other">
+					<summary class="btn">Same as another ingredient</summary>
+					<form method="post" action={ templ.SafeURL(w.path("same")) }>
+						<label for={ w.field("same") }>Ingredient</label>
+						<input type="text" id={ w.field("same") } name="name" list="existing" autocomplete="off" required/>
+						<button type="submit" class="btn primary">Merge</button>
+					</form>
+				</details>
+				<button type="submit" form={ w.field("add") } formaction={ templ.SafeURL(w.path("private")) } formnovalidate class="btn">Keep private</button>
+			</div>
+		}
+	</section>
+}
+
+templ changeRow(c changeView) {
+	<tr data-testid="automatic-row">
+		<td class="name"><b>{ c.Name }</b></td>
+		if c.SameAs != "" {
+			<td class="what" colspan="2">Same as { c.SameAs }</td>
+		} else {
+			<td class="what">{ c.Aisle }</td>
+			if c.Weight != "" {
+				<td class="weight">{ c.Weight }</td>
+			} else {
+				<td class="weight muted">Not in USDA</td>
+			}
+		}
+		<td class="when">{ c.When }</td>
+		<td class="act">
+			if c.SameAs != "" {
+				<form method="post" action={ templ.SafeURL(NewIngredientsPattern + "/changes/" + strconv.FormatInt(c.ID, 10) + "/undo") }>
+					<button type="submit" class="as-link" aria-label={ "Undo merging " + c.Name + " into " + c.SameAs }>Undo</button>
+				</form>
+			} else {
+				<a class="link" href={ templ.SafeURL(c.Edit) } aria-label={ "Edit " + c.Name }>Edit</a>
+			}
+		</td>
+	</tr>
+}

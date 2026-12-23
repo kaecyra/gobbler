@@ -24,10 +24,10 @@ templ overviewPage(v overviewView) {
 					<p class="muted">Every household, who founded it and what its LLM calls cost.</p>
 					<a class="link" href={ templ.SafeURL(HouseholdsPath) }>View households</a>
 				</section>
-				<section class="panel" data-testid="overview-suggestions">
-					<h2>@layout.Icon(layout.IconBulb) Suggested ingredients</h2>
-					<p>{ v.Suggested }</p>
-					<a class="link" href={ templ.SafeURL(PromotionPattern) }>Review suggestions</a>
+				<section class="panel" data-testid="overview-ingredients">
+					<h2>@layout.Icon(layout.IconBulb) New ingredients</h2>
+					<p>{ v.Ingredients }</p>
+					<a class="link" href={ templ.SafeURL(NewIngredientsPattern) }>View new ingredients</a>
 				</section>
 				<section class="panel">
 					<h2>@layout.Icon(layout.IconTag) Central ingredients</h2>

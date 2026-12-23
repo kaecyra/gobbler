@@ -557,6 +557,9 @@ func TestUnknownIngredientIsRefusedUnlessProposed(t *testing.T) {
 	if ing.Reviewed {
 		t.Error("a proposed ingredient must be unreviewed")
 	}
+	if q, err := e.cat.QueuedIngredients(e.ctx); err != nil || len(q) != 1 || q[0].ID != ing.ID {
+		t.Errorf("queued for completion = %v, %v, want the proposed one (ADR-00064)", q, err)
+	}
 	got, _ := e.stored()
 	if got.Components[0].Lines[0].Ingredient != recipe.IngredientID(ing.ID) {
 		t.Errorf("line ingredient = %d, want the proposed %d", got.Components[0].Lines[0].Ingredient, ing.ID)

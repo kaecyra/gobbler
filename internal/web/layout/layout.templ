@@ -38,18 +38,22 @@ templ Page(title string) {
 							}
 						}
 						if hasMenu(ctx) {
+							{{ waiting := menuWaiting(ctx) }}
 							<details class="menu" data-menu>
 								<summary
 									class="tab"
 									role="button"
-									aria-label="More sections"
-									title="More sections"
+									aria-label={ menuLabel(waiting) }
+									title={ menuLabel(waiting) }
 									if menuCurrent(ctx) {
 										data-current="true"
 									}
 								>
 									@Icon(IconMenu)
 									<span class="lbl-phone">More</span>
+									if waiting > 0 {
+										<span class="tab-count" aria-hidden="true" data-testid="menu-waiting">{ strconv.Itoa(waiting) }</span>
+									}
 								</summary>
 								<ul class="menu-list">
 									for _, item := range navItems {
@@ -88,8 +92,8 @@ templ Page(title string) {
 
 // navLink is one entry of the nav: a line icon and a label. The label hides
 // below the widths where the bar is icons only, so the accessible name is set
-// explicitly. The import entry carries the count of drafts waiting for review
-// as a badge while there are any (ADR-00049).
+// explicitly. An entry something waits behind carries the count as a badge
+// (waiting.go).
 templ navLink(ctx context.Context, item navItem) {
 	{{ waiting := waitingCount(ctx, item) }}
 	<a
@@ -104,7 +108,7 @@ templ navLink(ctx context.Context, item navItem) {
 		@Icon(item.Icon)
 		<span class="lbl">{ item.Label }</span>
 		if waiting > 0 {
-			<span class="tab-count" aria-hidden="true" data-testid="waiting-drafts">{ strconv.Itoa(waiting) }</span>
+			<span class="tab-count" aria-hidden="true" data-testid={ item.Waiting.ID }>{ strconv.Itoa(waiting) }</span>
 		}
 	</a>
 }

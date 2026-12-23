@@ -6,7 +6,6 @@ import (
 
 	"github.com/go-chi/chi/v5"
 
-	apicatalog "github.com/kaecyra/gobbler/internal/api/catalog"
 	apihouseholds "github.com/kaecyra/gobbler/internal/api/households"
 	"github.com/kaecyra/gobbler/internal/auth"
 	"github.com/kaecyra/gobbler/internal/backup"
@@ -30,11 +29,11 @@ type Households interface {
 	OperatorPending(ctx context.Context, c apihouseholds.Caller) ([]apihouseholds.Invitation, error)
 }
 
-// Suggestions is what the overview reads from the catalog: the entries
-// households suggested for central, bound to the request's Caller
+// Ingredients is what the overview reads from the catalog: how many new
+// ingredients wait for a decision (ADR-00064), bound to the request's Caller
 // (apicatalog.Bound). The service checks the person is an operator.
-type Suggestions interface {
-	OperatorListSuggestedIngredients(ctx context.Context) ([]apicatalog.Ingredient, error)
+type Ingredients interface {
+	OperatorCountNewIngredients(ctx context.Context) (int, error)
 }
 
 // BackupStatus is what the overview reads of the backup (ADR-00010): its
@@ -47,7 +46,7 @@ type BackupStatus interface {
 // Deps is what the routes need.
 type Deps struct {
 	Households  Households
-	Suggestions Suggestions
+	Ingredients Ingredients
 	Backup      BackupStatus
 	// Usage and PriceSync serve the LLM usage page (ADR-00058).
 	Usage     Usage
@@ -107,7 +106,7 @@ func (h *handler) overview(w http.ResponseWriter, r *http.Request) {
 		layout.Fail(w, r, err)
 		return
 	}
-	suggested, err := h.Suggestions.OperatorListSuggestedIngredients(r.Context())
+	waiting, err := h.Ingredients.OperatorCountNewIngredients(r.Context())
 	if err != nil {
 		layout.Fail(w, r, err)
 		return
@@ -117,7 +116,7 @@ func (h *handler) overview(w http.ResponseWriter, r *http.Request) {
 		layout.Fail(w, r, err)
 		return
 	}
-	layout.Render(w, r, http.StatusOK, overviewPage(newOverviewView(len(pending), len(suggested), st)))
+	layout.Render(w, r, http.StatusOK, overviewPage(newOverviewView(len(pending), waiting, st)))
 }
 
 func (h *handler) show(w http.ResponseWriter, r *http.Request) {

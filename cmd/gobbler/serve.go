@@ -102,17 +102,22 @@ func serve(ctx context.Context, cfg config.Config, migrations fs.FS, listen list
 		settings.MailSection(),
 		settings.YouTubeSection(),
 	}}
+	completer, err := newCompleter(d, llmRouter, slog.Default())
+	if err != nil {
+		return err
+	}
 	// The maintenance runner runs every task maintenanceTasks registers, one at
-	// a time: the backup, the proposal and picture sweeps and the price sync.
+	// a time.
 	// The Deployment page lists them with Run now (ADR-00061).
 	maintenanceRunner, err := startMaintenance(ctx, taskDeps{
-		cfg: cfg, db: d, pictures: picture.NewReaper(pictureMedia, slog.Default()), prices: priceSyncer,
+		cfg: cfg, db: d, pictures: picture.NewReaper(pictureMedia, slog.Default()), prices: priceSyncer, completer: completer,
 	})
 	if err != nil {
 		return err
 	}
 	defer maintenanceRunner.Stop() // before the database closes
 	deps.Integrations.Maintenance = maintenanceRunner
+	deps.CompleteIngredients = completeQueued(completer, maintenanceRunner, slog.Default())
 	// The health check reports each task's state beside the backup's, for
 	// monitoring to poll (ADR-00063).
 	deps.HealthDetails = settings.HealthDetails(backups, maintenanceRunner, slog.Default())

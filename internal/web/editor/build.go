@@ -141,8 +141,9 @@ func validationMessage(err error) string {
 // form rejected by validation or found stale beforehand adds nothing. The
 // entries are separate from the recipe write, as with ingest.Saver.Save: if a
 // later proposal or the recipe write fails (a store error, or a change landing
-// after the version check), the entries already created stay, unreviewed, for
-// the catalog page.
+// after the version check), the entries already created stay, unreviewed: an
+// ingredient is queued for completion (ADR-00064), and equipment waits for the
+// operator's equipment review.
 func (h *handler) propose(ctx context.Context, rec *recipe.Recipe, props []proposal) error {
 	made := map[string]int64{}
 	for _, p := range props {
