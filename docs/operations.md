@@ -703,7 +703,9 @@ has. The density is the extract's for the chosen food.
   person has reviewed or edited them.
 - A failed call, or an answer that names something it was not offered, counts
   against each ingredient in it. After three an ingredient waits for the
-  operator with nothing filled in. A run whose call failed is recorded as failed.
+  operator with nothing filled in. A failed ingredient is retried by the hourly
+  run or Run now, not by the run a new ingredient starts. A run whose call failed
+  is recorded as failed.
 - With no provider set for the text task nothing is judged: the ingredients stay
   queued, are shown as waiting, and are judged at the next run once a provider is
   set. A suspended household's ingredients stay queued until the suspension is

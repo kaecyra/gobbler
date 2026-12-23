@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"slices"
 	"sync"
 	"testing"
 	"time"
@@ -71,6 +72,74 @@ func TestAQueuedIngredientStartsTheCompletionTask(t *testing.T) {
 		if time.Now().After(deadline) {
 			t.Fatal(errors.New("the queued ingredient was not completed"))
 		}
+	}
+}
+
+// failing is an LLM that is down.
+type failing struct{}
+
+func (failing) ClassifyIngredients(context.Context, complete.Request) (complete.Answer, error) {
+	return complete.Answer{}, errors.New("overloaded")
+}
+
+// A new ingredient does not retry the ones that failed before it, so a short
+// outage does not use up their attempts. The next scheduled run, or Run now,
+// does retry them.
+func TestANewIngredientDoesNotRetryTheFailedOnes(t *testing.T) {
+	d := migratedTestDB(t)
+	bg := context.Background()
+	cat := catalog.New(d)
+	c := &complete.Completer{Catalog: cat, Classifier: failing{}, Suspensions: noneSuspended{}, Available: func(context.Context) bool { return true }, Log: slog.New(slog.DiscardHandler)}
+	task, err := completionTask(c)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r, err := maintenance.NewRunner(maintenance.NewStore(d), []maintenance.Task{task}, maintenance.WithLogger(slog.New(slog.DiscardHandler)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.Start(bg)
+	defer r.Stop()
+	if _, err := r.RunWait(bg, complete.TaskName); err != nil {
+		t.Fatal(err)
+	}
+	h, err := household.New(d).Create(bg, "Home", "home@example.com")
+	if err != nil {
+		t.Fatal(err)
+	}
+	attempts := func() []int64 {
+		t.Helper()
+		queued, err := cat.QueuedIngredients(bg)
+		if err != nil {
+			t.Fatal(err)
+		}
+		out := make([]int64, len(queued))
+		for i, q := range queued {
+			out[i] = q.Attempts
+		}
+		return out
+	}
+	var want []int64
+	for _, name := range []string{"zz first", "zz second", "zz third"} {
+		if _, err := cat.CreateIngredient(household.WithContext(bg, h), catalog.Ingredient{Name: name, Aisle: catalog.Uncategorised}); err != nil {
+			t.Fatal(err)
+		}
+		completeQueued(c, r, slog.New(slog.DiscardHandler))(bg)
+		want = append(want, 1)
+		for deadline := time.Now().Add(10 * time.Second); slices.Contains(attempts(), 0); time.Sleep(20 * time.Millisecond) {
+			if time.Now().After(deadline) {
+				t.Fatalf("%q was not tried", name)
+			}
+		}
+		if got := attempts(); !slices.Equal(got, want) {
+			t.Fatalf("after %q, attempts = %v, want %v", name, got, want)
+		}
+	}
+	if _, err := r.RunWait(bg, complete.TaskName); err != nil {
+		t.Fatal(err)
+	}
+	if got := attempts(); !slices.Equal(got, []int64{2, 2, 2}) {
+		t.Errorf("after a full run, attempts = %v, want every one retried", got)
 	}
 }
 

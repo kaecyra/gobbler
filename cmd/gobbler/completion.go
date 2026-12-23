@@ -65,12 +65,14 @@ func completionTask(c *complete.Completer) (maintenance.Task, error) {
 }
 
 // completeQueued returns the hook that starts the completion task when a
-// request has queued an ingredient (web.Deps.CompleteIngredients). A failure is
+// request has queued an ingredient (web.Deps.CompleteIngredients). That run
+// leaves ingredients that failed before to the hourly one. A failure to start is
 // logged and leaves the ingredient to the hourly run.
 func completeQueued(c *complete.Completer, r *maintenance.Runner, log *slog.Logger) func(ctx context.Context) {
 	return func(ctx context.Context) {
 		due, err := c.Due(ctx)
 		if err == nil && due {
+			c.SkipFailedOnce()
 			err = r.RunNow(complete.TaskName)
 		}
 		if err != nil {

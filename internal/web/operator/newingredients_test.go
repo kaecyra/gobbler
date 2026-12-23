@@ -29,6 +29,7 @@ import (
 const (
 	paprikaFood = 171329
 	fishSauce   = 174531
+	hoisinSauce = 172886
 )
 
 type newIngredientsFixture struct {
@@ -258,6 +259,104 @@ func TestWhatWasSettledAutomaticallyIsListedAndAMergeUndone(t *testing.T) {
 	}
 	if w := f.do(true, http.MethodPost, "/changes/"+change+"/undo", nil); w.Code != http.StatusNotFound {
 		t.Errorf("undoing it again = %d, want 404", w.Code)
+	}
+}
+
+// The card shows the food and density a person entered ahead of the guess, and
+// submitting it unchanged leaves both as they are.
+func TestAnUntouchedCardKeepsWhatAPersonEntered(t *testing.T) {
+	const unlisted = 999999999 // no food of the shipped extract
+	guess := catalog.Guess{Aisle: "baking", AisleSure: true, FoodID: fishSauce, SameSure: true}
+	for name, c := range map[string]struct {
+		guess   catalog.Guess
+		density *float64
+		food    int64
+		weight  string
+	}{
+		"a food and density, and a guess":  {guess, ptr(0.5), hoisinSauce, "118 g"},
+		"a food and density, and no guess": {catalog.Guess{SameSure: true}, ptr(0.5), hoisinSauce, "118 g"},
+		"a density and no food":            {guess, ptr(0.5), 0, "118 g"},
+		"a food outside the extract":       {guess, nil, unlisted, ""},
+	} {
+		for _, action := range []string{"private", "add"} {
+			t.Run(name+", "+action, func(t *testing.T) {
+				f := newNewIngredientsFixture(t)
+				// The name shares a word with the guess, so its food is offered.
+				in := f.arrived("zz fish sauce", c.guess, ptr(1.2173))
+				edited, err := f.cat.GetIngredient(f.alpha, in.ID)
+				if err != nil {
+					t.Fatal(err)
+				}
+				edited.Aisle, edited.DensityGPerML, edited.Reviewed = "baking", c.density, true
+				if c.food != 0 {
+					edited.USDAID = &c.food
+				}
+				if err := f.cat.UpdateIngredient(f.alpha, edited); err != nil {
+					t.Fatal(err)
+				}
+
+				body := f.do(true, http.MethodGet, "/", nil).Body.String()
+				if !strings.Contains(body, c.weight+"</output>") {
+					t.Errorf("the card does not show %q for a cup", c.weight)
+				}
+				w := f.do(true, http.MethodPost, "/"+itoa(in.ID)+"/"+action, url.Values{"aisle": {"baking"}, "food": {selectedFood(t, body)}})
+				if w.Code != http.StatusSeeOther {
+					t.Fatalf("%s = %d\n%s", action, w.Code, w.Body)
+				}
+				got, err := f.cat.GetIngredient(f.alpha, in.ID)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if cupWeight(got.DensityGPerML) != c.weight || (got.USDAID == nil) != (c.food == 0) || (got.USDAID != nil && *got.USDAID != c.food) {
+					t.Errorf("= %+v, want the person's food %d and density", got, c.food)
+				}
+			})
+		}
+	}
+}
+
+// selectedFood is what the page's only card submits as its food: the selected
+// option, or the first when none is.
+func selectedFood(t *testing.T, body string) string {
+	t.Helper()
+	_, rest, ok := strings.Cut(body, `name="food"`)
+	if !ok {
+		t.Fatal("the page has no food select")
+	}
+	list, _, _ := strings.Cut(rest, "</select>")
+	for _, o := range strings.Split(list, "<option ")[1:] {
+		tag, _, _ := strings.Cut(o, ">")
+		if strings.HasSuffix(tag, " selected") {
+			_, v, _ := strings.Cut(tag, `value="`)
+			id, _, _ := strings.Cut(v, `"`)
+			return id
+		}
+	}
+	return "0"
+}
+
+// A change's id is not an ingredient's: a refused undo is said at the top, not
+// on the waiting ingredient that happens to have the same number.
+func TestARefusedUndoIsSaidAtTheTop(t *testing.T) {
+	f := newNewIngredientsFixture(t)
+	bg := context.Background()
+	f.arrived("cracked pepper", catalog.Guess{SameAs: f.central("black pepper").ID, SameSure: true}, nil)
+	bystander := f.arrived("zz bystander", catalog.Guess{SameSure: true}, nil)
+	changes, err := f.cat.IngredientChanges(bg, 1)
+	if err != nil || len(changes) != 1 {
+		t.Fatalf("changes = %+v, %v", changes, err)
+	}
+	if _, err := f.d.Exec(`PRAGMA foreign_keys = OFF; UPDATE ingredient_changes SET id = ?; PRAGMA foreign_keys = ON`, bystander.ID); err != nil {
+		t.Fatal(err)
+	}
+	// Its name became central since the merge.
+	if _, err := f.cat.CreateIngredient(bg, catalog.Ingredient{Name: "cracked pepper", Aisle: "x", Reviewed: true}); err != nil {
+		t.Fatal(err)
+	}
+	w := f.do(true, http.MethodPost, "/changes/"+itoa(bystander.ID)+"/undo", nil)
+	top, cards, _ := strings.Cut(w.Body.String(), `data-testid="waiting"`)
+	if w.Code != http.StatusConflict || !strings.Contains(top, "This merge cannot be undone") || strings.Contains(cards, `data-testid="problem"`) {
+		t.Errorf("= %d, want 409 with the message above the cards\n%s", w.Code, w.Body)
 	}
 }
 

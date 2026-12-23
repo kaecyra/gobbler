@@ -59,9 +59,7 @@ func NewIngredientRoutes(d NewIngredientsDeps) chi.Router {
 		return h.Catalog.OperatorKeepSeparate(r.Context(), id)
 	}))
 	r.Post("/{id}/private", h.decide(withFacts(h.Catalog.OperatorKeepPrivate)))
-	r.Post("/changes/{id}/undo", h.decide(func(r *http.Request, id int64) error {
-		return h.Catalog.OperatorUndoMerge(r.Context(), id)
-	}))
+	r.Post("/changes/{id}/undo", h.undo)
 	return r
 }
 
@@ -84,7 +82,7 @@ func (h *newIngredientsHandler) show(w http.ResponseWriter, r *http.Request) {
 }
 
 // render shows the page. problem, when there is one, goes on ingredient id's
-// card, or at the top when no card has that id.
+// card, or at the top for id 0 or when no card has that id.
 func (h *newIngredientsHandler) render(w http.ResponseWriter, r *http.Request, status int, id int64, problem string) {
 	in, err := h.Catalog.OperatorNewIngredients(r.Context())
 	if err != nil {
@@ -98,16 +96,11 @@ func (h *newIngredientsHandler) render(w http.ResponseWriter, r *http.Request, s
 // is said on the card it was entered on.
 func (h *newIngredientsHandler) decide(do func(r *http.Request, id int64) error) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		if _, ok := operatorEmail(w, r); !ok {
+		id, ok := operatorAndID(w, r)
+		if !ok {
 			return
 		}
-		raw := chi.URLParam(r, "id")
-		id, err := strconv.ParseInt(raw, 10, 64)
-		if err != nil || id <= 0 {
-			layout.Fail(w, r, fmt.Errorf("ingredient id %q: %w", raw, layout.ErrInvalid))
-			return
-		}
-		err = do(r, id)
+		err := do(r, id)
 		if problem := problemOf(err); problem != "" {
 			h.render(w, r, layout.StatusFor(err), id, problem)
 			return
@@ -118,6 +111,40 @@ func (h *newIngredientsHandler) decide(do func(r *http.Request, id int64) error)
 		}
 		http.Redirect(w, r, NewIngredientsPattern, http.StatusSeeOther)
 	}
+}
+
+// undo reverses an automatic merge. Its id is a change's, not an ingredient's,
+// so a refusal is said at the top of the page and not on a card.
+func (h *newIngredientsHandler) undo(w http.ResponseWriter, r *http.Request) {
+	id, ok := operatorAndID(w, r)
+	if !ok {
+		return
+	}
+	err := h.Catalog.OperatorUndoMerge(r.Context(), id)
+	if errors.Is(err, apicatalog.ErrConflict) {
+		h.render(w, r, layout.StatusFor(err), 0, "This merge cannot be undone: the name now belongs to another ingredient.")
+		return
+	}
+	if err != nil {
+		layout.Fail(w, r, err)
+		return
+	}
+	http.Redirect(w, r, NewIngredientsPattern, http.StatusSeeOther)
+}
+
+// operatorAndID admits only an operator and reads the id in the path. It has
+// answered the request when it reports false.
+func operatorAndID(w http.ResponseWriter, r *http.Request) (int64, bool) {
+	if _, ok := operatorEmail(w, r); !ok {
+		return 0, false
+	}
+	raw := chi.URLParam(r, "id")
+	id, err := strconv.ParseInt(raw, 10, 64)
+	if err != nil || id <= 0 {
+		layout.Fail(w, r, fmt.Errorf("id %q: %w", raw, layout.ErrInvalid))
+		return 0, false
+	}
+	return id, true
 }
 
 // problemOf is what to tell the operator about a decision the catalog refused,
@@ -165,7 +192,10 @@ type waitingView struct {
 	AisleSure bool
 	Foods     []foodView
 	FoodSure  bool
-	Weight    string
+	// Weight is what a cup of the selected food weighs, NoFoodWeight what one
+	// weighs with none: the density a person entered, which then stands.
+	Weight       string
+	NoFoodWeight string
 }
 
 type foodView struct {
@@ -207,13 +237,33 @@ func newIngredientsViewOf(in apicatalog.NewIngredients, id int64, problem string
 	return v
 }
 
+// waitingViewOf fills the card in with the food and density a person gave the
+// ingredient, ahead of the guess, so an untouched card changes neither.
 func waitingViewOf(w apicatalog.WaitingIngredient) waitingView {
+	in := w.Ingredient
 	card := waitingView{
-		ID: w.Ingredient.ID, Name: w.Ingredient.Name, Recipes: recipesText(w.Recipes), SameAs: w.SameAs, Merges: mergesText(w.Duplicates),
-		Aisle: w.Ingredient.Aisle, AisleSure: w.Guess.AisleSure, FoodSure: w.Guess.FoodSure,
+		ID: in.ID, Name: in.Name, Recipes: recipesText(w.Recipes), SameAs: w.SameAs, Merges: mergesText(w.Duplicates),
+		Aisle: in.Aisle, AisleSure: w.Guess.AisleSure, FoodSure: w.Guess.FoodSure,
+	}
+	if in.Reviewed {
+		card.NoFoodWeight = cupWeight(in.DensityGPerML)
+	}
+	selected := w.Guess.FoodID
+	switch {
+	case in.USDAID != nil:
+		selected, card.FoodSure = *in.USDAID, true
+	case card.NoFoodWeight != "":
+		selected, card.FoodSure = 0, true
+	}
+	if selected == 0 {
+		card.Weight = card.NoFoodWeight
 	}
 	for _, f := range w.Foods {
-		food := foodView{ID: strconv.FormatInt(f.ID, 10), Label: f.Description, Weight: cupWeight(&f.DensityGPerML), Selected: f.ID == w.Guess.FoodID}
+		density := &f.DensityGPerML
+		if in.USDAID != nil && f.ID == *in.USDAID && (in.DensityGPerML != nil || f.DensityGPerML == 0) {
+			density = in.DensityGPerML
+		}
+		food := foodView{ID: strconv.FormatInt(f.ID, 10), Label: f.Description, Weight: cupWeight(density), Selected: f.ID == selected}
 		if food.Selected {
 			card.Weight = food.Weight
 			if !card.FoodSure {

@@ -326,8 +326,10 @@ func unfinished(ctx context.Context, q *catalogdb.Queries, id int64) (catalogdb.
 
 // AddWaitingIngredient adds an unfinished ingredient to the central catalog as
 // the operator filled it in: its aisle, and a food with its density, or food 0
-// and no density for one USDA does not list. A household that had edited the
-// ingredient keeps its own aisle for it, and, with no food, its density stands.
+// and no density for one USDA does not list. density is the extract's, nil for a
+// food it does not hold, which is ErrInvalid unless the ingredient already has
+// that food. A household that had edited the ingredient keeps its own aisle for
+// it, and its density stands with no food or with the food it already has.
 func (s *Store) AddWaitingIngredient(ctx context.Context, id int64, aisle string, food int64, density *float64) error {
 	if aisle = normalize(aisle); aisle == "" {
 		return fmt.Errorf("%w: ingredient %d has no aisle", ErrInvalid, id)
@@ -339,7 +341,9 @@ func (s *Store) AddWaitingIngredient(ctx context.Context, id int64, aisle string
 		}
 		own := e
 		e.Aisle = aisle
-		takeFood(&e, food, density)
+		if err := takeFood(&e, food, density); err != nil {
+			return err
+		}
 		if err := setFacts(ctx, q, e); err != nil {
 			return err
 		}
@@ -391,7 +395,9 @@ func (s *Store) KeepPrivate(ctx context.Context, id int64, aisle string, food in
 		if aisle = normalize(aisle); aisle != "" {
 			e.Aisle = aisle
 		}
-		takeFood(&e, food, density)
+		if err := takeFood(&e, food, density); err != nil {
+			return err
+		}
 		if food != 0 {
 			// The food's id is one ingredient's in each household.
 			n, err := q.CountHouseholdWithFood(ctx, catalogdb.CountHouseholdWithFoodParams{HouseholdID: e.HouseholdID, UsdaFdcID: nullInt(&food), ID: id})
@@ -416,13 +422,22 @@ func (s *Store) KeepPrivate(ctx context.Context, id int64, aisle string, food in
 }
 
 // takeFood gives e the density of the food the operator chose and no id: the
-// caller links it where the id is free. With food 0 a density stands only when
-// a person had edited the ingredient.
-func takeFood(e *catalogdb.Ingredient, food int64, density *float64) {
+// caller links it where the id is free. A density a person entered stands when
+// the food is the one e already has, and with food 0 when a person had edited
+// e.
+func takeFood(e *catalogdb.Ingredient, food int64, density *float64) error {
+	kept := food != 0 && e.UsdaFdcID.Valid && e.UsdaFdcID.Int64 == food
+	if food != 0 && density == nil && !kept {
+		return fmt.Errorf("%w: USDA food %d is not in the shipped extract", ErrInvalid, food)
+	}
 	e.UsdaFdcID = sql.NullInt64{}
-	if food != 0 || e.Reviewed == 0 {
+	if food == 0 {
+		kept = e.Reviewed != 0
+	}
+	if !kept || !e.DensityGPerMl.Valid {
 		e.DensityGPerMl = nullFloat(density)
 	}
+	return nil
 }
 
 // Change is one ingredient completion settled by itself: Ingredient was added

@@ -32,6 +32,8 @@ type WaitingIngredient struct {
 	// that is not in doubt.
 	SameAs string
 	// Foods are the foods it may be, likeliest first, the guess's among them.
+	// The food the ingredient already has leads when it is not one of those; its
+	// density is 0 when the shipped extract does not hold it.
 	Foods []Food
 	// Recipes is how many recipes use it.
 	Recipes int64
@@ -74,13 +76,30 @@ func (s *Service) OperatorNewIngredients(ctx context.Context, c Caller) (NewIngr
 		}
 		out.Waiting = append(out.Waiting, WaitingIngredient{
 			Ingredient: w.Ingredient, Guess: w.Guess, SameAs: names[w.Guess.SameAs], Recipes: n, Duplicates: w.Duplicates,
-			Foods: complete.Shortlist(w.Ingredient.Name, foods, complete.ShortlistSize),
+			Foods: withOwnFood(complete.Shortlist(w.Ingredient.Name, foods, complete.ShortlistSize), foods, w.Ingredient.USDAID),
 		})
 	}
 	if out.Automatic, err = s.catalog.IngredientChanges(ctx, changesShown); err != nil {
 		return NewIngredients{}, err
 	}
 	return out, nil
+}
+
+// withOwnFood is list with the food own, which the ingredient already has, in
+// front if list lacks it.
+func withOwnFood(list, all []Food, own *int64) []Food {
+	if own == nil {
+		return list
+	}
+	is := func(f Food) bool { return f.ID == *own }
+	if slices.ContainsFunc(list, is) {
+		return list
+	}
+	food := Food{ID: *own, Description: fmt.Sprintf("USDA food %d", *own)}
+	if i := slices.IndexFunc(all, is); i >= 0 {
+		food = all[i]
+	}
+	return append([]Food{food}, list...)
 }
 
 // OperatorCountNewIngredients is how many ingredients wait for a decision.
@@ -93,7 +112,8 @@ func (s *Service) OperatorCountNewIngredients(ctx context.Context, c Caller) (in
 
 // OperatorAddIngredient adds waiting ingredient id to the central catalog in
 // aisle, as the food with id food, or 0 for one USDA does not list. The density
-// is the food's. A food that is not in the shipped extract is ErrInvalid.
+// is the food's, or the one the ingredient has if it already has that food. Any
+// other food that is not in the shipped extract is ErrInvalid.
 func (s *Service) OperatorAddIngredient(ctx context.Context, c Caller, id int64, aisle string, food int64) error {
 	ctx, err := s.central(ctx, c)
 	if err != nil {
@@ -106,8 +126,9 @@ func (s *Service) OperatorAddIngredient(ctx context.Context, c Caller, id int64,
 	return s.catalog.AddWaitingIngredient(ctx, id, aisle, food, density)
 }
 
-// foodDensity is the shipped extract's density for a food, nil for food 0, or
-// ErrInvalid for one it does not hold.
+// foodDensity is the shipped extract's density for a food, nil for food 0 and
+// for one it does not hold, which the store refuses unless the ingredient
+// already has it.
 func foodDensity(food int64) (*float64, error) {
 	if food == 0 {
 		return nil, nil
@@ -118,7 +139,7 @@ func foodDensity(food int64) (*float64, error) {
 	}
 	i := slices.IndexFunc(foods, func(f Food) bool { return f.ID == food })
 	if i < 0 {
-		return nil, fmt.Errorf("%w: USDA food %d is not in the shipped extract", ErrInvalid, food)
+		return nil, nil
 	}
 	return &foods[i].DensityGPerML, nil
 }

@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"log/slog"
 	"slices"
+	"sync/atomic"
 
 	"github.com/kaecyra/gobbler/internal/catalog"
 	"github.com/kaecyra/gobbler/internal/catalog/usda"
@@ -46,6 +47,9 @@ type Completer struct {
 	Available func(ctx context.Context) bool
 	Foods     []usda.Food
 	Log       *slog.Logger
+
+	// newOnly makes the next run leave the failed ingredients alone.
+	newOnly atomic.Bool
 }
 
 // Report counts what a run did. Off says the text task has no provider, so
@@ -56,7 +60,7 @@ type Report struct {
 }
 
 // Due reports whether a run started now would judge an ingredient that has
-// not been tried. One that failed waits for the scheduled run.
+// not been tried.
 func (c *Completer) Due(ctx context.Context) (bool, error) {
 	queued, err := c.pending(ctx)
 	if err != nil {
@@ -64,6 +68,12 @@ func (c *Completer) Due(ctx context.Context) (bool, error) {
 	}
 	return slices.ContainsFunc(queued, func(q catalog.Queued) bool { return q.Attempts == 0 }), nil
 }
+
+// SkipFailedOnce makes the next Run judge only ingredients that have not been
+// tried. Call it just before starting a run for a new one: otherwise every new
+// ingredient would retry the failed ones, and a short outage would use up their
+// attempts. They wait for the scheduled run.
+func (c *Completer) SkipFailedOnce() { c.newOnly.Store(true) }
 
 // pending is the queue without suspended households' ingredients, empty when
 // there is no provider.
@@ -89,16 +99,21 @@ func (c *Completer) pending(ctx context.Context) ([]catalog.Queued, error) {
 	return out, nil
 }
 
-// Run judges every queued ingredient, a household at a time. A call that fails
+// Run judges every queued ingredient, a household at a time, or only the
+// untried ones after SkipFailedOnce. A call that fails
 // counts against its ingredients and does not stop the other households; the
 // run then ends in an error.
 func (c *Completer) Run(ctx context.Context) (Report, error) {
+	newOnly := c.newOnly.Swap(false)
 	if !c.Available(ctx) {
 		return Report{Off: true}, nil
 	}
 	queued, err := c.pending(ctx)
 	if err != nil {
 		return Report{}, err
+	}
+	if newOnly {
+		queued = slices.DeleteFunc(queued, func(q catalog.Queued) bool { return q.Attempts > 0 })
 	}
 	var rep Report
 	var errs []error

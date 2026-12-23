@@ -98,7 +98,7 @@ templ waitingCard(w waitingView, aisles []string) {
 				<div>
 					<label for={ w.field("food") }>USDA food</label>
 					<select id={ w.field("food") } name="food" class={ templ.KV("ask", !w.FoodSure) } data-food>
-						<option value="0">Not in USDA</option>
+						<option value="0" data-weight={ w.NoFoodWeight }>Not in USDA</option>
 						for _, f := range w.Foods {
 							<option value={ f.ID } data-weight={ f.Weight } selected?={ f.Selected }>{ f.Label }</option>
 						}

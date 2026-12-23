@@ -268,7 +268,8 @@ equipment review was linked from nowhere.
   and USDA food, with the guesses filled in and a `--grain` border on the ones
   in doubt. That card ends in Add to catalog, Same as another ingredient or Keep
   private, and says how many other households' duplicates adding it merges, when
-  there are any. What a cup weighs follows the food and is never typed. Below, a
+  there are any. A food or density the household entered is filled in ahead of
+  the guess. What a cup weighs follows the food and is never typed. Below, a
   table lists what was added or merged automatically, with Edit for an added one
   and Undo for a merge. On a phone each row is a block with its action beside the
   name.
