@@ -20,9 +20,9 @@ index below in the same commit.
 | [00003](00003-cloudflare-access-identity.md) | Identity from verified Cloudflare Access JWT; single user | Superseded by [00030](00030-google-sign-in.md) |
 | [00004](00004-recipe-data-model.md) | Recipe data model: components, ingredient lines, step graph, revisions | Amended by [00022](00022-adopt-the-mockup-design.md), [00025](00025-one-cuisine-per-recipe.md), [00035](00035-reviewing-agent-recipe-edits.md), [00041](00041-author-notes.md) |
 | [00005](00005-quantities-and-units.md) | Exact quantities, unit dimensions, density conversion, scaling rules | Accepted |
-| [00006](00006-rule-first-ingestion.md) | Rule-first ingestion with confidence-gated LLM fallback and mandatory review | Amended by [00020](00020-ingest-step-graph-gap-fill-review.md), [00034](00034-mcp-server.md), [00053](00053-photo-vision-transcription.md) |
+| [00006](00006-rule-first-ingestion.md) | Rule-first ingestion with confidence-gated LLM fallback and mandatory review | Amended by [00020](00020-ingest-step-graph-gap-fill-review.md), [00034](00034-mcp-server.md), [00053](00053-photo-vision-transcription.md), [00064](00064-new-ingredients-complete-themselves.md) |
 | [00007](00007-llm-provider-interface.md) | LLM provider interface with Claude and Gemini | Amended by [00056](00056-llm-provider-per-task.md), [00057](00057-integration-settings-in-the-database.md) |
-| [00008](00008-ingredient-catalog.md) | Canonical ingredient catalog: curated seed plus USDA FoodData Central | Amended by [00061](00061-maintenance-tasks.md) |
+| [00008](00008-ingredient-catalog.md) | Canonical ingredient catalog: curated seed plus USDA FoodData Central | Amended by [00061](00061-maintenance-tasks.md), [00064](00064-new-ingredients-complete-themselves.md) |
 | [00009](00009-shopping-list.md) | Shopping list aggregation, pantry, live view, Todoist push | Amended by [00018](00018-households-as-tenants.md) |
 | [00010](00010-backups.md) | Nightly SQLite snapshot to S3-compatible storage | Amended by [00033](00033-media-object-storage.md), [00061](00061-maintenance-tasks.md) |
 | [00011](00011-v1-scope-and-deferrals.md) | Scope and deferrals | Amended by [00018](00018-households-as-tenants.md), [00021](00021-youtube-video-on-a-recipe.md) |
@@ -32,7 +32,7 @@ index below in the same commit.
 | [00015](00015-immutability-at-the-store-api.md) | History immutability is enforced by the store API, not the database | Accepted |
 | [00016](00016-cross-origin-protection.md) | Cross-origin requests are refused by Fetch metadata, with a SameSite=Lax session cookie | Accepted |
 | [00017](00017-cloudflared-on-the-guest.md) | cloudflared runs on the VM guest; Compose publishes gobbler on loopback only | Amended by [00027](00027-publish-on-all-interfaces.md) |
-| [00018](00018-households-as-tenants.md) | Households are tenants; a household has several members | Amended by [00031](00031-api-keys.md), [00032](00032-profiles.md), [00060](00060-recipe-share-links.md), [00062](00062-operator-household-list.md) |
+| [00018](00018-households-as-tenants.md) | Households are tenants; a household has several members | Amended by [00031](00031-api-keys.md), [00032](00032-profiles.md), [00060](00060-recipe-share-links.md), [00062](00062-operator-household-list.md), [00064](00064-new-ingredients-complete-themselves.md) |
 | [00019](00019-sized-equipment-flag.md) | Equipment carries a hand-set `sized` flag that drives the scaled view's larger-pan hint | Accepted |
 | [00020](00020-ingest-step-graph-gap-fill-review.md) | Ingest infers the step graph by rules then LLM, the LLM fills only gaps, and review reuses the editor | Accepted |
 | [00021](00021-youtube-video-on-a-recipe.md) | A recipe may carry a YouTube video, played only on click, with its thumbnail stored in SQLite | Amended by [00023](00023-video-from-a-page-embed.md) |
@@ -75,9 +75,10 @@ index below in the same commit.
 | [00058](00058-llm-usage-and-cost.md) | Every LLM call is recorded with its cost, priced from a daily OpenRouter sync with operator overrides, and shown on an operator page | Amended by [00059](00059-llm-call-records-deleted-with-household.md), [00061](00061-maintenance-tasks.md) |
 | [00059](00059-llm-call-records-deleted-with-household.md) | A household's LLM call records are deleted with the household | Accepted |
 | [00060](00060-recipe-share-links.md) | A recipe can be shared by a link that anyone can open for 30 days | Amended by [00062](00062-operator-household-list.md) |
-| [00061](00061-maintenance-tasks.md) | Recurring maintenance runs as tasks in one in-app runner, and ingredient densities ship in the binary | Amended by [00063](00063-health-check-reports-maintenance-tasks.md) |
-| [00062](00062-operator-household-list.md) | The operator sees every household, and can rename, suspend and delete one | Accepted |
+| [00061](00061-maintenance-tasks.md) | Recurring maintenance runs as tasks in one in-app runner, and ingredient densities ship in the binary | Amended by [00063](00063-health-check-reports-maintenance-tasks.md), [00064](00064-new-ingredients-complete-themselves.md) |
+| [00062](00062-operator-household-list.md) | The operator sees every household, and can rename, suspend and delete one | Amended by [00064](00064-new-ingredients-complete-themselves.md) |
 | [00063](00063-health-check-reports-maintenance-tasks.md) | The health check reports every maintenance task, and monitoring polls it instead of gobbler pushing | Accepted |
+| [00064](00064-new-ingredients-complete-themselves.md) | A new ingredient completes itself, and only one the LLM is unsure of reaches a person | Accepted |
 
 ## What needs one
 
