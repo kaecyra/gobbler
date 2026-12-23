@@ -1,7 +1,8 @@
 // The phone view of a shopping list (docs/ui/design.md). Opening a list on a
 // phone goes straight to its phone view. Leaving that view, by its toggle or
-// by Edit, holds for the rest of the browser tab, so the form posts that land
-// back on the list do not bounce the person out of it.
+// by Edit, or submitting a form on the list page, holds for the rest of the
+// browser tab, so the form posts that land back on the list do not bounce the
+// person out of it.
 //
 // Loaded without defer, above the page's content, so the move happens before
 // the first paint. The list page's script tag names the phone view in
@@ -39,4 +40,13 @@
     var link = e.target.closest ? e.target.closest('a[data-list-view]') : null;
     if (link) remember(link.getAttribute('data-list-view'));
   });
+
+  // A list opened with the phone held sideways is too wide to move, so no
+  // choice is stored yet. Editing it is one: the page the form lands on stays
+  // put once the phone is upright, a refused form's message included.
+  if (live) {
+    document.addEventListener('submit', function (e) {
+      if (e.target.closest('.one-list')) remember('full');
+    });
+  }
 })();

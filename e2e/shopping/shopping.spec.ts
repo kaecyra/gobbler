@@ -599,6 +599,31 @@ test('on a phone a list opens in the phone view, and the toggle leaves it and co
   }
 });
 
+test('a list opened sideways and edited upright stays on the list', async ({ browser }) => {
+  for (const refused of [false, true]) {
+    const phone = await browser.newContext({ viewport: { width: 844, height: 390 }, hasTouch: true, isMobile: true });
+    try {
+      const page = await phone.newPage();
+      await page.goto(`/shopping/${listID}`);
+      await expect(page).toHaveURL(`${origin}/shopping/${listID}`);
+      await page.setViewportSize({ width: 390, height: 844 });
+      if (refused) {
+        await addRecipe(page, 'E2E Pancakes', 'lots');
+        await expect(page.getByTestId('problem')).toContainText('multiplier');
+      } else {
+        // Wait for the page the form lands on, not the one it was sent from.
+        await page.evaluate(() => { document.body.dataset.sent = 'yes'; });
+        await page.getByRole('button', { name: 'Refresh', exact: true }).click();
+        await page.waitForFunction(() => document.readyState === 'complete' && !document.body.dataset.sent);
+        await expect(page).toHaveURL(`${origin}/shopping/${listID}`);
+      }
+      await expect(page.getByTestId('print')).toBeVisible();
+    } finally {
+      await phone.close();
+    }
+  }
+});
+
 test('a wide screen opens the list itself, and the toggle sits right of its name', async ({ page }) => {
   await page.goto(`/shopping/${listID}`);
   await expect(page.getByTestId('print')).toBeVisible();
@@ -631,6 +656,13 @@ test('printing leaves the name and the unticked items, on light paper', async ({
     await expect(gone).toBeHidden();
   }
   expect(await page.evaluate(() => getComputedStyle(document.body).backgroundColor)).toBe('rgb(252, 250, 245)');
+
+  // A refused form's message stays off the paper.
+  await page.emulateMedia({ media: 'screen' });
+  await addRecipe(page, 'E2E Pancakes', 'lots');
+  await expect(page.getByTestId('problem')).toBeVisible();
+  await page.emulateMedia({ media: 'print' });
+  await expect(page.getByTestId('problem')).toBeHidden();
 });
 
 test('the group toggle and the by-recipe rows are at least 44px tall', async ({ page }) => {

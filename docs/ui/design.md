@@ -387,8 +387,8 @@ equipment review was linked from nowhere.
   in a last "Added by hand" group.
 - **Shopping list phone view:** a phone icon at the right of the list's name,
   a filled red box when on, links between the list and its phone view. On a
-  phone a list opens in the phone view. Turning it off, or Edit, holds for the
-  rest of the browser tab.
+  phone a list opens in the phone view. Turning it off, Edit, or submitting a
+  form on the list holds for the rest of the browser tab.
 - **Printed shopping list:** the Print button prints the list's name and the
   unticked items with their amounts, in two columns and the grouping on
   screen, with no header, forms or ticked items. Paper is always light.

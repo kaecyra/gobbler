@@ -259,12 +259,7 @@ templ livePage(v liveView) {
 templ buildPage(v buildView) {
 	@layout.Page(v.Name) {
 		<link rel="stylesheet" href={ stylesheetPath }/>
-		if v.Problem == "" {
-			<script src={ phoneViewPath } data-live={ string(groupAction(v.ID, "/live", groupOfList(v.List))) }></script>
-		} else {
-			// A refused form shows why here, so stay on this page.
-			<script src={ phoneViewPath }></script>
-		}
+		<script src={ phoneViewPath } data-live={ string(groupAction(v.ID, "/live", groupOfList(v.List))) }></script>
 		<div class="shopping one-list">
 			<div class="screen-h">
 				@listHead(v.ID, v.Name, groupOfList(v.List), false)

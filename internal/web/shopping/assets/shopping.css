@@ -5,7 +5,6 @@
 @media (max-width: 900px) { .shopping .shop { grid-template-columns: minmax(0, 1fr); } }
 
 .shopping .section-h { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 12px; }
-.shopping .section-h h2 { font-size: 20px; }
 .shopping .panel h2 { font-size: 15px; font-weight: 650; margin-bottom: 10px; }
 .shopping .panel.bare { background: none; border: 0; border-radius: 0; padding: 6px 0; font-size: 13.5px; color: var(--ink-2); }
 .shopping [hidden] { display: none; }
@@ -109,7 +108,7 @@ form.inline { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px
    its amount, in two columns, in the grouping on screen. */
 @media print {
   body:has(.one-list) :is(header.top, footer) { display: none; }
-  .one-list :is(nav, .head-tools, .phone-toggle, .panel, .side, .basket, .empty, .item-sources, #live-status, #live-reload) { display: none; }
+  .one-list :is(nav, .head-tools, .phone-toggle, .panel, .side, .basket, .empty, .field-error, .item-sources, #live-status, #live-reload) { display: none; }
   .one-list .shop { display: block; }
   .one-list .aisles { display: block; columns: 2; column-gap: 32px; }
   .one-list .aisle { break-inside: avoid; border: 0; padding: 0; margin-bottom: 14px; }
