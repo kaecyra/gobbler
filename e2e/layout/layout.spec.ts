@@ -30,6 +30,16 @@ const openMenu = async (page: Page) => {
   await nav(page).getByRole('button', { name: 'More sections' }).click();
 };
 
+test('the site icon and the home-screen icon are served as images', async ({ page, request }) => {
+  await page.goto('/');
+  for (const [rel, type] of [['icon', 'image/svg+xml'], ['apple-touch-icon', 'image/png']]) {
+    const href = await page.locator(`link[rel="${rel}"]`).getAttribute('href');
+    const res = await request.get(href!);
+    expect(res.status()).toBe(200);
+    expect(res.headers()['content-type']).toBe(type);
+  }
+});
+
 test('the home page links to every section', async ({ page }) => {
   await page.goto('/');
   for (const p of primary) {
