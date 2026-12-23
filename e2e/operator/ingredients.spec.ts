@@ -133,7 +133,7 @@ test.describe('the operator', () => {
     await page.goto('/operator/ingredients?q=saffron');
     await page.getByRole('link', { name: 'e2e saffron' }).click();
     await expect(page.locator('#usda_id')).toHaveValue('990001');
-    await expect(page.locator('#usda_id')).not.toBeEditable();
+    await page.locator('#usda_id').fill('');
     await page.locator('#name').fill('e2e saffron strands');
     await page.locator('#aliases').fill('e2e saffron threads\ne2e kesar');
     await page.locator('#aisle').fill('baking');
@@ -144,6 +144,10 @@ test.describe('the operator', () => {
     const row = page.getByTestId('central-row').filter({ hasText: 'e2e saffron strands' });
     await expect(row).toContainText('baking');
     await expect(row).toContainText('e2e kesar');
+    // The cleared USDA id stays cleared.
+    await row.getByRole('link').click();
+    await expect(page.locator('#usda_id')).toHaveValue('');
+    await expect(page.locator('#density')).toHaveValue('0.2');
 
     // The operator's own household and another household both read the
     // edited central entry.

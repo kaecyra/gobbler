@@ -761,8 +761,10 @@ migration 00049 sets those ids on an existing database's central rows that
 have none. An ingredient with no id is filled only by a food whose whole
 description equals its name or one of its aliases, because FoodData Central
 names foods its own way ("Wheat flour, white, all-purpose, enriched,
-bleached"). A central ingredient's id comes from the seed and is read-only
-on the catalog page. A food linked to one ingredient is never given to
+bleached"). A central ingredient's id comes from the seed or from the LLM's
+match when it was added (ADR-00064), and the operator can change or clear it
+under Central ingredients. An ingredient whose id and density are both cleared
+stays without a density. A food linked to one ingredient is never given to
 another by name.
 
 **Regenerating the extract** from a newer release:

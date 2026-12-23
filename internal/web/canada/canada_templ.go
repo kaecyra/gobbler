@@ -27,7 +27,8 @@ var parts = []part{
 	{"Backups", "Nightly snapshots on the same machine", true, "A second machine on the same network is planned."},
 	{"Secure tunnel", "Cloudflare", false, "Connects the home server to the internet without opening a port. It carries traffic between your browser and the server and can read it in transit. Recipes are not stored there."},
 	{"Sign-in", "Google", false, "Confirms your email address when you sign in. gobbler keeps only that address and its own session."},
-	{"LLM recipe parsing and new ingredients", "Anthropic Claude or Google Gemini", false, "Sees each photo you import, and imported text when the built-in parser needs help with it. You review what it returns before the recipe is saved. It also sees the names of ingredients that are new to the catalog, and what it returns for those is saved without a review: an aisle and, when it is sure, an entry in the catalog every household shares or a merge into an ingredient already there."},
+	{"LLM recipe parsing", "Anthropic Claude or Google Gemini", false, "Sees each photo you import, and imported text when the built-in parser needs help with it. You review what it returns before the recipe is saved."},
+	{"LLM ingredient sorting", "Anthropic Claude or Google Gemini", false, "Sees the names of ingredients that are new to the catalog and picks an aisle for each. When it is sure about one, gobbler adds it to the catalog every household shares, or merges it into an ingredient already there, without asking you first."},
 	{"Recipe videos", "YouTube", false, "Loads only when you press play."},
 }
 
@@ -91,7 +92,7 @@ func page() templ.Component {
 			var templ_7745c5c3_Var3 string
 			templ_7745c5c3_Var3, templ_7745c5c3_Err = templ.ResolveAttributeValue(layout.MascotPie)
 			if templ_7745c5c3_Err != nil {
-				return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/web/canada/canada.templ`, Line: 39, Col: 50}
+				return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/web/canada/canada.templ`, Line: 40, Col: 50}
 			}
 			_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var3)
 			if templ_7745c5c3_Err != nil {
@@ -109,7 +110,7 @@ func page() templ.Component {
 				var templ_7745c5c3_Var4 string
 				templ_7745c5c3_Var4, templ_7745c5c3_Err = templ.JoinStringErrs(p.Part)
 				if templ_7745c5c3_Err != nil {
-					return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/web/canada/canada.templ`, Line: 63, Col: 19}
+					return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/web/canada/canada.templ`, Line: 64, Col: 19}
 				}
 				_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var4))
 				if templ_7745c5c3_Err != nil {
@@ -122,7 +123,7 @@ func page() templ.Component {
 				var templ_7745c5c3_Var5 string
 				templ_7745c5c3_Var5, templ_7745c5c3_Err = templ.JoinStringErrs(p.Where)
 				if templ_7745c5c3_Err != nil {
-					return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/web/canada/canada.templ`, Line: 64, Col: 23}
+					return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/web/canada/canada.templ`, Line: 65, Col: 23}
 				}
 				_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var5))
 				if templ_7745c5c3_Err != nil {
@@ -158,7 +159,7 @@ func page() templ.Component {
 				var templ_7745c5c3_Var6 string
 				templ_7745c5c3_Var6, templ_7745c5c3_Err = templ.JoinStringErrs(p.Note)
 				if templ_7745c5c3_Err != nil {
-					return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/web/canada/canada.templ`, Line: 74, Col: 34}
+					return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/web/canada/canada.templ`, Line: 75, Col: 34}
 				}
 				_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var6))
 				if templ_7745c5c3_Err != nil {

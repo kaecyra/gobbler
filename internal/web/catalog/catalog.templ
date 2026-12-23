@@ -116,7 +116,7 @@ templ ingredientFields(f formView) {
 	@fieldProblem(f.Problem(fieldDensity), fieldDensity+"-error")
 	<p>
 		<label for="usda_id">USDA FoodData Central id</label>
-		<input type="text" id="usda_id" name="usda_id" value={ f.USDAID } inputmode="numeric" readonly?={ f.Central }/>
+		<input type="text" id="usda_id" name="usda_id" value={ f.USDAID } inputmode="numeric" readonly?={ f.locked() }/>
 	</p>
 	@fieldProblem(f.Problem(fieldUSDA), fieldUSDA+"-error")
 }

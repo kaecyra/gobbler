@@ -15,6 +15,7 @@ import (
 	apicatalog "github.com/kaecyra/gobbler/internal/api/catalog"
 	"github.com/kaecyra/gobbler/internal/auth"
 	domain "github.com/kaecyra/gobbler/internal/catalog"
+	"github.com/kaecyra/gobbler/internal/catalog/usda"
 	"github.com/kaecyra/gobbler/internal/config"
 	"github.com/kaecyra/gobbler/internal/household"
 	"github.com/kaecyra/gobbler/internal/web/layout"
@@ -103,10 +104,10 @@ func TestCentralListFilters(t *testing.T) {
 	}
 }
 
-func TestCentralEditFormLetsTheOperatorChangeTheNameAndDensity(t *testing.T) {
+func TestCentralEditFormLetsTheOperatorChangeTheNameDensityAndUSDAID(t *testing.T) {
 	cat := newEquipmentFixture(t)
-	usda := int64(170931)
-	sage := newCentralIngredient(t, cat, domain.Ingredient{Name: "zz sage", Aisle: "produce", USDAID: &usda, Reviewed: true})
+	food := int64(170931)
+	sage := newCentralIngredient(t, cat, domain.Ingredient{Name: "zz sage", Aisle: "produce", USDAID: &food, Reviewed: true})
 	w := doCentral(cat, true, http.MethodGet, "/"+strconv.FormatInt(sage.ID, 10), nil)
 	body := w.Body.String()
 	if w.Code != http.StatusOK {
@@ -118,8 +119,8 @@ func TestCentralEditFormLetsTheOperatorChangeTheNameAndDensity(t *testing.T) {
 	if !strings.Contains(body, `inputmode="decimal">`) || strings.Contains(body, `inputmode="decimal" readonly`) {
 		t.Errorf("the density is not editable\n%s", body)
 	}
-	if !strings.Contains(body, `value="170931" inputmode="numeric" readonly>`) {
-		t.Errorf("the USDA id is not shown read-only\n%s", body)
+	if !strings.Contains(body, `value="170931" inputmode="numeric">`) {
+		t.Errorf("the USDA id is not editable\n%s", body)
 	}
 	if strings.Contains(body, `name="reviewed"`) {
 		t.Error("the form offers the reviewed flag")
@@ -128,15 +129,14 @@ func TestCentralEditFormLetsTheOperatorChangeTheNameAndDensity(t *testing.T) {
 
 func TestCentralSaveEditsTheCentralRowAndRedirects(t *testing.T) {
 	cat := newEquipmentFixture(t)
-	usda := int64(170931)
-	sage := newCentralIngredient(t, cat, domain.Ingredient{Name: "zz sage", Aisle: "produce", Aliases: []string{"zz sage leaf"}, USDAID: &usda, Reviewed: true})
+	food := int64(170931)
+	sage := newCentralIngredient(t, cat, domain.Ingredient{Name: "zz sage", Aisle: "produce", Aliases: []string{"zz sage leaf"}, USDAID: &food, Reviewed: true})
 	w := doCentral(cat, true, http.MethodPost, "/"+strconv.FormatInt(sage.ID, 10), url.Values{
 		"name":    {"zz garden sage"},
 		"aliases": {"zz sage leaf\nzz common sage"},
 		"aisle":   {"herbs"},
 		"density": {"0.1"},
-		// The USDA id is not the form's to change: a value sent anyway is ignored.
-		"usda_id": {"1"},
+		"usda_id": {"990002"},
 	})
 	if w.Code != http.StatusSeeOther || w.Header().Get("Location") != CentralPattern {
 		t.Fatalf("save = %d to %q, want 303 to %s\n%s", w.Code, w.Header().Get("Location"), CentralPattern, w.Body)
@@ -149,8 +149,33 @@ func TestCentralSaveEditsTheCentralRowAndRedirects(t *testing.T) {
 		t.Fatal(err)
 	}
 	if got.Name != "zz garden sage" || got.Aisle != "herbs" || got.DensityGPerML == nil || *got.DensityGPerML != 0.1 ||
-		len(got.Aliases) != 2 || got.USDAID == nil || *got.USDAID != usda || !got.Reviewed || !got.Central {
+		len(got.Aliases) != 2 || got.USDAID == nil || *got.USDAID != 990002 || !got.Reviewed || !got.Central {
 		t.Errorf("after save = %+v", got)
+	}
+}
+
+// ADR-00064: Edit is how the operator corrects an ingredient the LLM matched to
+// the wrong food. Clearing its USDA id and density has to last: the densities
+// task, which runs the import every day, must not fill them in again.
+func TestAClearedUSDAIDAndDensitySurviveTheImport(t *testing.T) {
+	cat := newEquipmentFixture(t)
+	fishSauce, density := int64(174531), 1.2
+	in := newCentralIngredient(t, cat, domain.Ingredient{Name: "zz colatura", Aisle: "condiments", USDAID: &fishSauce, DensityGPerML: &density, Reviewed: true})
+	w := doCentral(cat, true, http.MethodPost, "/"+strconv.FormatInt(in.ID, 10), url.Values{
+		"name": {"zz colatura"}, "aisle": {"condiments"}, "density": {""}, "usda_id": {""},
+	})
+	if w.Code != http.StatusSeeOther {
+		t.Fatalf("save = %d, want 303\n%s", w.Code, w.Body)
+	}
+	if _, err := usda.Import(context.Background(), cat, usda.Shipped()); err != nil {
+		t.Fatal(err)
+	}
+	got, err := cat.GetIngredient(context.Background(), in.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.USDAID != nil || got.DensityGPerML != nil {
+		t.Errorf("after the import = %+v, want no USDA id and no density", got)
 	}
 }
 
