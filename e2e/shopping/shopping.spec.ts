@@ -599,6 +599,35 @@ test('on a phone a list opens in the phone view, and the toggle leaves it and co
   }
 });
 
+test('on a phone a new list opens for editing, and in the phone view once it has items', async ({ browser }) => {
+  const options = { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true };
+  const phone = await browser.newContext(options);
+  const later = await browser.newContext(options);
+  try {
+    const page = await phone.newPage();
+    await page.goto('/shopping');
+    await page.getByLabel('New list').fill('E2E Empty');
+    await page.getByRole('button', { name: 'Create' }).click();
+    await expect(page.getByTestId('list-empty')).toBeVisible();
+    await expect(page.getByTestId('add-manual')).toBeVisible();
+    const url = page.url();
+    expect(url).toMatch(/\/shopping\/\d+$/);
+
+    // Adding the first item leaves the person where they are adding.
+    await page.getByTestId('add-manual').getByLabel('Item', { exact: true }).fill('e2e candles');
+    await page.getByTestId('add-manual').getByRole('button', { name: 'Add item' }).click();
+    await expect(item(page, 'e2e candles')).toBeVisible();
+    expect(page.url()).toBe(url);
+
+    const reopened = await later.newPage();
+    await reopened.goto(url);
+    await expect(reopened).toHaveURL(`${url}/live`);
+  } finally {
+    await phone.close();
+    await later.close();
+  }
+});
+
 test('a list opened sideways and edited upright stays on the list', async ({ browser }) => {
   for (const refused of [false, true]) {
     const phone = await browser.newContext({ viewport: { width: 844, height: 390 }, hasTouch: true, isMobile: true });
