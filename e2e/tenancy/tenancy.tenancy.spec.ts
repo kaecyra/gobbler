@@ -136,6 +136,7 @@ const PROBES: Probe[] = [
   own('GET', '/shopping/pantry?q=fruit'),
   own('GET', '/shopping/shopping.css'),
   own('GET', '/shopping/shopping.js'),
+  own('GET', '/shopping/phone-view.js'),
   own('GET', '/shares'),
   own('GET', '/household'),
   own('GET', '/ingest'),

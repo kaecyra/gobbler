@@ -1,4 +1,4 @@
-// Shopping pages: the live phone view and the copy button. Plain JavaScript
+// Shopping pages: the live phone view, the print button and the copy button. Plain JavaScript
 // because HTMX has no server-sent-events extension in this build (ADR-00002).
 // Without it the pages still work: a tap on an item posts its form and the
 // server redirects back.
@@ -82,6 +82,10 @@
   if (live && window.EventSource) {
     follow(live.getAttribute('data-events'));
   }
+
+  document.addEventListener('click', function (e) {
+    if (e.target.closest && e.target.closest('button[data-print]')) window.print();
+  });
 
   document.addEventListener('click', function (e) {
     var btn = e.target.closest ? e.target.closest('button[data-copy]') : null;

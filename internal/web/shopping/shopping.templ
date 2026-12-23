@@ -11,6 +11,7 @@ import (
 const (
 	stylesheetPath = Pattern + "/shopping.css"
 	scriptPath     = Pattern + "/shopping.js"
+	phoneViewPath  = Pattern + "/phone-view.js"
 )
 
 func formAction(id int64, suffix string) templ.SafeURL {
@@ -216,18 +217,34 @@ templ checkBox() {
 	</span>
 }
 
+// listHead is a list's name with the phone view's toggle to its right: a link
+// between the two pages, so it works without script, marked current when on.
+templ listHead(id int64, name string, group string, phone bool) {
+	<div class="list-head">
+		<h1>{ name }</h1>
+		if phone {
+			<a class="phone-toggle" href={ groupAction(id, "", group) } data-list-view="full" data-testid="phone-toggle" aria-label="Phone view" aria-current="true" title="Leave the phone view">
+				@layout.Icon(layout.IconPhone)
+			</a>
+		} else {
+			<a class="phone-toggle" href={ groupAction(id, "/live", group) } data-list-view="phone" data-testid="phone-toggle" aria-label="Phone view" title="Phone view">
+				@layout.Icon(layout.IconPhone)
+			</a>
+		}
+	</div>
+}
+
 templ livePage(v liveView) {
 	@layout.Page(v.Name) {
 		<link rel="stylesheet" href={ stylesheetPath }/>
-		<div class="shopping live">
+		<script src={ phoneViewPath }></script>
+		<div class="shopping one-list live">
 			<div class="screen-h">
-				<div>
-					<h1>{ v.Name }</h1>
-					<p id="live-status" role="status" data-testid="live-status" data-state="connecting">Connecting</p>
-				</div>
+				@listHead(v.ID, v.Name, groupOfList(v.List), true)
+				<p id="live-status" role="status" data-testid="live-status" data-state="connecting">Connecting</p>
 				<div class="head-tools">
 					@groupToggle(string(formAction(v.ID, "/live")), v.List.ByRecipe)
-					<a class="btn" href={ groupAction(v.ID, "", groupOfList(v.List)) }>Edit this list</a>
+					<a class="btn" href={ groupAction(v.ID, "", groupOfList(v.List)) } data-list-view="full">Edit</a>
 				</div>
 			</div>
 			<p><button type="button" id="live-reload" class="btn" data-testid="live-reload" hidden>Reload the page</button></p>
@@ -242,29 +259,26 @@ templ livePage(v liveView) {
 templ buildPage(v buildView) {
 	@layout.Page(v.Name) {
 		<link rel="stylesheet" href={ stylesheetPath }/>
-		<div class="shopping">
+		<script src={ phoneViewPath } data-live={ string(groupAction(v.ID, "/live", groupOfList(v.List))) }></script>
+		<div class="shopping one-list">
 			<div class="screen-h">
-				<div>
-					<h1>{ v.Name }</h1>
-					<p>Recipes and extra items, merged and sorted the way the store is laid out.</p>
-				</div>
+				@listHead(v.ID, v.Name, groupOfList(v.List), false)
 				<nav class="seg" aria-label="Shopping">
 					<a href="/shopping">All lists</a>
-					<a href={ groupAction(v.ID, "/live", groupOfList(v.List)) } data-testid="open-live">Open the phone view</a>
 					<a href="/shopping/pantry">Pantry</a>
 				</nav>
 			</div>
 			@problem(v.Problem)
 			<div class="shop">
 				<div class="main">
-					<section aria-labelledby="list-h">
+					<section aria-label="Items">
 						<div class="section-h">
-							<h2 id="list-h">The list</h2>
 							<div class="head-tools">
 								@groupToggle(string(formAction(v.ID, "")), v.List.ByRecipe)
 								<form method="post" action={ groupAction(v.ID, "/regenerate", groupOfList(v.List)) }>
-									<button type="submit" class="btn">Refresh the list</button>
+									<button type="submit" class="btn">Refresh</button>
 								</form>
+								<button type="button" class="btn" data-print data-testid="print">Print</button>
 							</div>
 						</div>
 						<div data-testid="list">
