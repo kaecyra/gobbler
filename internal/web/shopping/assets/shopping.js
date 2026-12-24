@@ -29,8 +29,9 @@
     status.setAttribute('data-state', state);
     // A reload is offered while the view is not live, because a stream that
     // keeps failing may mean the sign-in session ended, and a new page load
-    // sends the person to sign in again.
-    if (reload) reload.hidden = state === 'live' || state === 'connecting';
+    // sends the person to sign in again. Not while a tap is unsaved: a reload
+    // would lose it.
+    if (reload) reload.hidden = state === 'live' || state === 'connecting' || anyUnsaved();
   }
 
   function setStatus(text, state) {
@@ -76,7 +77,8 @@
 
   // paint shows item key as ticked or not under root, in every group it is in,
   // and moves the basket's count and meter with it. It writes just what the
-  // server would, so a list that only confirms a tap changes nothing.
+  // server would, so a list that only confirms a tap changes nothing. The one
+  // exception is "Basket full", which is taken away here but only the server adds.
   function paint(root, key, want) {
     var changed = rows(root, key).filter(function (li) { return stateOf(li) !== want; });
     if (!changed.length) return;
@@ -94,6 +96,8 @@
     var ticked = Math.max(0, Math.min(total, Number(tally[1]) + (want === '1' ? items : -items)));
     count.textContent = ticked + ' of ' + total + tally[3];
     root.querySelector('.meter i').setAttribute('style', 'width:' + Math.floor(ticked * 100 / total) + '%;');
+    var full = root.querySelector('[data-testid="basket-full"]');
+    if (full && ticked < total) full.remove();
   }
 
   // save sends a tap. One item's saves go one at a time, so two quick taps

@@ -915,10 +915,61 @@ test.describe('ticking', () => {
     await flour().click();
     await expect(flour()).toHaveAttribute('aria-checked', 'true');
     await expect(status()).toHaveText('Not saved yet. Retrying.');
+    // Reloading would lose the tick, so it is not offered.
+    await expect(live.getByTestId('live-reload')).toBeHidden();
     await live.context().setOffline(false);
     await expect.poll(async () => (await request.get(`${url}/live`)).text()).toContain('aria-checked="true"');
     await expect(status()).toHaveText('Live', { timeout: 10_000 });
     await expect(flour()).toHaveAttribute('aria-checked', 'true');
+  });
+
+  test('a tick stays while the server restarts and is saved after', async ({ request }) => {
+    let hits = 0;
+    let release = () => {};
+    const held = new Promise<void>((resolve) => { release = resolve; });
+    await live.route('**/check', async (route) => {
+      hits += 1;
+      if (hits === 1) return route.fulfill({ status: 502, body: 'bad gateway' });
+      await held;
+      return route.continue();
+    });
+    await open();
+    await flour().click();
+    await expect(status()).toHaveText('Not saved yet. Retrying.');
+    await expect(flour()).toHaveAttribute('aria-checked', 'true');
+    await expect(live.getByTestId('live-reload')).toBeHidden();
+    release();
+    await expect.poll(async () => (await request.get(`${url}/live`)).text()).toContain('aria-checked="true"');
+    await expect(status()).toHaveText('Live');
+    await expect(flour()).toHaveAttribute('aria-checked', 'true');
+  });
+
+  test('a saved tick gives way to a list that disagrees once its hold ends', async ({ request }) => {
+    // Answered as saved without reaching the server, so the server's list is
+    // the one it would send had somebody unticked the item straight after.
+    await live.route('**/check', (route) => route.fulfill({ status: 204 }));
+    await live.clock.install({ time: 0 });
+    await open();
+    await live.clock.pauseAt(600_000);
+    const saved = live.waitForResponse('**/check');
+    await flour().click();
+    await saved;
+    expect((await request.post(`${url}/manual`, { form: { text: 'E2E napkins' } })).ok()).toBe(true);
+    await expect(live.getByTestId('item').filter({ hasText: 'E2E napkins' })).toBeVisible();
+    await expect(flour()).toHaveAttribute('aria-checked', 'true');
+    await live.clock.runFor(2_000);
+    await expect(flour()).toHaveAttribute('aria-checked', 'false');
+    await expect(live.getByTestId('basket-count')).toHaveText(/^0 of /);
+  });
+
+  test('an unticked item takes "Basket full" away before the save is answered', async () => {
+    await open();
+    for (const row of await live.getByRole('checkbox').all()) await row.click();
+    await expect(live.getByTestId('basket-full')).toBeVisible();
+    await live.route('**/check', () => {}); // never answered
+    await flour().click();
+    await expect(flour()).toHaveAttribute('aria-checked', 'false');
+    await expect(live.getByTestId('basket-full')).toHaveCount(0);
   });
 
   test('a refused tick goes back and says so', async () => {
