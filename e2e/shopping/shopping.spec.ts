@@ -286,6 +286,8 @@ test('the basket counts what is checked and says so when everything is', async (
     }
     await expect(live.getByTestId('basket-count')).toHaveText(`1 of ${total} in the basket`);
     await expect(live.getByTestId('basket-full')).toHaveCount(0);
+    // The page shows the unticks before they are saved: wait for the server's own count.
+    await expect.poll(async () => (await live.request.get(live.url())).text()).toContain(`1 of ${total} in the basket`);
   } finally {
     await phone.close();
   }
@@ -441,8 +443,11 @@ test('optional lines are left off until the list includes them, on the build pag
     await expect(item(build, 'e2e basil')).toHaveCount(1);
     const basil = live.getByRole('checkbox', { name: /e2e basil/ });
     await expect(basil).toHaveCount(1);
+    // The tick shows before it is saved, and excluding basil needs it saved.
+    const saved = live.waitForResponse('**/check');
     await basil.click();
     await expect(basil).toHaveAttribute('aria-checked', 'true');
+    await saved;
 
     // Excluding takes it off both, and including again brings its check back.
     await build.getByLabel('Include optional ingredients').uncheck();
@@ -783,8 +788,11 @@ test('the rail renames a list, unticks it and deletes it', async ({ page, browse
     await live.goto(`${url}/live`);
     await expect(live.getByTestId('live-status')).toHaveText('Live');
     const flour = live.getByRole('checkbox', { name: /e2e flour/ });
+    // The tick shows before it is saved, and the reload needs it saved.
+    const saved = live.waitForResponse('**/check');
     await flour.click();
     await expect(flour).toHaveAttribute('aria-checked', 'true');
+    await saved;
 
     await page.reload();
     await page.getByTestId('untick-all').click();
@@ -920,6 +928,20 @@ test.describe('ticking', () => {
     await live.context().setOffline(false);
     await expect.poll(async () => (await request.get(`${url}/live`)).text()).toContain('aria-checked="true"');
     await expect(status()).toHaveText('Live', { timeout: 10_000 });
+    await expect(flour()).toHaveAttribute('aria-checked', 'true');
+  });
+
+  test('a tick is sent as soon as the signal returns, without sitting out the wait', async ({ request }) => {
+    await live.clock.install({ time: 0 });
+    await open();
+    // On a paused clock the retry timer never fires, so only the return of the
+    // signal can send the save.
+    await live.clock.pauseAt(600_000);
+    await live.context().setOffline(true);
+    await flour().click();
+    await expect(status()).toHaveText('Not saved yet. Retrying.');
+    await live.context().setOffline(false);
+    await expect.poll(async () => (await request.get(`${url}/live`)).text()).toContain('aria-checked="true"');
     await expect(flour()).toHaveAttribute('aria-checked', 'true');
   });
 
