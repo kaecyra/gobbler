@@ -48,6 +48,7 @@ func TestOtherHouseholdCannotReachAnotherHouseholdsShopping(t *testing.T) {
 		"Regenerate":         func() error { _, err := f.s.Regenerate(b, l.ID); return err },
 		"RenameList":         func() error { return f.s.RenameList(b, l.ID, "Mine now") },
 		"DeleteList":         func() error { return f.s.DeleteList(b, l.ID) },
+		"ClearChecks":        func() error { return f.s.ClearChecks(b, l.ID) },
 		"SetIncludeOptional": func() error { return f.s.SetIncludeOptional(b, l.ID, true) },
 		"AddEntry":           func() error { _, err := f.s.AddEntry(b, l.ID, r, quantity.Int(1)); return err },
 		"SetEntryMultiplier": func() error { return f.s.SetEntryMultiplier(b, entry, quantity.Int(9)) },
@@ -161,6 +162,7 @@ func TestNoHouseholdIsRefused(t *testing.T) {
 		"Pantry":      func() error { _, err := f.s.Pantry(bare); return err },
 		"AddToPantry": func() error { return f.s.AddToPantry(bare, recipeID(f.flour)) },
 		"RemoveFrom":  func() error { return f.s.RemoveFromPantry(bare, recipeID(f.flour)) },
+		"ClearChecks": func() error { return f.s.ClearChecks(bare, l.ID) },
 		"SetOptional": func() error { return f.s.SetIncludeOptional(bare, l.ID, true) },
 	}
 	for name, call := range calls {

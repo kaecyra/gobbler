@@ -60,13 +60,13 @@ func TestOtherHouseholdCannotReachAListOfAnother(t *testing.T) {
 	}
 
 	base := fmt.Sprintf("/%d", list)
-	for _, path := range []string{base, base + "/live", base + "/events", base + "/export.txt"} {
+	for _, path := range []string{base, base + "/live", base + "/events", base + "/export.txt", base + "/delete"} {
 		if rec := serve(b, http.MethodGet, path, nil); rec.Code != http.StatusNotFound {
 			t.Errorf("GET %s as the other household = %d, want 404; body %s", path, rec.Code, rec.Body)
 		}
 	}
-	form := url.Values{"recipe": {id(f.cakes)}, "multiplier": {"1"}, "text": {"x"}, "key": {"t:x"}, "checked": {"1"}, "ingredient": {id(f.salt)}}
-	for _, path := range []string{base + "/recipes", base + "/manual", base + "/check", base + "/regenerate", base + "/addback", base + "/optional"} {
+	form := url.Values{"recipe": {id(f.cakes)}, "multiplier": {"1"}, "text": {"x"}, "key": {"t:x"}, "checked": {"1"}, "ingredient": {id(f.salt)}, "name": {"Taken"}}
+	for _, path := range []string{base + "/recipes", base + "/manual", base + "/check", base + "/regenerate", base + "/addback", base + "/optional", base + "/rename", base + "/untick", base + "/delete"} {
 		if rec := serve(b, http.MethodPost, path, form); rec.Code != http.StatusNotFound {
 			t.Errorf("POST %s as the other household = %d, want 404; body %s", path, rec.Code, rec.Body)
 		}

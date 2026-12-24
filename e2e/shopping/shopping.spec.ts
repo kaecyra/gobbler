@@ -348,7 +348,7 @@ test('exports the list as plain text grouped by aisle, with a copy action', asyn
 });
 
 test('answers an unknown list with 404 on every route, and an event stream with headers', async ({ page, request }) => {
-  for (const path of ['/shopping/999999', '/shopping/999999/live', '/shopping/999999/events', '/shopping/999999/export.txt']) {
+  for (const path of ['/shopping/999999', '/shopping/999999/live', '/shopping/999999/events', '/shopping/999999/export.txt', '/shopping/999999/delete']) {
     const res = await request.get(path);
     expect(res.status(), path).toBe(404);
   }
@@ -394,6 +394,12 @@ test('every form route works as a plain HTTP request, without script', async ({ 
   expect((await request.post(`/shopping/${id}/regenerate`)).ok()).toBe(true);
   expect((await request.post(`/shopping/${id}/recipes/${entry}/remove`)).ok()).toBe(true);
   expect(await page()).toContain('No recipes on this list.');
+
+  expect((await request.post(`/shopping/${id}/untick`)).ok()).toBe(true);
+  expect((await request.post(`/shopping/${id}/rename`, { form: { name: 'E2E Plainer' } })).ok()).toBe(true);
+  expect(await page()).toContain('E2E Plainer');
+  expect((await request.post(`/shopping/${id}/delete`)).ok()).toBe(true);
+  expect((await request.get(`/shopping/${id}`)).status()).toBe(404);
 });
 
 test('removes a manual item and a pantry ingredient by their own routes', async ({ page, request }) => {
@@ -681,7 +687,7 @@ test('printing leaves the name and the unticked items, on light paper', async ({
   await expect(open.getByTestId('item-name')).toBeVisible();
   await expect(open.getByTestId('item-amount')).toBeVisible();
   await expect(ticked).toBeHidden();
-  for (const gone of [page.getByRole('banner'), page.getByTestId('print'), page.getByTestId('phone-toggle'), page.getByTestId('add-manual'), page.getByTestId('item-sources').first()]) {
+  for (const gone of [page.getByRole('banner'), page.getByTestId('list-rail'), page.getByTestId('phone-toggle'), page.getByTestId('add-manual'), page.getByTestId('item-sources').first()]) {
     await expect(gone).toBeHidden();
   }
   expect(await page.evaluate(() => getComputedStyle(document.body).backgroundColor)).toBe('rgb(252, 250, 245)');
@@ -750,4 +756,65 @@ test('one tap on a recipe page puts the recipe on the newest list at the page mu
   await expect(page).toHaveURL(new RegExp(`/shopping/${tapList}$`));
   await expect(page.getByTestId('entry')).toHaveCount(1);
   await expect(page.getByTestId('entry').locator('input[name="multiplier"]')).toHaveValue('3');
+});
+
+test('the rail renames a list, unticks it and deletes it', async ({ page, browser }) => {
+  await page.goto('/shopping');
+  await page.getByLabel('New list').fill('E2E Rail');
+  await page.getByRole('button', { name: 'Create' }).click();
+  await expect(page).toHaveURL(/\/shopping\/\d+$/);
+  const url = page.url();
+  await addRecipe(page, 'E2E Waffles');
+  await expect(page.getByTestId('untick-all')).toHaveCount(0);
+
+  for (const t of [page.getByTestId('rename'), page.getByTestId('print'), page.getByTestId('delete-list')]) {
+    expect((await t.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+  }
+
+  await page.getByTestId('rename').click();
+  await page.getByLabel('List name').fill('E2E Renamed');
+  await page.getByTestId('rename-form').getByRole('button', { name: 'Save' }).click();
+  await expect(page.getByRole('heading', { name: 'E2E Renamed', level: 1 })).toBeVisible();
+
+  // An open phone view follows the untick, and hears that the list is gone.
+  const phone = await browser.newContext({ viewport: { width: 390, height: 844 } });
+  try {
+    const live = await phone.newPage();
+    await live.goto(`${url}/live`);
+    await expect(live.getByTestId('live-status')).toHaveText('Live');
+    const flour = live.getByRole('checkbox', { name: /e2e flour/ });
+    await flour.click();
+    await expect(flour).toHaveAttribute('aria-checked', 'true');
+
+    await page.reload();
+    await page.getByTestId('untick-all').click();
+    await expect(page.getByTestId('untick-all')).toHaveCount(0);
+    await expect(flour).toHaveAttribute('aria-checked', 'false');
+
+    await page.getByTestId('delete-list').click();
+    await expect(page.getByRole('heading', { name: 'Delete E2E Renamed?' })).toBeVisible();
+    await page.getByTestId('delete-cancel').click();
+    await expect(page).toHaveURL(url);
+    await page.getByTestId('delete-list').click();
+    await page.getByTestId('delete-submit').click();
+    await expect(page).toHaveURL(/\/shopping$/);
+    await expect(page.getByTestId('list-row').filter({ hasText: 'E2E Renamed' })).toHaveCount(0);
+    await expect(live.getByTestId('live-status')).toHaveText('This list was deleted.');
+  } finally {
+    await phone.close();
+  }
+  expect((await page.request.get(url)).status()).toBe(404);
+});
+
+test('the rail stays inside a phone screen', async ({ browser }) => {
+  const phone = await browser.newContext({ viewport: { width: 360, height: 780 } });
+  try {
+    const page = await phone.newPage();
+    await page.goto(`/shopping/${listID}`);
+    await page.getByTestId('rename').click();
+    await expect(page.getByLabel('List name')).toBeVisible();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360);
+  } finally {
+    await phone.close();
+  }
 });

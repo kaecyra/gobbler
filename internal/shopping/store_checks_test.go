@@ -223,3 +223,35 @@ func TestOnChangeFiresAfterCommitOncePerChange(t *testing.T) {
 	}
 	assertGot("manual item", b.ID)
 }
+
+func TestClearChecksUnticksOneListAndNotifiesOnlyOnChange(t *testing.T) {
+	f := newFixture(t)
+	r := f.createRecipe("Cake", f.ing(f.flour, 1, 1, "cup"), f.ing(f.egg, 2, 1, ""))
+	l, other := f.newList("L"), f.newList("Other")
+	for _, li := range []ListInfo{l, other} {
+		f.addEntry(li, r, 1)
+		f.check(li, ingKey(f.flour), true)
+	}
+	f.check(l, ingKey(f.egg), true)
+	var changed []int64
+	f.s.OnChange(func(c Change) { changed = append(changed, c.ListID) })
+
+	for range 2 { // the second call finds nothing to clear
+		if err := f.s.ClearChecks(f.ctx, l.ID); err != nil {
+			t.Fatal(err)
+		}
+	}
+	items := viewItems(f.load(l))
+	if len(items) != 2 || items["zz test flour"].Checked || items["zz test egg"].Checked {
+		t.Errorf("after ClearChecks: %+v, want both items unticked", items)
+	}
+	if !viewItems(f.load(other))["zz test flour"].Checked {
+		t.Error("another list lost its tick")
+	}
+	if len(changed) != 1 || changed[0] != l.ID {
+		t.Errorf("changes = %v, want one for list %d", changed, l.ID)
+	}
+	if err := f.s.ClearChecks(f.ctx, 9999); !errors.Is(err, ErrNotFound) {
+		t.Errorf("ClearChecks of a missing list = %v, want ErrNotFound", err)
+	}
+}

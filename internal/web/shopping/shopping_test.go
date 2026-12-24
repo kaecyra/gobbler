@@ -365,11 +365,11 @@ func TestPantryPageSearchAddAndRemove(t *testing.T) {
 
 func TestUnknownListIsNotFoundOnEveryRoute(t *testing.T) {
 	f := newFixture(t)
-	for _, path := range []string{"/999", "/999/live", "/999/events", "/999/export.txt"} {
+	for _, path := range []string{"/999", "/999/live", "/999/events", "/999/export.txt", "/999/delete"} {
 		wantStatus(t, f.do(http.MethodGet, path, nil), http.StatusNotFound)
 	}
-	for _, path := range []string{"/999/recipes", "/999/manual", "/999/check", "/999/regenerate", "/999/addback"} {
-		rec := f.do(http.MethodPost, path, url.Values{"recipe": {id(f.cakes)}, "text": {"x"}, "key": {"t:x"}, "checked": {"1"}, "ingredient": {id(f.salt)}})
+	for _, path := range []string{"/999/recipes", "/999/manual", "/999/check", "/999/regenerate", "/999/addback", "/999/rename", "/999/untick", "/999/delete"} {
+		rec := f.do(http.MethodPost, path, url.Values{"recipe": {id(f.cakes)}, "text": {"x"}, "key": {"t:x"}, "checked": {"1"}, "ingredient": {id(f.salt)}, "name": {"x"}})
 		if rec.Code != http.StatusNotFound {
 			t.Errorf("POST %s = %d, want 404; body %s", path, rec.Code, rec.Body)
 		}

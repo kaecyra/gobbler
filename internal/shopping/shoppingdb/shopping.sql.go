@@ -45,6 +45,23 @@ func (q *Queries) ClearChecked(ctx context.Context, arg ClearCheckedParams) (int
 	return result.RowsAffected()
 }
 
+const clearListChecked = `-- name: ClearListChecked :execrows
+DELETE FROM shopping_checks WHERE household_id = ? AND list_id = ?
+`
+
+type ClearListCheckedParams struct {
+	HouseholdID int64
+	ListID      int64
+}
+
+func (q *Queries) ClearListChecked(ctx context.Context, arg ClearListCheckedParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, clearListChecked, arg.HouseholdID, arg.ListID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
 const deleteEntry = `-- name: DeleteEntry :one
 DELETE FROM shopping_entries WHERE id = ? AND household_id = ? RETURNING list_id
 `
