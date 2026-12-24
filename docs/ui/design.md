@@ -403,6 +403,11 @@ equipment review was linked from nowhere.
   same page with the choice in `?group=recipe`. By aisle is the default. By
   recipe shows each recipe's own share of a merged line; hand-added items sit
   in a last "Added by hand" group.
+- **Shopping list rail:** a sunk bar under the list's name on the list page:
+  Rename, Untick all (only while something is ticked), Refresh, Print, and
+  Delete at the far end in the warning ink. Rename opens its field in the bar.
+  Delete leads to a page that asks first. The phone view has no rail; Edit
+  leads to it.
 - **Shopping list phone view:** a phone icon at the right of the list's name,
   a filled red box when on, links between the list and its phone view. On a
   phone a list with items on it opens in the phone view, and an empty one on

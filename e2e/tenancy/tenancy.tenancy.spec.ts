@@ -212,6 +212,7 @@ const PROBES: Probe[] = [
   hidden('GET', (i) => `/shopping/${i.list}/live`),
   hidden('GET', (i) => `/shopping/${i.list}/events`),
   hidden('GET', (i) => `/shopping/${i.list}/export.txt`),
+  hidden('GET', (i) => `/shopping/${i.list}/delete`),
   // The key is one DEV has already checked: a different answer for it than for an
   // unchecked key would reveal what is checked on a list this household cannot see.
   hidden('POST', (i) => `/shopping/${i.list}/check`, (i) => ({ key: `i:${i.ingredient}`, checked: '1' })),
@@ -224,6 +225,9 @@ const PROBES: Probe[] = [
   hidden('POST', (i) => `/shopping/${i.list}/recipes/${i.entry}`, () => ({ multiplier: '2' })),
   hidden('POST', (i) => `/shopping/${i.list}/recipes/${i.entry}/remove`),
   hidden('POST', (i) => `/shopping/${i.list}/regenerate`),
+  hidden('POST', (i) => `/shopping/${i.list}/rename`, () => ({ name: 'hijacked list' })),
+  hidden('POST', (i) => `/shopping/${i.list}/untick`),
+  hidden('POST', (i) => `/shopping/${i.list}/delete`),
   // A foreign ingredient is refused as a bad reference (400): there is no list to miss.
   { ...hidden('POST', () => '/shopping/pantry/add', (i) => ({ ingredient: String(i.ingredient) })), other: 400 },
   // Removing a pantry row that is not the household's finds nothing to remove.

@@ -73,5 +73,8 @@ ON CONFLICT (list_id, item_key) DO NOTHING;
 -- name: ClearChecked :execrows
 DELETE FROM shopping_checks WHERE household_id = ? AND list_id = ? AND item_key = ?;
 
+-- name: ClearListChecked :execrows
+DELETE FROM shopping_checks WHERE household_id = ? AND list_id = ?;
+
 -- name: ListChecked :many
 SELECT item_key FROM shopping_checks WHERE list_id = ? AND household_id = ? ORDER BY item_key;

@@ -177,6 +177,24 @@ func (s *Service) GetList(ctx context.Context, c Caller, id int64) (ListInfo, er
 	return s.lists.GetList(ctx, id)
 }
 
+// RenameList changes a list's name.
+func (s *Service) RenameList(ctx context.Context, c Caller, id int64, name string) error {
+	ctx, err := s.enter(ctx, c)
+	if err != nil {
+		return err
+	}
+	return s.lists.RenameList(ctx, id, name)
+}
+
+// DeleteList removes a list with everything on it.
+func (s *Service) DeleteList(ctx context.Context, c Caller, id int64) error {
+	ctx, err := s.enter(ctx, c)
+	if err != nil {
+		return err
+	}
+	return s.lists.DeleteList(ctx, id)
+}
+
 // Load returns a list with its entries, manual items and merged items.
 func (s *Service) Load(ctx context.Context, c Caller, id int64) (View, error) {
 	ctx, err := s.enter(ctx, c)
@@ -257,6 +275,15 @@ func (s *Service) SetChecked(ctx context.Context, c Caller, listID int64, key It
 		return err
 	}
 	return s.lists.SetChecked(ctx, listID, key, checked)
+}
+
+// ClearChecks unticks every item of a list.
+func (s *Service) ClearChecks(ctx context.Context, c Caller, listID int64) error {
+	ctx, err := s.enter(ctx, c)
+	if err != nil {
+		return err
+	}
+	return s.lists.ClearChecks(ctx, listID)
 }
 
 // Pantry returns the ingredients the household always has.
