@@ -9,8 +9,22 @@
   var status = document.getElementById('live-status');
   var reload = document.getElementById('live-reload');
 
-  function setStatus(text, state) {
+  // What the stream last said, and what a refused tap has to say over it until
+  // the next list or tap.
+  var stream = { text: 'Connecting', state: 'connecting' };
+  var refusal = '';
+
+  function showStatus() {
     if (!status) return;
+    var text = stream.text;
+    var state = stream.state;
+    if (refusal) {
+      text = refusal;
+      state = 'error';
+    } else if (anyUnsaved()) {
+      text = 'Not saved yet. Retrying.';
+      state = 'error';
+    }
     status.textContent = text;
     status.setAttribute('data-state', state);
     // A reload is offered while the view is not live, because a stream that
@@ -19,29 +33,164 @@
     if (reload) reload.hidden = state === 'live' || state === 'connecting';
   }
 
+  function setStatus(text, state) {
+    stream = { text: text, state: state };
+    showStatus();
+  }
+
   if (reload) {
     reload.addEventListener('click', function () { window.location.reload(); });
   }
 
-  // A tap posts the item's form in the background. The new state comes back on
-  // the event stream, to this view and to every other open one.
-  document.addEventListener('submit', function (e) {
-    var form = e.target;
-    if (!form.matches || !form.matches('form[data-check]')) return;
-    e.preventDefault();
-    fetch(form.action, {
-      method: 'POST',
-      headers: { 'X-Requested-With': 'fetch' },
-      body: new URLSearchParams(new FormData(form)),
-    }).then(function (res) {
-      if (!res.ok) setStatus('Could not save that tap. Try again.', 'error');
-    }, function () {
-      setStatus('Offline. Reconnecting.', 'error');
-    });
-  });
-
   var RETRY_MIN = 1000;
   var RETRY_MAX = 30000;
+  var SAVE_TIMEOUT = 15000;
+  // How long a saved tap still wins over a list that disagrees with it.
+  var SETTLE = 2000;
+
+  // Taps the server's list does not show yet, by item key. A tap changes the
+  // page at once and is saved behind it. Each holds:
+  //   want    the state the person asked for, '1' or '0'
+  //   base    the last state the server is known to have, to go back to
+  //   sending a save is on its way
+  //   saved   the server took want, and a list showing it is on its way
+  //   delay   the wait before the next try, 0 while no save has failed
+  //   timer   the next try, or the end of the settling time
+  var taps = new Map();
+
+  function anyUnsaved() {
+    var found = false;
+    taps.forEach(function (tap) { if (tap.delay) found = true; });
+    return found;
+  }
+
+  function rows(root, key) {
+    return Array.prototype.filter.call(root.querySelectorAll('.item'), function (li) {
+      return li.getAttribute('data-key') === key;
+    });
+  }
+
+  function stateOf(li) {
+    return li.getAttribute('data-checked') === 'true' ? '1' : '0';
+  }
+
+  // paint shows item key as ticked or not under root, in every group it is in,
+  // and moves the basket's count and meter with it. It writes just what the
+  // server would, so a list that only confirms a tap changes nothing.
+  function paint(root, key, want) {
+    var changed = rows(root, key).filter(function (li) { return stateOf(li) !== want; });
+    if (!changed.length) return;
+    changed.forEach(function (li) {
+      li.setAttribute('data-checked', String(want === '1'));
+      li.querySelector('[role="checkbox"]').setAttribute('aria-checked', String(want === '1'));
+      li.querySelector('input[name="checked"]').setAttribute('value', want === '1' ? '0' : '1');
+    });
+    var count = root.querySelector('[data-testid="basket-count"]');
+    var tally = count && /^(\d+) of (\d+)(.*)$/.exec(count.textContent);
+    if (!tally) return;
+    // By recipe, one item of the list shows under each recipe that needs it.
+    var items = root.querySelector('[data-testid="groups"]') ? 1 : changed.length;
+    var total = Number(tally[2]);
+    var ticked = Math.max(0, Math.min(total, Number(tally[1]) + (want === '1' ? items : -items)));
+    count.textContent = ticked + ' of ' + total + tally[3];
+    root.querySelector('.meter i').setAttribute('style', 'width:' + Math.floor(ticked * 100 / total) + '%;');
+  }
+
+  // save sends a tap. One item's saves go one at a time, so two quick taps
+  // cannot reach the server in the wrong order.
+  function save(key, tap, action) {
+    if (tap.sending) return;
+    clearTimeout(tap.timer);
+    tap.sending = true;
+    var sent = tap.want;
+    var abort = new AbortController();
+    var timeout = setTimeout(function () { abort.abort(); }, SAVE_TIMEOUT);
+    fetch(action, {
+      method: 'POST',
+      headers: { 'X-Requested-With': 'fetch' },
+      body: new URLSearchParams({ key: key, checked: sent }),
+      keepalive: true,
+      redirect: 'manual',
+      signal: abort.signal,
+    }).then(function (res) { return res.status; }, function () { return -1; }).then(function (code) {
+      clearTimeout(timeout);
+      tap.sending = false;
+      if (taps.get(key) !== tap) return;
+      if (code === 204) {
+        tap.base = sent;
+        tap.delay = 0;
+        if (tap.want !== sent) {
+          save(key, tap, action);
+        } else {
+          tap.saved = true;
+          tap.timer = setTimeout(function () { settle(key, tap); }, SETTLE);
+        }
+      } else if (code === -1 || code === 429 || code >= 500) {
+        // No signal, or the server is restarting: the tap stands, and is sent
+        // again, slower each time up to a cap.
+        tap.delay = Math.min(tap.delay ? tap.delay * 2 : RETRY_MIN, RETRY_MAX);
+        tap.timer = setTimeout(function () { save(key, tap, action); }, tap.delay);
+        tap.retry = function () { save(key, tap, action); };
+      } else {
+        // Refused, such as after the sign-in session ended.
+        taps.delete(key);
+        paint(live, key, tap.base);
+        refusal = 'Could not save that tap. Try again.';
+      }
+      showStatus();
+    });
+  }
+
+  // settle ends a saved tap's hold on the page. If the last list disagreed,
+  // somebody else changed the item since, and theirs is the state to show.
+  function settle(key, tap) {
+    if (taps.get(key) !== tap) return;
+    taps.delete(key);
+    paint(live, key, tap.base);
+  }
+
+  // showList puts the server's list on the page, under the taps it does not
+  // have yet. A list that matches the page is left alone, because replacing the
+  // rows under a finger loses the tap.
+  function showList(html) {
+    var next = document.createElement('div');
+    next.innerHTML = html;
+    taps.forEach(function (tap, key) {
+      var row = rows(next, key)[0];
+      if (row) tap.base = stateOf(row);
+      if (tap.saved && (!row || tap.base === tap.want)) {
+        clearTimeout(tap.timer);
+        taps.delete(key);
+        return;
+      }
+      paint(next, key, tap.want);
+    });
+    if (next.innerHTML !== live.innerHTML) live.replaceChildren.apply(live, next.childNodes);
+  }
+
+  document.addEventListener('submit', function (e) {
+    var form = e.target;
+    if (!live || !form.matches || !form.matches('form[data-check]')) return;
+    e.preventDefault();
+    var key = form.querySelector('input[name="key"]').value;
+    var want = form.querySelector('input[name="checked"]').value;
+    var tap = taps.get(key);
+    if (!tap) {
+      tap = { base: want === '1' ? '0' : '1', sending: false, delay: 0 };
+      taps.set(key, tap);
+    }
+    tap.want = want;
+    tap.saved = false;
+    refusal = '';
+    paint(live, key, want);
+    showStatus();
+    save(key, tap, form.action);
+  });
+
+  // Back in signal: do not sit out the rest of a wait.
+  window.addEventListener('online', function () {
+    taps.forEach(function (tap) { if (tap.delay && tap.retry) tap.retry(); });
+  });
 
   function follow(url) {
     var delay = RETRY_MIN;
@@ -53,11 +202,14 @@
       // list, so a view that missed changes while it was away catches up.
       source.addEventListener('list', function (e) {
         delay = RETRY_MIN;
-        live.innerHTML = e.data;
+        refusal = '';
+        showList(e.data);
         setStatus('Live', 'live');
       });
       source.addEventListener('gone', function () {
         source.close();
+        taps.forEach(function (tap) { clearTimeout(tap.timer); });
+        taps.clear();
         setStatus('This list was deleted.', 'error');
       });
       source.onerror = function () {

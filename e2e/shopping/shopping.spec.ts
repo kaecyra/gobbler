@@ -818,3 +818,115 @@ test('the rail stays inside a phone screen', async ({ browser }) => {
     await phone.close();
   }
 });
+
+// Ticks in the phone view, on a list of their own.
+test.describe('ticking', () => {
+  let url = '';
+  let live: Page;
+  const flour = () => live.getByRole('checkbox', { name: /e2e flour/ });
+  const status = () => live.getByTestId('live-status');
+
+  test.beforeEach(async ({ browser, request }) => {
+    const made = await request.post('/shopping', { form: { name: 'E2E Ticks' } });
+    url = made.url();
+    for (const recipe of [ids.pancakes, ids.waffles]) {
+      expect((await request.post(`${url}/recipes`, { form: { recipe: String(recipe), multiplier: '1' } })).ok()).toBe(true);
+    }
+    live = await (await browser.newContext({ viewport: { width: 390, height: 844 } })).newPage();
+  });
+  test.afterEach(async () => { await live.context().close(); });
+
+  const open = async (query = '') => {
+    await live.goto(`${url}/live${query}`);
+    await expect(status()).toHaveText('Live');
+  };
+
+  test('a tick shows before the save is answered, and quick taps end on the last one', async ({ request }) => {
+    const sent: string[] = [];
+    let release = () => {};
+    const held = new Promise<void>((resolve) => { release = resolve; });
+    await live.route('**/check', async (route) => {
+      sent.push(new URLSearchParams(route.request().postData() ?? '').get('checked') ?? '');
+      if (sent.length === 1) await held;
+      await route.continue();
+    });
+    await open();
+    await expect(live.getByTestId('basket-count')).toHaveText(/^0 of /);
+    await flour().click();
+    await expect(flour()).toHaveAttribute('aria-checked', 'true');
+    await expect(live.getByTestId('basket-count')).toHaveText(/^1 of /);
+
+    // A list that does not have the tick yet arrives, and does not undo it.
+    expect((await request.post(`${url}/manual`, { form: { text: 'E2E napkins' } })).ok()).toBe(true);
+    await expect(live.getByTestId('item').filter({ hasText: 'E2E napkins' })).toBeVisible();
+    await expect(flour()).toHaveAttribute('aria-checked', 'true');
+
+    // Off and on and off again while the first save waits: one more save, the last.
+    await flour().click();
+    await flour().click();
+    await flour().click();
+    await expect(flour()).toHaveAttribute('aria-checked', 'false');
+    expect(sent).toEqual(['1']);
+    release();
+    await expect.poll(() => sent).toEqual(['1', '0']);
+    await expect(live.getByTestId('basket-count')).toHaveText(/^0 of /);
+    await expect.poll(async () => (await request.get(`${url}/live`)).text()).not.toContain('aria-checked="true"');
+    await expect(flour()).toHaveAttribute('aria-checked', 'false');
+  });
+
+  test('a tap that the server only confirms leaves the rows in place', async () => {
+    // Count the lists the stream delivers, ahead of the page's own handler.
+    await live.addInitScript(() => {
+      const w = window as unknown as { lists: number };
+      w.lists = 0;
+      const Real = window.EventSource;
+      window.EventSource = class extends Real {
+        constructor(from: string | URL) {
+          super(from);
+          this.addEventListener('list', () => { w.lists += 1; });
+        }
+      };
+    });
+    const lists = () => live.evaluate(() => (window as unknown as { lists: number }).lists);
+    await open();
+    // A property, not an attribute: the markup must stay what the server sends.
+    await flour().evaluate((el) => { (el as unknown as { kept: boolean }).kept = true; });
+    for (const name of [/e2e flour/, /e2e milk/, /e2e milk/]) {
+      const before = await lists();
+      await live.getByRole('checkbox', { name }).click();
+      await expect.poll(lists).toBeGreaterThan(before);
+    }
+    await expect(live.getByTestId('basket-count')).toHaveText(/^1 of /);
+    expect(await flour().evaluate((el) => (el as unknown as { kept?: boolean }).kept)).toBe(true);
+  });
+
+  test('by recipe, an item ticks in every group and counts once', async () => {
+    await live.route('**/check', () => {}); // never answered
+    await open('?group=recipe');
+    await expect(flour()).toHaveCount(2);
+    await flour().first().click();
+    for (const row of await flour().all()) await expect(row).toHaveAttribute('aria-checked', 'true');
+    await expect(live.getByTestId('basket-count')).toHaveText(/^1 of /);
+  });
+
+  test('with no signal a tick stays and is saved once it returns', async ({ request }) => {
+    await open();
+    await live.context().setOffline(true);
+    await flour().click();
+    await expect(flour()).toHaveAttribute('aria-checked', 'true');
+    await expect(status()).toHaveText('Not saved yet. Retrying.');
+    await live.context().setOffline(false);
+    await expect.poll(async () => (await request.get(`${url}/live`)).text()).toContain('aria-checked="true"');
+    await expect(status()).toHaveText('Live', { timeout: 10_000 });
+    await expect(flour()).toHaveAttribute('aria-checked', 'true');
+  });
+
+  test('a refused tick goes back and says so', async () => {
+    await live.route('**/check', (route) => route.fulfill({ status: 401, body: 'sign-in required' }));
+    await open();
+    await flour().click();
+    await expect(status()).toHaveText('Could not save that tap. Try again.');
+    await expect(flour()).toHaveAttribute('aria-checked', 'false');
+    await expect(live.getByTestId('basket-count')).toHaveText(/^0 of /);
+  });
+});
