@@ -2,8 +2,6 @@ package shopping
 
 import (
 	"context"
-	"database/sql"
-	"errors"
 	"fmt"
 
 	"github.com/kaecyra/gobbler/internal/db"
@@ -31,10 +29,8 @@ func (s *Store) SetChecked(ctx context.Context, listID int64, key ItemKey, check
 	var changed int64
 	err = s.withTx(ctx, func(q *shoppingdb.Queries) error {
 		var err error
-		if _, err = q.GetList(ctx, shoppingdb.GetListParams{ID: listID, HouseholdID: hid}); errors.Is(err, sql.ErrNoRows) {
-			return fmt.Errorf("check %q on list %d: %w", key, listID, ErrNotFound)
-		} else if err != nil {
-			return fmt.Errorf("get list %d: %w", listID, err)
+		if err = lockList(ctx, q, hid, listID); err != nil {
+			return err
 		}
 		if checked {
 			changed, err = q.SetChecked(ctx, shoppingdb.SetCheckedParams{HouseholdID: hid, ListID: listID, ItemKey: string(key), CheckedAt: s.stamp()})
@@ -66,10 +62,8 @@ func (s *Store) ClearChecks(ctx context.Context, listID int64) error {
 	}
 	var changed int64
 	err = s.withTx(ctx, func(q *shoppingdb.Queries) error {
-		if _, err := q.GetList(ctx, shoppingdb.GetListParams{ID: listID, HouseholdID: hid}); errors.Is(err, sql.ErrNoRows) {
-			return fmt.Errorf("uncheck list %d: %w", listID, ErrNotFound)
-		} else if err != nil {
-			return fmt.Errorf("get list %d: %w", listID, err)
+		if err := lockList(ctx, q, hid, listID); err != nil {
+			return err
 		}
 		changed, err = q.ClearListChecked(ctx, shoppingdb.ClearListCheckedParams{HouseholdID: hid, ListID: listID})
 		if err != nil {
