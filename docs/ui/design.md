@@ -413,6 +413,9 @@ equipment review was linked from nowhere.
   phone a list with items on it opens in the phone view, and an empty one on
   the list page, where items are added. Turning it off, Edit, or submitting a
   form on the list holds for the rest of the browser tab.
+- **Ticking in the phone view** shows at once and is saved behind it. With no
+  signal the tick stays, the status reads "Not saved yet. Retrying.", and it is
+  sent again until it lands. A refused save puts the tick back.
 - **Printed shopping list:** the Print button prints the list's name and the
   unticked items with their amounts, in two columns and the grouping on
   screen, with no header, forms or ticked items. Paper is always light.
