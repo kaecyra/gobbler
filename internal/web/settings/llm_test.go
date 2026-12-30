@@ -374,3 +374,52 @@ func TestRenderListsEachTaskOnceAndConcurrently(t *testing.T) {
 		t.Errorf("listing calls = %d, want one per task (%d)", b.calls, len(llm.Tasks))
 	}
 }
+
+// The OpenAI-compatible provider is offered for both tasks, with its base URL
+// and key beside the others; choosing it then one of the server's models saves
+// both, and the base URL is saved with them.
+func TestChoosingTheOpenAIProviderWithItsBaseURL(t *testing.T) {
+	h, s := llmHandler(t, &fakeLister{models: map[string][]llm.Model{llm.ProviderOpenAI: listing("vl-a", "vl-b")}})
+	body := page(h)
+	for _, want := range []string{
+		`<option value="openai"`, `data-testid="value-openai_base_url"`, `data-testid="secret-llm-openai_key"`,
+	} {
+		if !strings.Contains(body, want) {
+			t.Errorf("page lacks %s", want)
+		}
+	}
+	const base = "http://models.example:4000/v1"
+	rec := postLLM(h, "text_provider", "openai", "vision_provider", "openai", "openai_base_url", base, "timeout", "")
+	if rec.Code != http.StatusOK || saved(t, s, "openai_base_url") != base || saved(t, s, "vision_provider") != "openai" {
+		t.Fatalf("not saved: %d %s", rec.Code, rec.Body)
+	}
+	if !strings.Contains(rec.Body.String(), `<option value="vl-a"`) {
+		t.Errorf("the server's models are not offered: %s", rec.Body)
+	}
+	postLLM(h, "text_provider", "openai", "text_model", "vl-b", "vision_provider", "openai", "vision_model", "vl-a", "openai_base_url", base, "timeout", "")
+	if saved(t, s, "text_model") != "vl-b" || saved(t, s, "vision_model") != "vl-a" {
+		t.Errorf("models = %q and %q, want vl-b and vl-a", saved(t, s, "text_model"), saved(t, s, "vision_model"))
+	}
+	rec = postLLM(h, "text_provider", "openai", "text_model", "not-listed", "vision_provider", "", "openai_base_url", base, "timeout", "")
+	if !strings.Contains(rec.Body.String(), "Text model is not one OpenAI-compatible offers") || saved(t, s, "text_model") != "vl-b" {
+		t.Errorf("an unlisted model was not refused: %s", rec.Body)
+	}
+}
+
+func TestABadOpenAIBaseURLIsRefused(t *testing.T) {
+	h, s := llmHandler(t, &fakeLister{})
+	for _, bad := range []string{"models:4000", "ftp://models/v1", "http://user:pw@models/v1", "http://models/v1?k=1"} {
+		rec := postLLM(h, "text_provider", "", "vision_provider", "", "openai_base_url", bad, "timeout", "")
+		if !strings.Contains(rec.Body.String(), "Base URL must") || saved(t, s, "openai_base_url") != "" {
+			t.Errorf("%q not refused: %s", bad, rec.Body)
+		}
+	}
+}
+
+func TestAnOpenAIProviderWithNothingSavedSaysWhatToSave(t *testing.T) {
+	h, s := llmHandler(t, &fakeLister{models: map[string][]llm.Model{}})
+	seed(t, s, "text_provider", "openai")
+	if body := page(h); !strings.Contains(body, "Save the OpenAI-compatible base URL and OpenAI-compatible API key to list its models.") {
+		t.Errorf("problem not shown: %s", body)
+	}
+}

@@ -1,10 +1,11 @@
 // Package llm holds the LLM settings an operator saves on the Deployment page
 // (ADR-00056, ADR-00057) and reads them back for the providers. There are two
 // tasks, text and vision, and each names its own provider and model. A task
-// with no provider, or no model, has no LLM. The two provider API keys are
-// secrets in the settings store; the timeout is shared by both tasks.
+// with no provider, or no model, has no LLM. The provider API keys are
+// secrets in the settings store; the timeout is shared by both tasks. The
+// OpenAI-compatible provider also has a base URL, a plain value.
 //
-// This package knows no SDK. The provider packages (claude, gemini) take a
+// This package knows no SDK. The provider packages (claude, gemini, openai) take a
 // Settings; package router picks the provider a task names for each call.
 package llm
 
@@ -12,6 +13,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/url"
 	"strings"
 	"time"
 
@@ -26,10 +28,14 @@ const Integration = "llm"
 const (
 	ProviderClaude = "claude"
 	ProviderGemini = "gemini"
+	// ProviderOpenAI is any server that speaks the OpenAI chat completions
+	// API, such as a LiteLLM gateway in front of self-hosted models
+	// (ADR-00065).
+	ProviderOpenAI = "openai"
 )
 
 // Providers lists the provider names in the order the page offers them.
-var Providers = []string{ProviderClaude, ProviderGemini}
+var Providers = []string{ProviderClaude, ProviderGemini, ProviderOpenAI}
 
 // Task is one kind of LLM work.
 type Task string
@@ -47,7 +53,7 @@ func (t Task) String() string { return string(t) }
 // Tasks lists the tasks in the order the page shows them.
 var Tasks = []Task{TaskText, TaskVision}
 
-// The LLM fields in the settings store. The two keys are secrets; the others
+// The LLM fields in the settings store. The three keys are secrets; the others
 // are plain values.
 const (
 	FieldTextProvider   = "text_provider"
@@ -57,6 +63,10 @@ const (
 	FieldTimeout        = "timeout"
 	FieldAnthropicKey   = "anthropic_key"
 	FieldGeminiKey      = "gemini_key"
+	FieldOpenAIKey      = "openai_key"
+	// FieldOpenAIBaseURL is the OpenAI-compatible server's API root, such as
+	// http://host:4000/v1.
+	FieldOpenAIBaseURL = "openai_base_url"
 )
 
 // ProviderField and ModelField are the store fields holding task's provider
@@ -84,6 +94,8 @@ func KeyField(provider string) string {
 		return FieldAnthropicKey
 	case ProviderGemini:
 		return FieldGeminiKey
+	case ProviderOpenAI:
+		return FieldOpenAIKey
 	}
 	return ""
 }
@@ -103,12 +115,14 @@ var ErrNotConfigured = errors.New("no LLM is configured for this task")
 
 // Settings are the settings one provider is built from for one task.
 type Settings struct {
-	// Provider is ProviderClaude or ProviderGemini.
+	// Provider is ProviderClaude, ProviderGemini or ProviderOpenAI.
 	Provider string
 	// Model is the provider's model identifier for the task.
 	Model   string
 	APIKey  config.Secret
 	Timeout time.Duration
+	// BaseURL is the server's API root, set only for ProviderOpenAI.
+	BaseURL string
 }
 
 // Model is one entry of a provider's model listing.
@@ -156,6 +170,11 @@ func Load(ctx context.Context, r Reader, task Task) (Settings, error) {
 		return Settings{}, err
 	}
 	s := Settings{Provider: provider, Model: model, APIKey: apiKey, Timeout: DefaultTimeout}
+	if provider == ProviderOpenAI {
+		if s.BaseURL, err = LoadBaseURL(ctx, r); err != nil {
+			return Settings{}, err
+		}
+	}
 	raw, err := r.Value(ctx, field(FieldTimeout))
 	switch {
 	case errors.Is(err, settings.ErrUnset):
@@ -184,6 +203,43 @@ func LoadKey(ctx context.Context, r Reader, provider string) (config.Secret, err
 		return config.Secret{}, fmt.Errorf("read %s API key: %w", provider, err)
 	}
 	return config.NewSecret(v), nil
+}
+
+// LoadBaseURL reads the OpenAI-compatible server's base URL, without a
+// trailing slash. It returns ErrNotConfigured, wrapped, when none is saved. A
+// saved value that is not a usable URL is an error: the Deployment page does
+// not save one.
+func LoadBaseURL(ctx context.Context, r Reader) (string, error) {
+	v, err := r.Value(ctx, field(FieldOpenAIBaseURL))
+	switch {
+	case errors.Is(err, settings.ErrUnset):
+		return "", fmt.Errorf("no %s base URL saved: %w", ProviderOpenAI, ErrNotConfigured)
+	case err != nil:
+		return "", fmt.Errorf("read %s base URL: %w", ProviderOpenAI, err)
+	}
+	if msg := ValidBaseURL(v); msg != "" {
+		return "", fmt.Errorf("saved %s base URL: %s", ProviderOpenAI, msg)
+	}
+	return strings.TrimRight(strings.TrimSpace(v), "/"), nil
+}
+
+// ValidBaseURL reports the problem with a base URL as typed on the page, or ""
+// when it is blank (none saved) or an http or https URL with a host and no
+// credentials, query or fragment. Credentials belong in the API key field,
+// which is stored encrypted.
+func ValidBaseURL(v string) string {
+	v = strings.TrimSpace(v)
+	if v == "" {
+		return ""
+	}
+	u, err := url.Parse(v)
+	switch {
+	case err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "":
+		return "Base URL must be an http or https URL such as http://host:4000/v1."
+	case u.User != nil || u.RawQuery != "" || u.Fragment != "":
+		return "Base URL must not carry credentials, a query or a fragment."
+	}
+	return ""
 }
 
 // ValidTimeout reports the problem with a timeout as typed on the page, or ""

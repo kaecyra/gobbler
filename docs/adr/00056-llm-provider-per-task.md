@@ -1,6 +1,6 @@
 # ADR-00056: Text and vision each name their own LLM provider, set on the operator's page and stored in the database
 
-**Status:** Accepted
+**Status:** Amended by [ADR-00065](00065-openai-compatible-provider.md)
 
 **Date:** 2026-11-10
 
@@ -40,7 +40,8 @@ Options considered for where the settings live:
 ### Providers
 
 There are two LLM tasks, **text** and **vision**. Each has its own provider
-(`claude` or `gemini`) and model identifier, chosen independently. A task with
+(`claude` or `gemini`; [ADR-00065](00065-openai-compatible-provider.md)
+adds `openai`) and model identifier, chosen independently. A task with
 no provider set has no LLM, as an unset provider means today.
 
 ### Where the settings live

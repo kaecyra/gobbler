@@ -370,6 +370,8 @@ func providerLabel(p string) string {
 		return "Claude"
 	case llm.ProviderGemini:
 		return "Gemini"
+	case llm.ProviderOpenAI:
+		return "OpenAI-compatible"
 	}
 	return p
 }

@@ -119,7 +119,7 @@ func TestSetPriceRefusesWhatItCannotUse(t *testing.T) {
 	s, _ := newStore(t)
 	ctx := context.Background()
 	for name, args := range map[string][4]string{
-		"unknown provider": {"openai", "m", "1", "2"},
+		"unknown provider": {"mistral", "m", "1", "2"},
 		"no model":         {"claude", " ", "1", "2"},
 		"bad input":        {"claude", "m", "cheap", "2"},
 		"bad output":       {"claude", "m", "1", "-2"},
@@ -128,7 +128,7 @@ func TestSetPriceRefusesWhatItCannotUse(t *testing.T) {
 			t.Errorf("%s: error = %v, want ErrInvalid", name, err)
 		}
 	}
-	if err := s.ClearPrice(ctx, "openai", "m"); !isInvalid(err) {
+	if err := s.ClearPrice(ctx, "mistral", "m"); !isInvalid(err) {
 		t.Errorf("ClearPrice of an unknown provider: %v", err)
 	}
 }

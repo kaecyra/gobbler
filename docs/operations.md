@@ -548,12 +548,18 @@ operator's Deployment page, `/operator/settings`, and a change is used by the
 next call, with no restart ([ADR-00056](./adr/00056-llm-provider-per-task.md)).
 
 1. Set `GOBBLER_ENCRYPTION_KEY` ([Integration secrets](#integration-secrets)).
-2. Enter the API key of each provider you will use, Claude or Gemini.
+2. Enter the API key of each provider you will use: Claude, Gemini or
+   OpenAI-compatible. The OpenAI-compatible provider is any server that speaks
+   the OpenAI chat completions API, such as a LiteLLM gateway in front of
+   self-hosted models ([ADR-00065](./adr/00065-openai-compatible-provider.md));
+   it also needs its **base URL**, the API root such as `http://host:4000/v1`.
 3. For **text** and for **vision**, choose a provider and save; the keys save
    with them. The page then
    lists that provider's models, narrowed to what the task can use; choose one
    and save. The two tasks are independent, so text can use Claude and vision
-   Gemini. A task with no provider or no model has no LLM.
+   Gemini, or either of them an OpenAI-compatible server. A task with no
+   provider or no model has no LLM, and one on the OpenAI-compatible provider
+   with no base URL or no key has none either.
 4. Leave the timeout blank for 60 seconds, or set one up to 2 minutes. It bounds
    each call. A photo upload makes two, so the web server's write timeout is
    sized from the 2-minute maximum.
@@ -596,7 +602,8 @@ credentials, and sends nothing about gobbler or its users. It reads each model's
 id and its input and output price per token, and prices every model a call has
 used or a task is set to use. With none of either, it fetches nothing. A model matches only the entry whose id is exactly
 `anthropic/` (Claude) or `google/` (Gemini) followed by the model id gobbler
-uses; a model with no such entry stays unpriced until the operator sets its price
+uses; a model with no such entry, such as every model of an OpenAI-compatible
+server, stays unpriced until the operator sets its price
 on the page. A price the operator sets is never overwritten by the sync; **Use
 synced price** removes it and runs a sync at once, so the model is priced again
 without waiting for the daily one (if that sync fails, the model stays unpriced
