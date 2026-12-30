@@ -244,8 +244,8 @@ func (p *Provider) chat(ctx context.Context, system string, user []part, format 
 // do sends one request to the server and decodes its JSON answer into out. The
 // context ending is reported as itself, so callers can tell a timeout or a
 // cancellation from a backend failure. A non-2xx answer is an error carrying
-// the status and the server's own error message, cut short; the key is only in
-// the request header and is not in any error.
+// the status and the server's own error message, cut short, with the key
+// removed: it is sent only in the request header, but a gateway may echo it.
 func (p *Provider) do(ctx context.Context, method, path string, body []byte, out any) error {
 	return doJSON(ctx, p.client, method, p.baseURL+path, p.key, body, out)
 }
@@ -280,7 +280,7 @@ func doJSON(ctx context.Context, client *http.Client, method, url, key string, b
 		return fmt.Errorf("read response: %w", err)
 	}
 	if resp.StatusCode < 200 || resp.StatusCode > 299 {
-		return fmt.Errorf("status %d: %s", resp.StatusCode, errorText(raw))
+		return fmt.Errorf("status %d: %s", resp.StatusCode, redactKey(errorText(raw), key))
 	}
 	if err := json.Unmarshal(raw, out); err != nil {
 		return fmt.Errorf("decode response: %w", err)
@@ -304,4 +304,13 @@ func errorText(raw []byte) string {
 		return string(m[:maxErrorText]) + "..."
 	}
 	return e.Error.Message
+}
+
+// redactKey removes key from msg, so a server that echoes the bearer key in its
+// error message does not put it in a log or a stored error (ADR-00065).
+func redactKey(msg, key string) string {
+	if key == "" {
+		return msg
+	}
+	return strings.ReplaceAll(msg, key, "[REDACTED]")
 }

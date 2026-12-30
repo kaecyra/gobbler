@@ -332,7 +332,8 @@ func TestBackendFailureIsNotATimeout(t *testing.T) {
 		w.WriteHeader(http.StatusUnauthorized)
 		_, _ = io.WriteString(w, `{"error":{"message":"bad key","type":"auth"},"echo":"SECRET-RECIPE-TEXT"}`)
 	}))
-	p := newProvider(t, srv, "k", time.Second, quiet())
+	// A key that is not a substring of the message, which would be redacted.
+	p := newProvider(t, srv, "key-123", time.Second, quiet())
 	_, err := p.Structure(context.Background(), ingest.Request{Text: "x"})
 	if err == nil || errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled) {
 		t.Fatalf("err = %v, want a plain backend error", err)
@@ -358,6 +359,84 @@ func TestTokensAreReportedAndLoggedWithoutPromptOrKey(t *testing.T) {
 		if strings.Contains(logs.String(), leak) {
 			t.Errorf("log carries %q: %s", leak, logs.String())
 		}
+	}
+}
+
+// ADR-00065 obligation 2 on the failure path: a gateway that echoes the bearer
+// key in its error message must not put the key in the error or the log.
+func TestEchoedKeyIsInNoErrorOrLog(t *testing.T) {
+	const key = "key-echoed-back"
+	srv := serve(t, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusUnauthorized)
+		_, _ = io.WriteString(w, `{"error":{"message":"invalid key `+key+`","type":"auth"}}`)
+	}))
+	var logs strings.Builder
+	p := newProvider(t, srv, key, time.Second, slog.New(slog.NewJSONHandler(&logs, nil)))
+	_, err := p.Structure(context.Background(), ingest.Request{Text: "x"})
+	if err == nil || !strings.Contains(err.Error(), "invalid key [REDACTED]") {
+		t.Fatalf("err = %v, want the server's message with the key redacted", err)
+	}
+	if strings.Contains(err.Error(), key) || strings.Contains(logs.String(), key) {
+		t.Errorf("key leaked: err = %v, log = %s", err, logs.String())
+	}
+	if !strings.Contains(logs.String(), "llm call failed") {
+		t.Errorf("the failure was not logged: %s", logs.String())
+	}
+	if _, err := openai.ListModels(context.Background(), srv.URL, config.NewSecret(key), llm.TaskText); err == nil || strings.Contains(err.Error(), key) {
+		t.Errorf("ListModels err = %v, want an error without the key", err)
+	}
+}
+
+// Strict structured outputs (OpenAI's own, or a gateway route to it) refuse a
+// schema in which any object leaves a property out of required or allows
+// additional properties, so every object in the recipe schema must list them all.
+func TestRecipeSchemaIsStrictConformant(t *testing.T) {
+	seen := &captured{}
+	srv := serve(t, wire(llmtest.Scenario{Behavior: llmtest.Respond, Payload: []byte(minimalPayload)}, seen))
+	if _, err := newProvider(t, srv, "k", time.Second, quiet()).Structure(context.Background(), ingest.Request{Text: "x"}); err != nil {
+		t.Fatalf("Structure: %v", err)
+	}
+	_, _, body := seen.get()
+	js, _ := body["response_format"].(map[string]any)["json_schema"].(map[string]any)
+	var walk func(path string, node any)
+	walk = func(path string, node any) {
+		obj, ok := node.(map[string]any)
+		if !ok {
+			return
+		}
+		if props, ok := obj["properties"].(map[string]any); ok {
+			required := map[string]bool{}
+			reqs, _ := obj["required"].([]any)
+			for _, r := range reqs {
+				required[r.(string)] = true
+			}
+			for name, sub := range props {
+				if !required[name] {
+					t.Errorf("%s.%s is not in required", path, name)
+				}
+				walk(path+"."+name, sub)
+			}
+			if obj["additionalProperties"] != false {
+				t.Errorf("%s allows additional properties", path)
+			}
+		}
+		walk(path+"[]", obj["items"])
+	}
+	walk("$", js["schema"])
+}
+
+// Strict mode answers every optional field, with null when it is absent; a
+// null reads as the field left out.
+func TestNullOptionalFieldsReadAsAbsent(t *testing.T) {
+	payload := `{"name":"Toast","author":null,"description":null,"yield":null,"prep_time":null,"cook_time":null,` +
+		`"total_time":null,"equipment":null,"components":[{"name":null,"ingredients":["2 slices bread"],"steps":null}],"step_graph":null}`
+	got, err := newProvider(t, serve(t, respond(payload)), "k", time.Second, quiet()).Structure(context.Background(), ingest.Request{Text: "x"})
+	if err != nil {
+		t.Fatalf("Structure: %v", err)
+	}
+	c := got.Components[0]
+	if got.Author != "" || got.Yield != "" || got.Equipment != nil || got.StepGraph != nil || c.Name != "" || c.Steps != nil || len(c.Ingredients) != 1 {
+		t.Errorf("Structure = %+v, want the nulls read as absent", got)
 	}
 }
 

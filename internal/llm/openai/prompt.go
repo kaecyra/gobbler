@@ -18,8 +18,8 @@ Rules:
 - Put each instruction in its own step, in order, without numbering.
 - Split into named components only when the source does (for example "For the sauce"); otherwise use a single component with no name.
 - List the equipment the recipe uses (for example "Dutch oven", "9-inch springform pan") in the equipment list, one per entry, only when the source names it. Name the equipment alone, without quantities or notes.
-- Use only what the source states. Leave a field out rather than guessing.
-- A step graph is asked for only when the list of gaps asks for it: then fill step_graph, numbering steps from 1 in reading order across the whole recipe. Otherwise leave step_graph out.
+- Use only what the source states. Set a field the source does not state to null rather than guessing; wherever these rules or the gaps say to leave a field out, set it to null.
+- A step graph is asked for only when the list of gaps asks for it: then fill step_graph, numbering steps from 1 in reading order across the whole recipe. Otherwise set step_graph to null.
 - A rule-based reading of the source may be supplied. It can be wrong or incomplete; the source is authoritative.
 - Instead of a reading you may be given a list of gaps. Answer only for those gaps, exactly as the list asks; everything else is already settled and is ignored.`
 
@@ -94,23 +94,32 @@ func describeDraft(d ingest.Draft) string {
 	return b.String()
 }
 
-// recipeSchema is the JSON schema of ingest.Structured.
+// recipeSchema is the JSON schema of ingest.Structured, in the form strict
+// structured outputs accept: every property is required and an optional one is
+// nullable, so a server that enforces strict mode (OpenAI's own, or a gateway
+// route to it) takes it. DecodeStructured reads a null as the field absent.
 func recipeSchema() map[string]any {
 	str := func(desc string) map[string]any { return map[string]any{"type": "string", "description": desc} }
+	optStr := func(desc string) map[string]any {
+		return map[string]any{"type": []string{"string", "null"}, "description": desc}
+	}
 	list := func(desc string) map[string]any {
 		return map[string]any{"type": "array", "description": desc, "items": map[string]any{"type": "string"}}
+	}
+	optList := func(desc string) map[string]any {
+		return map[string]any{"type": []string{"array", "null"}, "description": desc, "items": map[string]any{"type": "string"}}
 	}
 	return map[string]any{
 		"type": "object",
 		"properties": map[string]any{
 			"name":        str("Recipe title."),
-			"author":      str("Author, if stated."),
-			"description": str("Short description, if stated."),
-			"yield":       str("Yield or servings as written."),
-			"prep_time":   str("Preparation time as written."),
-			"cook_time":   str("Cooking time as written."),
-			"total_time":  str("Total time as written."),
-			"equipment":   list("Equipment the recipe uses, named alone; omit when the source names none."),
+			"author":      optStr("Author, if stated; null otherwise."),
+			"description": optStr("Short description, if stated; null otherwise."),
+			"yield":       optStr("Yield or servings as written; null if not stated."),
+			"prep_time":   optStr("Preparation time as written; null if not stated."),
+			"cook_time":   optStr("Cooking time as written; null if not stated."),
+			"total_time":  optStr("Total time as written; null if not stated."),
+			"equipment":   optList("Equipment the recipe uses, named alone; null when the source names none."),
 			"components": map[string]any{
 				"type":        "array",
 				"description": "Named parts of the recipe; one unnamed component when the source has no parts.",
@@ -118,17 +127,17 @@ func recipeSchema() map[string]any {
 				"items": map[string]any{
 					"type": "object",
 					"properties": map[string]any{
-						"name":        str("Component name; omit for the unnamed component."),
+						"name":        optStr("Component name; null for the unnamed component."),
 						"ingredients": list("Ingredient lines as written."),
-						"steps":       list("Instructions in order."),
+						"steps":       optList("Instructions in order; null when the source gives none."),
 					},
-					"required":             []string{"ingredients"},
+					"required":             []string{"name", "ingredients", "steps"},
 					"additionalProperties": false,
 				},
 			},
 			"step_graph": map[string]any{
-				"type":        "array",
-				"description": "Passive flag and dependencies of the steps the gaps list names; omit otherwise.",
+				"type":        []string{"array", "null"},
+				"description": "Passive flag and dependencies of the steps the gaps list names; null otherwise.",
 				"items": map[string]any{
 					"type": "object",
 					"properties": map[string]any{
@@ -141,7 +150,7 @@ func recipeSchema() map[string]any {
 				},
 			},
 		},
-		"required":             []string{"name", "components"},
+		"required":             []string{"name", "author", "description", "yield", "prep_time", "cook_time", "total_time", "equipment", "components", "step_graph"},
 		"additionalProperties": false,
 	}
 }
