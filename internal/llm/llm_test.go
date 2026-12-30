@@ -126,7 +126,72 @@ func TestValidTimeoutBoundsTheSetting(t *testing.T) {
 }
 
 func TestKeyFieldNamesTheProvidersKey(t *testing.T) {
-	if KeyField(ProviderClaude) == KeyField(ProviderGemini) || KeyField("gpt") != "" {
+	keys := map[string]bool{}
+	for _, p := range Providers {
+		if KeyField(p) == "" || keys[KeyField(p)] {
+			t.Errorf("provider %s has no key field of its own", p)
+		}
+		keys[KeyField(p)] = true
+	}
+	if KeyField("gpt") != "" {
 		t.Error("each provider has its own key field and an unknown one has none")
+	}
+}
+
+// openAI is full() with the vision task on the OpenAI-compatible provider.
+func openAI() fakeReader {
+	r := full()
+	r.values[FieldVisionProvider] = ProviderOpenAI
+	r.values[FieldOpenAIBaseURL] = "http://models.example:4000/v1/"
+	r.secrets[FieldOpenAIKey] = "ok"
+	return r
+}
+
+func TestLoadOpenAIReadsItsBaseURLAndKey(t *testing.T) {
+	s, err := Load(context.Background(), openAI(), TaskVision)
+	if err != nil || s.Provider != ProviderOpenAI || s.APIKey.Reveal() != "ok" || s.BaseURL != "http://models.example:4000/v1" {
+		t.Fatalf("settings = %+v, %v; want the key and the base URL without its trailing slash", s, err)
+	}
+	if text, err := Load(context.Background(), openAI(), TaskText); err != nil || text.BaseURL != "" {
+		t.Errorf("a Claude task carries a base URL: %+v, %v", text, err)
+	}
+}
+
+// A task on the OpenAI-compatible provider with no base URL or no key is off,
+// as one with no key is for the others.
+func TestLoadOpenAIOffStates(t *testing.T) {
+	for name, mutate := range map[string]func(*fakeReader){
+		"no base URL":    func(r *fakeReader) { delete(r.values, FieldOpenAIBaseURL) },
+		"no key":         func(r *fakeReader) { delete(r.secrets, FieldOpenAIKey) },
+		"unreadable key": func(r *fakeReader) { r.secretErr = fmt.Errorf("read: %w", settings.ErrUnreadable) },
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := openAI()
+			mutate(&r)
+			if _, err := Load(context.Background(), r, TaskVision); !errors.Is(err, ErrNotConfigured) {
+				t.Errorf("err = %v, want ErrNotConfigured", err)
+			}
+		})
+	}
+}
+
+func TestLoadOpenAIUnusableBaseURLIsAFault(t *testing.T) {
+	r := openAI()
+	r.values[FieldOpenAIBaseURL] = "ftp://models"
+	_, err := Load(context.Background(), r, TaskVision)
+	if err == nil || errors.Is(err, ErrNotConfigured) {
+		t.Errorf("err = %v, want a fault that is not ErrNotConfigured", err)
+	}
+}
+
+func TestValidBaseURL(t *testing.T) {
+	for v, ok := range map[string]bool{
+		"": true, "  ": true, "http://models.greenhouse.pinged.ca:4000/v1": true, "https://gw.example/v1/": true,
+		"models:4000/v1": false, "ftp://gw/v1": false, "http://": false,
+		"http://user:pw@gw/v1": false, "http://gw/v1?key=1": false, "http://gw/v1#x": false,
+	} {
+		if got := ValidBaseURL(v) == ""; got != ok {
+			t.Errorf("ValidBaseURL(%q) accepted = %v, want %v", v, got, ok)
+		}
 	}
 }

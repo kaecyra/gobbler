@@ -37,7 +37,7 @@ browser ──► cloudflared ──► gobbler (Go binary) ──► SQLite fil
                                  ├──► recipe sites (URL ingest)
                                  ├──► tesseract (local OCR: the text, or the
                                  │    check on a vision transcript's numbers)
-                                 ├──► Claude / Gemini APIs (photo transcription,
+                                 ├──► Claude / Gemini / OpenAI-compatible APIs (photo transcription,
                                  │    and the fallback)
                                  └──► S3-compatible storage (backups)
 ```
@@ -78,8 +78,8 @@ dependencies.
 | `catalog/complete` | Finishes new ingredients: the shortlist of USDA foods for a name (pure), the question to the LLM and the strict reading of its answer, run as a maintenance task ([ADR-00064](adr/00064-new-ingredients-complete-themselves.md)) | `catalog`, `catalog/usda`, `household` |
 | `parse` | Ingredient-line parser, duration parser, text sectioning (pure) | `quantity`, `catalog` (matching interface) |
 | `ingest` | Acquire → extract → parse → score → fallback pipeline; JSON-LD, microdata, site extractors, OCR. A YouTube link is read from the video's description, or from the first linked page (at most three) that carries structured recipe data, which wins over the description text; an Instagram link is refused before any fetch ([ADR-00054](adr/00054-youtube-description-ingest.md)) | `parse`, `recipe`, `video`, LLM interface |
-| `llm/claude`, `llm/gemini` | Provider implementations ([ADR-00007](adr/00007-llm-provider-interface.md)) | provider SDKs |
-| `llm`, `llm/router` | The LLM settings saved per task, text and vision, and the `ingest.Provider` and `complete.Classifier` that reads them on each call and calls the provider the task names and records the call; it also lists a provider's models for the Deployment page ([ADR-00056](adr/00056-llm-provider-per-task.md)) | `settings`, `llm/claude`, `llm/gemini`, `llmusage`, `ingest` |
+| `llm/claude`, `llm/gemini`, `llm/openai` | Provider implementations ([ADR-00007](adr/00007-llm-provider-interface.md)); `llm/openai` is any OpenAI-compatible server over plain HTTP ([ADR-00065](adr/00065-openai-compatible-provider.md)) | provider SDKs (none for `llm/openai`) |
+| `llm`, `llm/router` | The LLM settings saved per task, text and vision, and the `ingest.Provider` and `complete.Classifier` that reads them on each call and calls the provider the task names and records the call; it also lists a provider's models for the Deployment page ([ADR-00056](adr/00056-llm-provider-per-task.md)) | `settings`, `llm/claude`, `llm/gemini`, `llm/openai`, `llmusage`, `ingest` |
 | `llmusage` | The record of every LLM call (task, provider, model, household, tokens, latency, outcome, error, cost), the price of each model, the daily sync of those prices from OpenRouter's public model listing, run as a maintenance task whose runs give the sync's status, and the reports the operator's usage page draws; queries in `queries/`, sqlc-generated `llmusagedb` ([ADR-00058](adr/00058-llm-usage-and-cost.md)) | `db`, `llm`, `settings`, `maintenance` |
 | `shopping` | List generation, merging, pantry, check state, text export | `quantity`, `recipe`, `catalog` |
 | `sharing` | Sending a copy of a recipe to another household and accepting or declining the offers received ([ADR-00018](adr/00018-households-as-tenants.md)); share links, a 22-character token that anyone holding it may open for 30 days to read one recipe as it is now, or add to their own household ([ADR-00060](adr/00060-recipe-share-links.md)) | `household`, `catalog`, `shopping`, `store` |

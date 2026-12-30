@@ -148,7 +148,7 @@ func (p *Provider) transcribe(ctx context.Context, model string, req ingest.Tran
 	resp, err := p.client.Messages.New(ctx, anthropic.MessageNewParams{
 		Model:     anthropic.Model(model),
 		MaxTokens: maxOutputTokens,
-		System:    []anthropic.TextBlockParam{{Text: transcribePrompt}},
+		System:    []anthropic.TextBlockParam{{Text: ingest.TranscribePrompt}},
 		Messages:  []anthropic.MessageParam{anthropic.NewUserMessage(transcribeBlocks(req)...)},
 	})
 	if err != nil {

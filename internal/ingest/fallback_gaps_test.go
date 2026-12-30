@@ -266,3 +266,24 @@ func TestGapsDescribeAndEmpty(t *testing.T) {
 		t.Errorf("Describe = %q", text)
 	}
 }
+
+func TestDraftDescribe(t *testing.T) {
+	if text := (Draft{Issues: []string{"lone issue"}}).Describe(); text != "" {
+		t.Errorf("a draft with no name, components or equipment must render as nothing, got %q", text)
+	}
+	d := Draft{
+		Source:     Source{Content: []byte("SNAPSHOT-BYTES")},
+		Name:       Field[string]{Value: "Toast"},
+		Components: []Component{{Name: "Base", Lines: []Line{{Raw: "2 slices bread"}}, Steps: []Step{{Text: "Toast the bread."}}}},
+		Issues:     []string{"weak line"},
+	}
+	text := d.Describe()
+	for _, want := range []string{"Name: Toast", "Component: Base", "- ingredient: 2 slices bread", "- step: Toast the bread.", "Known issue: weak line"} {
+		if !strings.Contains(text, want) {
+			t.Errorf("Describe lacks %q:\n%s", want, text)
+		}
+	}
+	if strings.Contains(text, "SNAPSHOT-BYTES") {
+		t.Error("the source snapshot must be left out: the source text already carries it")
+	}
+}

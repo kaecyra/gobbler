@@ -2,7 +2,7 @@
 // saved LLM settings (llm.Load), builds the provider the call's task names,
 // and makes the call, so a setting saved on the Deployment page is in force on
 // the next call with no restart (ADR-00056). The text task and the vision task
-// are set apart: Claude can answer one and Gemini the other.
+// are set apart: Claude can answer one and a self-hosted model the other.
 //
 // Each call it makes is recorded with its tokens, latency, outcome and the
 // household it ran for (ADR-00058). A record that cannot be stored is logged
@@ -25,6 +25,7 @@ import (
 	"github.com/kaecyra/gobbler/internal/llm"
 	"github.com/kaecyra/gobbler/internal/llm/claude"
 	"github.com/kaecyra/gobbler/internal/llm/gemini"
+	"github.com/kaecyra/gobbler/internal/llm/openai"
 	"github.com/kaecyra/gobbler/internal/llmusage"
 )
 
@@ -127,6 +128,8 @@ func (r *Router) provider(ctx context.Context, task llm.Task) (backend, llm.Sett
 		p, err = claude.New(ctx, s, r.log, r.claude...)
 	case llm.ProviderGemini:
 		p, err = gemini.New(ctx, s, r.log, r.gemini...)
+	case llm.ProviderOpenAI:
+		p, err = openai.New(ctx, s, r.log)
 	default:
 		err = fmt.Errorf("saved %s provider %q is not one of %v", task, s.Provider, llm.Providers)
 	}
@@ -225,7 +228,9 @@ var ErrNoKey = errors.New("no API key saved for this provider")
 
 // Models lists the models provider offers for task, with the saved API key
 // (ADR-00056). It returns ErrNoKey, wrapped, when the key is unset or
-// unreadable. A listing that fails is an error and no list.
+// unreadable, or, for the OpenAI-compatible provider, wrapped
+// llm.ErrNotConfigured when no base URL is saved. A listing that fails is an
+// error and no list.
 func (r *Router) Models(ctx context.Context, provider string, task llm.Task) ([]llm.Model, error) {
 	keyField := llm.KeyField(provider)
 	if keyField == "" {
@@ -241,9 +246,16 @@ func (r *Router) Models(ctx context.Context, provider string, task llm.Task) ([]
 	ctx, cancel := context.WithTimeout(ctx, listTimeout)
 	defer cancel()
 	var models []llm.Model
-	if provider == llm.ProviderClaude {
+	switch provider {
+	case llm.ProviderClaude:
 		models, err = claude.ListModels(ctx, key, task, r.claude...)
-	} else {
+	case llm.ProviderOpenAI:
+		var baseURL string
+		if baseURL, err = llm.LoadBaseURL(ctx, r.settings); err != nil {
+			return nil, err
+		}
+		models, err = openai.ListModels(ctx, baseURL, key, task)
+	default:
 		models, err = gemini.ListModels(ctx, key, task, r.gemini...)
 	}
 	if err != nil {

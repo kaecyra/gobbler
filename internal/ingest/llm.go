@@ -10,7 +10,7 @@ import (
 // Provider is the LLM provider this package consumes (ADR-00007): given the
 // source and the gaps in the rule-based draft (ADR-00020), it returns the
 // recipe in the ingestion schema; given a photo, it returns the page's text
-// (ADR-00053). Each provider (Claude, Gemini) implements it in its own package
+// (ADR-00053). Each provider (Claude, Gemini, OpenAI-compatible) implements it in its own package
 // with its own SDK; this package never imports one. Implementations apply the
 // configured timeout and model, validate the response against the schema and
 // return an error for an invalid one, never a partial Structured.
@@ -61,6 +61,17 @@ type TranscribeRequest struct {
 	Image     []byte
 	ImageMIME string
 }
+
+// TranscribePrompt is the system prompt a provider sends with a TranscribeRequest.
+// It asks for the page as text and nothing else: structuring it is the rule
+// parser's job, so the model must not do it (ADR-00053).
+const TranscribePrompt = `You transcribe a photograph of a recipe page into plain text.
+
+Rules:
+- Copy every word and number on the page exactly as printed, in reading order. Untangle columns: finish one column before the next, and keep a heading with the text under it.
+- Keep headings, ingredient lines and steps on their own lines. Keep fractions (½, 1/2), ranges, temperatures and units exactly as printed.
+- Do not interpret, convert, correct, reword, summarise or structure anything. Do not add labels, notes or commentary.
+- Answer with the transcription alone.`
 
 // Request is what a provider is asked to structure.
 type Request struct {
@@ -139,7 +150,7 @@ func (g Gaps) Empty() bool {
 	return !scalars && !g.Equipment && !g.Components && len(g.Lines) == 0 && len(g.Steps) == 0
 }
 
-// Describe renders the gaps as the plain text both providers put in the
+// Describe renders the gaps as the plain text every provider puts in the
 // request, so the wording of a gap-fill lives in one place.
 func (g Gaps) Describe() string {
 	var b strings.Builder
@@ -179,6 +190,40 @@ func (g Gaps) Describe() string {
 		fmt.Fprintf(&b, "  Return one step_graph entry for each of steps %s, and none for the others: passive is true when the cook can leave the step unattended (baking, resting, simmering), and depends_on lists the numbers of earlier steps that must finish before it starts, empty when it can start at once. Steps that can run alongside each other do not depend on one another.\n", strings.Join(nums, ", "))
 	}
 	b.WriteString("The name field is always required: if the name is not listed as missing, repeat it as the source gives it.\n\n")
+	return b.String()
+}
+
+// Describe renders d, the rule-based reading, as the plain text a provider puts
+// in the request, so the wording lives in one place as Gaps.Describe's does.
+// The source snapshot is left out: the source text already carries it. A
+// reading with no name, components or equipment renders as nothing.
+func (d Draft) Describe() string {
+	if d.Name.Value == "" && len(d.Components) == 0 && len(d.Equipment) == 0 {
+		return ""
+	}
+	var b strings.Builder
+	b.WriteString("Rule-based reading (may be wrong):\n")
+	if d.Name.Value != "" {
+		fmt.Fprintf(&b, "Name: %s\n", d.Name.Value)
+	}
+	for _, e := range d.Equipment {
+		fmt.Fprintf(&b, "- equipment: %s\n", e.Name)
+	}
+	for _, c := range d.Components {
+		if c.Name != "" {
+			fmt.Fprintf(&b, "Component: %s\n", c.Name)
+		}
+		for _, l := range c.Lines {
+			fmt.Fprintf(&b, "- ingredient: %s\n", l.Raw)
+		}
+		for _, s := range c.Steps {
+			fmt.Fprintf(&b, "- step: %s\n", s.Text)
+		}
+	}
+	for _, issue := range d.Issues {
+		fmt.Fprintf(&b, "Known issue: %s\n", issue)
+	}
+	b.WriteString("\n")
 	return b.String()
 }
 

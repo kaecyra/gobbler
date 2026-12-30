@@ -36,7 +36,7 @@ type Call struct {
 	At time.Time
 	// Task is llm.TaskText or llm.TaskVision.
 	Task llm.Task
-	// Provider is llm.ProviderClaude or llm.ProviderGemini.
+	// Provider is llm.ProviderClaude, llm.ProviderGemini or llm.ProviderOpenAI.
 	Provider string
 	Model    string
 	// HouseholdID is the household the call ran for, 0 for none.

@@ -27,9 +27,12 @@ type LLMDeps struct {
 	Models ModelLister
 }
 
-var providerLabels = map[string]string{llm.ProviderClaude: "Claude", llm.ProviderGemini: "Gemini"}
+var providerLabels = map[string]string{llm.ProviderClaude: "Claude", llm.ProviderGemini: "Gemini", llm.ProviderOpenAI: "OpenAI-compatible"}
 
-var keyLabels = map[string]string{llm.ProviderClaude: "Claude API key", llm.ProviderGemini: "Gemini API key"}
+var keyLabels = map[string]string{llm.ProviderClaude: "Claude API key", llm.ProviderGemini: "Gemini API key", llm.ProviderOpenAI: "OpenAI-compatible API key"}
+
+// baseURLLabel is the label of the OpenAI-compatible provider's base URL.
+const baseURLLabel = "OpenAI-compatible base URL"
 
 func taskLabel(t llm.Task) string { return strings.ToUpper(string(t)[:1]) + string(t)[1:] }
 
@@ -53,12 +56,23 @@ func LLMSection(d LLMDeps) Section {
 	fields = append(fields, PlainField{
 		Name: llm.FieldTimeout, Label: "Timeout", Placeholder: llm.DefaultTimeout.String(),
 		Hint: "How long one call may take, up to " + llm.MaxTimeout.String() + ". Optional.",
+	}, PlainField{
+		Name: llm.FieldOpenAIBaseURL, Label: baseURLLabel, Placeholder: "http://host:4000/v1",
+		Hint: "The API root of a server that speaks the OpenAI chat completions API, such as a LiteLLM gateway. Used with the OpenAI-compatible provider.",
 	})
 	var secrets []SecretField
 	for _, p := range llm.Providers {
 		secrets = append(secrets, SecretField{Name: llm.KeyField(p), Label: keyLabels[p]})
 	}
 	return Section{Integration: llm.Integration, Title: "LLM", Fields: fields, Secrets: secrets, Choices: d.choices, Validate: d.validate}
+}
+
+// savePrompt names what must be saved before provider's models can be listed.
+func savePrompt(provider string) string {
+	if provider == llm.ProviderOpenAI {
+		return baseURLLabel + " and " + keyLabels[provider]
+	}
+	return keyLabels[provider]
 }
 
 func providerChoices() Choices {
@@ -113,7 +127,7 @@ func (d LLMDeps) modelChoices(ctx context.Context, t llm.Task) Choices {
 	models, err := d.Models.Models(ctx, provider, t)
 	switch {
 	case errors.Is(err, llm.ErrNotConfigured):
-		return Choices{Problem: "Save the " + keyLabels[provider] + " to list its models."}
+		return Choices{Problem: "Save the " + savePrompt(provider) + " to list its models."}
 	case err != nil:
 		return Choices{Problem: "The models could not be listed: " + err.Error()}
 	}
@@ -133,6 +147,9 @@ func (d LLMDeps) modelChoices(ctx context.Context, t llm.Task) Choices {
 // than the saved one must be in the provider's listing.
 func (d LLMDeps) validate(ctx context.Context, values map[string]string, _ map[string]bool) string {
 	if msg := llm.ValidTimeout(values[llm.FieldTimeout]); msg != "" {
+		return msg
+	}
+	if msg := llm.ValidBaseURL(values[llm.FieldOpenAIBaseURL]); msg != "" {
 		return msg
 	}
 	for _, t := range llm.Tasks {

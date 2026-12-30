@@ -1,6 +1,6 @@
 # ADR-00007: LLM provider interface with Claude and Gemini
 
-**Status:** Amended by [ADR-00056](00056-llm-provider-per-task.md), [ADR-00057](00057-integration-settings-in-the-database.md)
+**Status:** Amended by [ADR-00056](00056-llm-provider-per-task.md), [ADR-00057](00057-integration-settings-in-the-database.md), [ADR-00065](00065-openai-compatible-provider.md)
 
 **Date:** 2026-10-06
 
@@ -28,6 +28,8 @@ using the provider's official Go SDK and its structured-output or tool-calling
 feature to constrain the response to the schema.
 
 - Providers at launch: Claude (Anthropic API) and Gemini (Google Gen AI API).
+  *Amended by [ADR-00065](00065-openai-compatible-provider.md): a third,
+  OpenAI-compatible provider, which uses no SDK.*
 - Which provider is used, and which model for text and for vision, is
   configuration. Model identifiers are never hard-coded.
   *Amended by [ADR-00056](00056-llm-provider-per-task.md): provider and model
