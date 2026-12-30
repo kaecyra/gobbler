@@ -490,3 +490,25 @@ func TestListModels(t *testing.T) {
 		t.Errorf("a failed listing gave %v, %v; want an error and no list", got, err)
 	}
 }
+
+// A key that straddles the maxErrorText cut must not leave its first part in the
+// error: the message is redacted before it is cut.
+func TestKeyAcrossTheErrorCutIsRedacted(t *testing.T) {
+	const key = "key-straddling-the-cut-0123456789"
+	pad := strings.Repeat("x", 190)
+	srv := serve(t, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusBadRequest)
+		_, _ = io.WriteString(w, `{"error":{"message":"`+pad+key+`","type":"bad"}}`)
+	}))
+	var logs strings.Builder
+	p := newProvider(t, srv, key, time.Second, slog.New(slog.NewJSONHandler(&logs, nil)))
+	_, err := p.Structure(context.Background(), ingest.Request{Text: "x"})
+	if err == nil {
+		t.Fatal("want an error")
+	}
+	for _, leak := range []string{key, key[:10]} {
+		if strings.Contains(err.Error(), leak) || strings.Contains(logs.String(), leak) {
+			t.Errorf("key fragment %q leaked: err = %v, log = %s", leak, err, logs.String())
+		}
+	}
+}

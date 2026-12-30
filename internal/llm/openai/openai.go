@@ -280,7 +280,7 @@ func doJSON(ctx context.Context, client *http.Client, method, url, key string, b
 		return fmt.Errorf("read response: %w", err)
 	}
 	if resp.StatusCode < 200 || resp.StatusCode > 299 {
-		return fmt.Errorf("status %d: %s", resp.StatusCode, redactKey(errorText(raw), key))
+		return fmt.Errorf("status %d: %s", resp.StatusCode, errorText(raw, key))
 	}
 	if err := json.Unmarshal(raw, out); err != nil {
 		return fmt.Errorf("decode response: %w", err)
@@ -288,10 +288,11 @@ func doJSON(ctx context.Context, client *http.Client, method, url, key string, b
 	return nil
 }
 
-// errorText is the message of an OpenAI-style error body, cut to maxErrorText,
-// or a note that the body had none. The raw body is never kept: a gateway may
-// echo what it was sent.
-func errorText(raw []byte) string {
+// errorText is the message of an OpenAI-style error body with key redacted,
+// then cut to maxErrorText, or a note that the body had none. Redacting before
+// cutting keeps a key that straddles the cut out of the result. The raw body is
+// never kept: a gateway may echo what it was sent.
+func errorText(raw []byte, key string) string {
 	var e struct {
 		Error struct {
 			Message string `json:"message"`
@@ -300,10 +301,11 @@ func errorText(raw []byte) string {
 	if json.Unmarshal(raw, &e) != nil || e.Error.Message == "" {
 		return "no error message"
 	}
-	if m := []rune(e.Error.Message); len(m) > maxErrorText {
+	msg := redactKey(e.Error.Message, key)
+	if m := []rune(msg); len(m) > maxErrorText {
 		return string(m[:maxErrorText]) + "..."
 	}
-	return e.Error.Message
+	return msg
 }
 
 // redactKey removes key from msg, so a server that echoes the bearer key in its
