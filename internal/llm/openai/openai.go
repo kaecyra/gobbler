@@ -119,7 +119,7 @@ func (p *Provider) Transcribe(ctx context.Context, req ingest.TranscribeRequest)
 	var out string
 	err := p.run(ctx, "transcribe", func(ctx context.Context) (llm.Usage, error) {
 		user := []part{imagePart(req.ImageMIME, req.Image), textPart("Transcribe the recipe page in the attached image.")}
-		text, usage, err := p.chat(ctx, transcribePrompt, user, nil)
+		text, usage, err := p.chat(ctx, ingest.TranscribePrompt, user, nil)
 		if err != nil {
 			return usage, err
 		}

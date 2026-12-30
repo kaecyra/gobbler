@@ -23,16 +23,6 @@ Rules:
 - A rule-based reading of the source may be supplied. It can be wrong or incomplete; the source is authoritative.
 - Instead of a reading you may be given a list of gaps. Answer only for those gaps, exactly as the list asks; everything else is already settled and is ignored.`
 
-// transcribePrompt asks for the page as text and nothing else: structuring it is
-// the rule parser's job, so the model must not do it (ADR-00053).
-const transcribePrompt = `You transcribe a photograph of a recipe page into plain text.
-
-Rules:
-- Copy every word and number on the page exactly as printed, in reading order. Untangle columns: finish one column before the next, and keep a heading with the text under it.
-- Keep headings, ingredient lines and steps on their own lines. Keep fractions (½, 1/2), ranges, temperatures and units exactly as printed.
-- Do not interpret, convert, correct, reword, summarise or structure anything. Do not add labels, notes or commentary.
-- Answer with the transcription alone.`
-
 // schemaFormat is the response_format that constrains the answer to schema.
 func schemaFormat(name string, schema map[string]any) map[string]any {
 	return map[string]any{
@@ -54,44 +44,12 @@ func userContent(req ingest.Request) []part {
 		fmt.Fprintf(&text, "Source text:\n%s\n\n", req.Text)
 	}
 	if req.Gaps.Empty() {
-		text.WriteString(describeDraft(req.RuleDraft))
+		text.WriteString(req.RuleDraft.Describe())
 	} else {
 		text.WriteString(req.Gaps.Describe())
 	}
 	text.WriteString("Answer with the recipe as one JSON object.")
 	return append(parts, textPart(text.String()))
-}
-
-// describeDraft renders the rule-based reading as plain text. The source
-// snapshot is left out: the source text already carries it.
-func describeDraft(d ingest.Draft) string {
-	if d.Name.Value == "" && len(d.Components) == 0 && len(d.Equipment) == 0 {
-		return ""
-	}
-	var b strings.Builder
-	b.WriteString("Rule-based reading (may be wrong):\n")
-	if d.Name.Value != "" {
-		fmt.Fprintf(&b, "Name: %s\n", d.Name.Value)
-	}
-	for _, e := range d.Equipment {
-		fmt.Fprintf(&b, "- equipment: %s\n", e.Name)
-	}
-	for _, c := range d.Components {
-		if c.Name != "" {
-			fmt.Fprintf(&b, "Component: %s\n", c.Name)
-		}
-		for _, l := range c.Lines {
-			fmt.Fprintf(&b, "- ingredient: %s\n", l.Raw)
-		}
-		for _, s := range c.Steps {
-			fmt.Fprintf(&b, "- step: %s\n", s.Text)
-		}
-	}
-	for _, issue := range d.Issues {
-		fmt.Fprintf(&b, "Known issue: %s\n", issue)
-	}
-	b.WriteString("\n")
-	return b.String()
 }
 
 // recipeSchema is the JSON schema of ingest.Structured, in the form strict
